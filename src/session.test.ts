@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { currentText, editCue } from '../domain/subtitle/cueOps';
+import { CaptionSession } from './session';
+
+const encode = (text: string) => new TextEncoder().encode(text);
+const srt = (count: number) =>
+  Array.from({ length: count }, (_, i) => {
+    const second = String(i % 60).padStart(2, '0');
+    const minute = String(Math.floor(i / 60)).padStart(2, '0');
+    return `${i + 1}\n00:${minute}:${second},000 --> 00:${minute}:${second},900\nline number ${i + 1}`;
+  }).join('\n\n');
+const open = (count = 3) => new CaptionSession('talk.srt', encode(srt(count)));
+const translate = { processingMode: 'translate' as const, targetLanguage: 'fr' };
+
+describe('CaptionSession', () => {
+  it('hands out every line once, in order, and finishes', () => {
+    const session = open(130);
+    session.startRun(translate);
+    const seen: number[] = [];
+    for (let batch = session.nextBatch(); batch; batch = session.nextBatch()) {
+      seen.push(...batch.lines.map((line) => line.id));
+      session.submit(batch.lines.map(({ id }) => ({ id, text: `fr ${id}` })));
+    }
+    expect(seen).toEqual(Array.from({ length: 130 }, (_, i) => i + 1));
+    expect(session.remaining).toBe(0);
+    expect(currentText(session.data.cues[129])).toBe('fr 130');
+  });
+
+  it('returns lines the AI left out again', () => {
+    const session = open();
+    session.startRun(translate);
+    session.submit([{ id: 2, text: 'deux' }]);
+    expect(session.nextBatch()?.lines.map((line) => line.id)).toEqual([1, 3]);
+    expect(session.remaining).toBe(2);
+  });
+
+  it('stops, keeps what is done and goes on with the rest', () => {
+    const session = open();
+    session.startRun(translate);
+    session.submit([{ id: 1, text: 'un' }]);
+    session.stopRun();
+    expect(session.submit([{ id: 2, text: 'deux' }])).toEqual([]);
+    expect(session.nextBatch()).toBeNull();
+    expect(session.stoppedIds).toEqual([2, 3]);
+    session.edit([{ id: 2, text: 'mine' }]);
+    session.continueRun();
+    expect(session.nextBatch()?.lines.map((line) => line.id)).toEqual([3]);
+    session.submit([{ id: 3, text: 'trois' }]);
+    expect(session.data.cues.map(currentText)).toEqual(['un', 'mine', 'trois']);
+  });
+
+  it('gives lines their earlier result back when redoing them is stopped', () => {
+    const session = open();
+    session.startRun(translate);
+    session.submit([1, 2, 3].map((id) => ({ id, text: `fr ${id}` })));
+    session.startRun({ ...translate, lineIds: [2] });
+    session.stopRun();
+    expect(currentText(session.data.cues[1])).toBe('fr 2');
+    expect(session.data.cues[1].revision.status).toBe('done');
+  });
+
+  it('ignores ids that are not waiting', () => {
+    const session = open();
+    session.startRun({ ...translate, lineIds: [1] });
+    expect(
+      session.submit([
+        { id: 1, text: 'un' },
+        { id: 2, text: 'deux' },
+        { id: 99, text: 'x' },
+      ]),
+    ).toEqual([1]);
+    expect(currentText(session.data.cues[1])).toBe('line number 2');
+  });
+
+  it('keeps an edit the user made while the AI was working', () => {
+    const session = open();
+    session.startRun(translate);
+    session.applyPatch({ cues: [editCue(session.data.cues[0], 'mine')] });
+    session.submit([{ id: 1, text: 'theirs' }]);
+    expect(currentText(session.data.cues[0])).toBe('mine');
+  });
+
+  it('accepts results after the editor reloaded and reset the line status', () => {
+    const session = open();
+    session.startRun(translate);
+    const cue = session.data.cues[0];
+    session.applyPatch({ cues: [{ ...cue, revision: { ...cue.revision, status: 'idle' } }] });
+    session.submit([{ id: 1, text: 'un' }]);
+    expect(currentText(session.data.cues[0])).toBe('un');
+  });
+
+  it('asks the user about a line until a new result replaces it', () => {
+    const session = open();
+    const check = { reason: 'Unclear', options: ['one'] };
+    session.startRun({ processingMode: 'optimize' });
+    session.submit([{ id: 1, text: 'line number 1', check }]);
+    session.edit([{ id: 2, check }]);
+    expect(session.toCheck.map((cue) => cue.id)).toEqual([1, 2]);
+    session.startRun({ processingMode: 'optimize', lineIds: [1] });
+    session.submit([{ id: 1, text: 'Line number 1' }]);
+    expect(session.toCheck.map((cue) => cue.id)).toEqual([2]);
+  });
+
+  it('keeps the selection apart from the lines', () => {
+    const session = open();
+    const { cues } = session.data;
+    session.applyPatch({ selectedIds: [2, 3] });
+    expect(session.selectedIds).toEqual([2, 3]);
+    expect(session.data.cues).toBe(cues);
+  });
+
+  it('changes nothing when an edit names an unknown line', () => {
+    const session = open();
+    expect(() =>
+      session.edit([
+        { id: 1, text: 'x' },
+        { id: 50, text: 'y' },
+      ]),
+    ).toThrow(/50/);
+    expect(currentText(session.data.cues[0])).toBe('line number 1');
+  });
+
+  it('writes deletions and edits with the original timing', () => {
+    const session = open();
+    session.edit([
+      { id: 1, deleted: true },
+      { id: 2, text: 'second' },
+    ]);
+    const { content, lines } = session.serialize();
+    expect(lines).toBe(2);
+    expect(content).toContain('00:00:01,000 --> 00:00:01,900\nsecond');
+    expect(content).not.toContain('line number 1');
+  });
+
+  it('warns only about changed ASS lines with tags inside the text', () => {
+    const line = (text: string) => `Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,${text}`;
+    const ass = [
+      '[Events]',
+      'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+      line('{\\an8}Hello, there'),
+      line('Hello, {\\i1}big{\\i0} world'),
+      line('Not {\\i1}changed{\\i0}'),
+    ].join('\n');
+    const session = new CaptionSession('talk.ass', encode(ass));
+    session.edit([
+      { id: 1, text: 'Salut' },
+      { id: 2, text: 'Bonjour' },
+    ]);
+    const { content, warnings } = session.serialize();
+    expect(warnings).toEqual([{ code: 'styleTagsLost', lineIds: [2] }]);
+    expect(content).toContain('{\\an8}Salut');
+    expect(content).toContain('Not {\\i1}changed{\\i0}');
+  });
+});

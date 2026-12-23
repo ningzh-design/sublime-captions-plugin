@@ -1,0 +1,122 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import type { SessionData } from './session';
+
+const EXTENSIONS = new Set(['.srt', '.vtt', '.ass', '.ssa']);
+const MAX_BYTES = 10 * 1024 * 1024;
+const DRAFT_VERSION = 1;
+
+export const resolvePath = (input: string) => path.resolve(input.replace(/^~(?=$|[\\/])/, homedir()));
+
+const requireSubtitleExtension = (file: string) => {
+  if (!EXTENSIONS.has(path.extname(file).toLowerCase()))
+    throw new Error(`${path.basename(file)} is not a subtitle file. Supported: .srt, .vtt, .ass, .ssa`);
+};
+
+export async function readSubtitle(input: string) {
+  const file = await realpath(resolvePath(input));
+  requireSubtitleExtension(file);
+  const { size } = await stat(file);
+  if (size > MAX_BYTES) throw new Error('The subtitle file is larger than 10 MB.');
+  return { file, bytes: new Uint8Array(await readFile(file)) };
+}
+
+/** The subtitle files beside another one, by name. */
+export async function listSubtitles(file: string): Promise<string[]> {
+  const names = await readdir(path.dirname(file)).catch(() => []);
+  return names
+    .filter((name) => EXTENSIONS.has(path.extname(name).toLowerCase()) && !name.startsWith('.'))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+/** The full path of a subtitle file beside another one, named by the editor. With contents, only that very file. */
+export async function subtitleBeside(file: string, name: string, bytes?: Uint8Array): Promise<string | undefined> {
+  const found = (await listSubtitles(file)).find((item) => item.normalize() === name.normalize());
+  if (!found) return undefined;
+  const beside = path.join(path.dirname(file), found);
+  return !bytes || Buffer.from(bytes).equals(await readFile(beside)) ? beside : undefined;
+}
+
+/** Keeps a file the browser handed over: it does not say where the file is. The same contents get the same place. */
+export async function importSubtitle(directory: string, name: string, bytes: Uint8Array): Promise<string> {
+  if (path.basename(name) !== name || name.startsWith('.')) throw new Error('Not a file name.');
+  requireSubtitleExtension(name);
+  if (bytes.length > MAX_BYTES) throw new Error('The subtitle file is larger than 10 MB.');
+  const folder = path.join(directory, createHash('sha256').update(bytes).digest('hex').slice(0, 16));
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const file = path.join(folder, name);
+  await writeFile(file, bytes, { mode: 0o600 });
+  return file;
+}
+
+/** Where results go when the folder of the original is not known. */
+export const downloadsFolder = () => {
+  const folder = path.join(homedir(), 'Downloads');
+  return existsSync(folder) ? folder : homedir();
+};
+
+/** `talk_EN.srt`, or `talk_EN (2).srt` when that name is taken by a file this session did not write. */
+export function freePath(directory: string, name: string, ours: ReadonlySet<string>): string {
+  const { name: base, ext } = path.parse(name);
+  for (let n = 1; ; n++) {
+    const candidate = path.join(directory, n === 1 ? name : `${base} (${n})${ext}`);
+    if (ours.has(candidate) || !existsSync(candidate)) return candidate;
+  }
+}
+
+export async function checkOutputPath(
+  input: string,
+  { source, overwrite, ours }: { source: string; overwrite: boolean; ours: ReadonlySet<string> },
+): Promise<string> {
+  let file = resolvePath(input);
+  requireSubtitleExtension(file);
+  const [wanted, original] = [path.extname(file), path.extname(source)].map((ext) =>
+    ext.toLowerCase().replace('.ssa', '.ass'),
+  );
+  if (wanted !== original) throw new Error(`The output keeps the source format; use a name ending in ${original}`);
+  if (existsSync(file)) {
+    file = await realpath(file);
+    if (file === source) throw new Error('The original file is never overwritten. Choose another name.');
+    if (!overwrite && !ours.has(file))
+      throw new Error(`${file} already exists. Pass overwrite only if the user agreed.`);
+  }
+  return file;
+}
+
+export async function writeAtomically(file: string, content: string) {
+  const temporary = `${file}.${process.pid}.tmp`;
+  try {
+    await writeFile(temporary, content, 'utf8');
+    await rename(temporary, file);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+/** Unsaved work, kept so that closing the AI client does not lose it. Tied to the exact source content. */
+export class Draft {
+  private readonly file: string;
+
+  constructor(directory: string, source: string, bytes: Uint8Array) {
+    const key = createHash('sha256').update(source).update('\0').update(bytes).digest('hex').slice(0, 32);
+    this.file = path.join(directory, `${key}.json`);
+  }
+
+  async load(): Promise<SessionData | undefined> {
+    try {
+      const { version, data } = JSON.parse(await readFile(this.file, 'utf8'));
+      return version === DRAFT_VERSION ? data : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async save(data: SessionData) {
+    await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
+    await writeAtomically(this.file, JSON.stringify({ version: DRAFT_VERSION, data }));
+  }
+}

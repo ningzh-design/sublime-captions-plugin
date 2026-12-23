@@ -1,0 +1,54 @@
+{
+  "name": "sublime-captions-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Claude Code plugin to proofread, translate and edit subtitles side by side in a local browser editor.",
+  "license": "MIT",
+  "author": "Ning Zhang",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ningzh-design/sublime-captions-plugin.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build:editor": "vite build --config vite.editor.config.ts",
+    "build:server": "esbuild src/index.ts --bundle --platform=node --format=cjs --target=node20 --outfile=plugin/dist/server.cjs",
+    "build:licenses": "node scripts/licenses.mjs",
+    "build": "npm run build:editor && npm run build:server && npm run build:licenses",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "autoprefixer": "^10.4.20",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.13.0",
+    "postcss": "^8.5.6",
+    "prettier": "^3.9.9",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.71.1",
+    "vite": "^7.3.0",
+    "vitest": "^5.0.3",
+    "zod": "^4.6.7",
+    "zustand": "^5.0.15"
+  }
+}

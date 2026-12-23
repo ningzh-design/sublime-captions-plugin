@@ -1,0 +1,6 @@
+{
+  "name": "sublime-captions",
+  "description": "Proofread, translate and edit subtitles with your AI client.",
+  "owner": { "name": "Ning Zhang" },
+  "plugins": [{ "name": "sublime-captions", "source": "./plugin" }]
+}

@@ -1,0 +1,65 @@
+import { create } from 'zustand';
+import type { SetStateAction } from 'react';
+import { editCue, setDeleted } from '../domain/subtitle/cueOps';
+import type { Cue } from '../domain/subtitle/model';
+import { createInitialContext } from '../features/session/initialContext';
+import type { SessionData } from '../src/session';
+
+interface EditorState extends Omit<SessionData, 'document'> {
+  /** Null until a file is open. */
+  document: SessionData['document'] | null;
+  selectedIds: Set<number>;
+  editing: { id: number; text: string } | null;
+
+  /** Replaces the open file, with nothing selected or being edited. */
+  open: (data: SessionData) => void;
+  setSelectedIds: (action: SetStateAction<Set<number>>) => void;
+  changeEditText: (text: string) => void;
+  saveEdit: () => void;
+  cancelEdit: () => void;
+  remove: (id: number) => void;
+}
+
+const mapCue = (cues: Cue[], id: number, update: (cue: Cue) => Cue) =>
+  cues.map((cue) => (cue.id === id ? update(cue) : cue));
+
+/** The open file as this tab shows it; `sync.ts` keeps it in step with the local server. */
+export const useEditorStore = create<EditorState>()((set, get) => ({
+  document: null,
+  cues: [],
+  context: createInitialContext(),
+  selectedIds: new Set(),
+  editing: null,
+
+  open: ({ document, cues, context }) => set({ document, cues, context, selectedIds: new Set(), editing: null }),
+
+  setSelectedIds: (action) =>
+    set((state) => ({ selectedIds: typeof action === 'function' ? action(state.selectedIds) : action })),
+
+  changeEditText: (text) => {
+    const { editing } = get();
+    if (editing) set({ editing: { ...editing, text } });
+  },
+
+  saveEdit: () => {
+    const { editing } = get();
+    if (!editing) return;
+    set((state) => ({ cues: mapCue(state.cues, editing.id, (cue) => editCue(cue, editing.text)), editing: null }));
+  },
+
+  cancelEdit: () => set({ editing: null }),
+
+  remove: (id) =>
+    set((state) => {
+      const selectedIds = new Set(state.selectedIds);
+      selectedIds.delete(id);
+      return {
+        cues: mapCue(state.cues, id, (cue) => setDeleted(cue, true)),
+        selectedIds: selectedIds.size === state.selectedIds.size ? state.selectedIds : selectedIds,
+        editing: state.editing?.id === id ? null : state.editing,
+      };
+    }),
+}));
+
+/** Actions are stable, so components can call them without subscribing. */
+export const editorActions = () => useEditorStore.getState();

@@ -1,0 +1,4 @@
+node_modules
+plugin/dist
+package-lock.json
+*.md

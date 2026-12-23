@@ -1,0 +1,182 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* The editor's own part of the website's index.css; the classes keep their names and values. */
+
+/* Same colour as the page in main.tsx. */
+body {
+  background-color: #e2e8f0;
+}
+
+.dark body {
+  background-color: #1e293b;
+}
+
+/* Keyboard only: components/ui/inputModality.ts marks keyboard use, so focus moved by
+   script before any interaction, such as a dialog opening on load, stays quiet. :where() keeps the specificity of a
+   bare :focus-visible. */
+:where(:root[data-input-modality='keyboard']) :focus-visible {
+  outline: 2px solid #32cd32;
+  outline-offset: 2px;
+}
+
+:where(:root.dark[data-input-modality='keyboard']) :focus-visible {
+  outline-color: #4ade80;
+}
+
+/* Without keyboard use, also hide the browser's own ring, which some browsers draw for focus moved by script. */
+:where(:root:not([data-input-modality='keyboard'])) :focus-visible {
+  outline: none;
+}
+
+.text-l3 {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.text-l4 {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.text-l5 {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.text-l6 {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #475569;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  margin-right: 8px;
+  border-top: 18px solid transparent;
+  border-bottom: 18px solid transparent;
+  background: transparent;
+  background-clip: content-box;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.5);
+  border-radius: 999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.8);
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.5);
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.8);
+}
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
+}
+
+.dark .custom-scrollbar {
+  scrollbar-color: rgba(100, 116, 139, 0.5) transparent;
+}
+
+/* While the AI works on lines. */
+@keyframes shadow-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 15px -3px rgba(50, 205, 50, 0.1),
+      0 4px 6px -4px rgba(50, 205, 50, 0.1);
+  }
+  50% {
+    box-shadow:
+      0 8px 45px 5px rgba(50, 205, 50, 0.5),
+      0 2px 18px 1px rgba(50, 205, 50, 0.3);
+  }
+}
+
+@keyframes shadow-breathe-dark {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 15px -3px rgba(50, 205, 50, 0.08),
+      0 4px 6px -4px rgba(50, 205, 50, 0.08);
+  }
+  50% {
+    box-shadow:
+      0 8px 45px 5px rgba(50, 205, 50, 0.4),
+      0 2px 18px 1px rgba(50, 205, 50, 0.22);
+  }
+}
+
+.workspace-shadow-breathe {
+  animation: shadow-breathe 3s ease-in-out infinite;
+}
+
+.dark .workspace-shadow-breathe {
+  animation: shadow-breathe-dark 3s ease-in-out infinite;
+}
+
+@keyframes glow-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.animate-glow-pulse {
+  animation: glow-pulse 2s ease-in-out infinite;
+}
+
+/* Honour the OS reduced-motion setting. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
