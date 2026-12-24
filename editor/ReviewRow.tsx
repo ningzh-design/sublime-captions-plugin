@@ -145,7 +145,7 @@ interface ChoiceBoxProps {
 }
 
 const choiceClasses =
-  'bg-white dark:bg-slate-900 enabled:hover:bg-slate-50 dark:enabled:hover:bg-slate-800 text-left text-slate-900 dark:text-slate-100 rounded-[10px] disabled:opacity-60 transition-colors';
+  'bg-white dark:bg-slate-900 enabled:hover:bg-slate-50 dark:enabled:hover:bg-slate-800 text-left text-slate-900 dark:text-slate-100 rounded-[16px] disabled:opacity-60 transition-colors';
 
 /**
  * One choice. A press takes it; the pencil opens it for changes, as a wording is often only nearly right. Where it comes
@@ -162,7 +162,7 @@ const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoos
         data-choice
         disabled={disabled}
         onClick={onChoose}
-        className={`${choiceClasses} self-start flex items-baseline gap-2 px-3 py-1 border border-slate-300 dark:border-slate-600 enabled:hover:border-amber-500 dark:enabled:hover:border-amber-400 text-sm font-medium`}
+        className={`${choiceClasses} self-start flex items-baseline gap-2 px-4 py-1 border border-slate-500 enabled:hover:border-amber-500 dark:enabled:hover:border-amber-400 text-sm font-medium`}
       >
         {number !== undefined && (
           <kbd
@@ -183,7 +183,7 @@ const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoos
         data-choice
         disabled={disabled}
         onClick={onChoose}
-        className={`${choiceClasses} peer block w-full px-3 pt-2 pb-1.5 text-sm sm:text-base font-medium`}
+        className={`${choiceClasses} peer block w-full px-4 pt-2 pb-1.5 text-sm sm:text-base font-medium`}
       >
         <span className="sr-only">{source}: </span>
         {children}
@@ -191,18 +191,19 @@ const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoos
       {/* Only a fieldset leaves a gap in its border for a label, on any background. */}
       <fieldset
         aria-hidden="true"
-        className={`absolute inset-x-0 bottom-0 -top-2 min-w-0 px-2 rounded-[10px] border border-slate-300 dark:border-slate-600 peer-enabled:peer-hover:border-amber-500 dark:peer-enabled:peer-hover:border-amber-400 pointer-events-none transition-colors ${disabled ? 'opacity-60' : ''}`}
+        className={`absolute inset-x-0 bottom-0 -top-2 min-w-0 px-3 rounded-[16px] border border-slate-500 peer-enabled:peer-hover:border-amber-500 dark:peer-enabled:peer-hover:border-amber-400 pointer-events-none transition-colors ${disabled ? 'opacity-60' : ''}`}
       >
         <legend className="px-1 text-l4 leading-4 text-slate-500 dark:text-slate-400 tabular-nums">
           {number !== undefined && <kbd className="mr-1.5 font-sans">{number}</kbd>}
           {source}
         </legend>
       </fieldset>
+      {/* Drawn small to keep off the wording; its ::before takes presses 32px wide. */}
       {!disabled && (
         <IconButton
           label={text.editChoice}
           onClick={onEdit}
-          className="absolute -top-3 right-2 w-6 h-6 flex items-center justify-center rounded-full border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-slate-400 transition [@media(hover:hover)]:opacity-0 group-hover/choice:opacity-100 group-has-[:focus-visible]/choice:opacity-100"
+          className="absolute -top-3 right-4 w-6 h-6 before:absolute before:-inset-[5px] before:rounded-full flex items-center justify-center rounded-full border border-slate-500 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-700 dark:hover:border-slate-300 transition [@media(hover:hover)]:opacity-0 group-hover/choice:opacity-100 group-has-[:focus-visible]/choice:opacity-100"
         >
           <PencilIcon className="w-3 h-3" />
         </IconButton>
