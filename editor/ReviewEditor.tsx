@@ -37,6 +37,7 @@ import { savedRunOptions } from './preferences';
 import { chooseVideo, playerView, restorePlayer, startReview, stopReview, usePlayer } from './player';
 import { reportView, saveFile, unsentLines, updateCues, useConnection } from './sync';
 import { useLanguage, useText } from './text';
+import { SmoothButton } from './SmoothButton';
 import { finishTyping, useTyping } from './typing';
 import { FileMenu } from './FileMenu';
 import { VideoMenu } from './VideoMenu';
@@ -489,9 +490,9 @@ export const ReviewEditor: React.FC = () => {
             .join(' ')}
         </p>
         {unsent.length > 0 && (
-          <button type="button" onClick={() => void copyUnsent()} className={pillButton}>
+          <SmoothButton onClick={() => void copyUnsent()} className={pillButton}>
             {isCopied ? text.unsentCopied : text.copyUnsent}
-          </button>
+          </SmoothButton>
         )}
       </>
     );
@@ -673,8 +674,7 @@ export const ReviewEditor: React.FC = () => {
             <div className="flex-shrink-0 min-h-[52px] px-[--edge] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
               <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.kinds[group].hint}</p>
               {members.length > 0 && (
-                <button
-                  type="button"
+                <SmoothButton
                   onClick={() =>
                     updateCues(
                       groupIds.map((cue) => cue.id),
@@ -684,7 +684,7 @@ export const ReviewEditor: React.FC = () => {
                   className={barButton}
                 >
                   {groupLabel.replace('{count}', String(groupIds.length))}
-                </button>
+                </SmoothButton>
               )}
             </div>
           )}
@@ -692,9 +692,9 @@ export const ReviewEditor: React.FC = () => {
             <div className="flex-shrink-0 min-h-[52px] px-[--edge] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
               <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.undoneHint}</p>
               {shown.length > 0 && (
-                <button type="button" onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
+                <SmoothButton onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
                   {(query.trim() ? text.redoShown : text.redoGroup).replace('{count}', String(shown.length))}
-                </button>
+                </SmoothButton>
               )}
             </div>
           )}
@@ -733,13 +733,9 @@ export const ReviewEditor: React.FC = () => {
                 </button>
               )}
               {checkDone < checkTotal && hasMedia && (
-                <button
-                  type="button"
-                  onClick={isReviewing ? stopReview : () => startReview(currentId)}
-                  className={barButton}
-                >
+                <SmoothButton onClick={isReviewing ? stopReview : () => startReview(currentId)} className={barButton}>
                   {isReviewing ? text.stopReview : text.startReview}
-                </button>
+                </SmoothButton>
               )}
             </div>
           )}

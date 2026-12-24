@@ -4,6 +4,7 @@ import { IconButton } from '../components/ui/IconButton';
 import type { RunOptions } from '../src/messages';
 import { ArrowDownIcon } from './icons';
 import { saveRunOptions } from './preferences';
+import { useSmoothWidth } from './SmoothButton';
 import { labelClasses, planRun, smallButton, StartForm } from './StartForm';
 import { useEditorStore } from './store';
 import { askThenStart, controlRun, startRun, useConnection } from './sync';
@@ -71,6 +72,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   const canContinue = isStopped && !isChanged;
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const pillRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const redoRef = useRef<HTMLButtonElement>(null);
 
@@ -177,6 +179,9 @@ export const RunProgress: React.FC<RunProgressProps> = ({
       ? text.waitingShort
       : label;
 
+  // The ring and the arrow back to the current line come and go too.
+  useSmoothWidth(pillRef, `${name} ${isUnfinished} ${onFollow !== undefined}`);
+
   const actionLabel = isRunning
     ? text.stopRun
     : canContinue
@@ -188,7 +193,10 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   return (
     <div ref={rootRef} className="relative max-[579px]:order-last max-[579px]:ml-auto flex-shrink-0 lg:flex-grow">
       {/* As wide as the buttons above it, so the edges line up. A run in progress may need more. */}
-      <div className="h-9 min-w-[10.75rem] min-[480px]:min-w-[11.75rem] flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap">
+      <div
+        ref={pillRef}
+        className="h-9 min-w-[10.75rem] min-[480px]:min-w-[11.75rem] flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap"
+      >
         {isUnfinished && (
           <span
             role="progressbar"
@@ -207,7 +215,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           aria-expanded={isOpen}
           title={isUnfinished ? `${label} · ${processed}` : text.startTitle}
           onClick={toggle}
-          className={`h-9 ${isUnfinished ? 'pl-2' : 'pl-3.5'} flex-grow flex items-center gap-1.5 rounded-full font-medium hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors pr-2 ${isOpen ? 'bg-slate-100 dark:bg-slate-600' : ''}`}
+          className={`h-9 ${isUnfinished ? 'pl-2' : 'pl-3.5'} min-w-0 overflow-hidden flex-grow flex items-center gap-1.5 rounded-full font-medium hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors pr-2 ${isOpen ? 'bg-slate-100 dark:bg-slate-600' : ''}`}
         >
           {/* Only for a run that is on or was stopped: a full ring from the last one would say that the file is done. */}
           {isUnfinished && (
@@ -238,7 +246,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
               )}
             </svg>
           )}
-          <span>{name}</span>
+          {/* Cut while the width moves, so the buttons at the end stay in the shape. */}
+          <span className="min-w-0 overflow-hidden">{name}</span>
           <ChevronDownIcon
             aria-hidden="true"
             className={`w-3 h-3 ml-auto flex-shrink-0 opacity-80 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
@@ -250,7 +259,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
             onClick={onFollow}
             aria-label={text.follow}
             title={text.follow}
-            className="w-6 h-7 rounded-full hover:text-slate-900 dark:hover:text-white transition-colors"
+            className="flex-shrink-0 w-6 h-7 rounded-full hover:text-slate-900 dark:hover:text-white transition-colors"
           >
             <ArrowDownIcon className="mx-auto w-3.5 h-3.5" />
           </button>
@@ -261,7 +270,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           disabled={!online}
           onClick={act}
           title={actionLabel}
-          className={`mr-1.5 w-6 h-6 flex items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
+          className={`flex-shrink-0 mr-1.5 w-6 h-6 flex items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
             isRunning
               ? 'bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50'
               : // Lighter than the save button, which is the main one.

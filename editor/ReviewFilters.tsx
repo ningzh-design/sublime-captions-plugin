@@ -1,8 +1,9 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { CheckIcon, ChevronDownIcon, UndoIcon } from '../components/ui/Icons';
 import { Menu } from '../components/ui/Menu';
 import { CHANGE_KINDS, type ChangeKind } from '../src/changes';
 import { MARKS } from './marks';
+import { useSmoothWidth } from './SmoothButton';
 import type { EditorText } from './text';
 
 /**
@@ -56,31 +57,6 @@ interface MenuSegmentProps {
 
 const markOf = (value: Filter) =>
   isView(value) || value === 'changed' || value === 'undone' || value === 'unprocessed' ? null : MARKS[value];
-
-/** A button is as wide as what it says. When that changes, the width moves there, so what is beside it does not jump. */
-function useSmoothWidth(ref: React.RefObject<HTMLElement | null>, content: string) {
-  const width = useRef(0);
-  const animation = useRef<Animation | null>(null);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    // A change in the middle of a move goes on from where the button is.
-    const from = animation.current ? element.getBoundingClientRect().width : width.current;
-    animation.current?.cancel();
-    const to = element.getBoundingClientRect().width;
-    width.current = to;
-    if (!from || Math.abs(from - to) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const move = element.animate({ width: [`${from}px`, `${to}px`] }, { duration: 200, easing: 'ease-out' });
-    animation.current = move;
-    // No "…" for the moment in which the text does not fit yet.
-    element.dataset.resizing = '';
-    move.onfinish = move.oncancel = () => {
-      if (animation.current !== move) return;
-      animation.current = null;
-      delete element.dataset.resizing;
-    };
-  }, [ref, content]);
-}
 
 /** The first press turns the segment on; from then on it opens a menu with the other views of its kind. */
 const MenuSegment: React.FC<MenuSegmentProps> = ({ isOn, label, count = 0, menuLabel, filter, items, onChange }) => {
@@ -161,6 +137,34 @@ const MenuSegment: React.FC<MenuSegmentProps> = ({ isOn, label, count = 0, menuL
   );
 };
 
+interface CheckSegmentProps {
+  isOn: boolean;
+  label: string;
+  count: number;
+  onClick: () => void;
+}
+
+const CheckSegment: React.FC<CheckSegmentProps> = ({ isOn, label, count, onClick }) => {
+  const ref = useRef<HTMLButtonElement>(null);
+  useSmoothWidth(ref, `${label} ${count}`);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-pressed={isOn}
+      onClick={onClick}
+      className={`${segment} data-[resizing]:overflow-hidden ${isOn ? active : inactive}`}
+    >
+      {label}
+      {count > 0 && (
+        <span className="min-w-[1.25rem] px-1.5 rounded-full bg-amber-200 text-amber-900 dark:bg-amber-400/30 dark:text-amber-200 text-l4 leading-5 text-center tabular-nums">
+          {count}
+        </span>
+      )}
+    </button>
+  );
+};
+
 /**
  * All lines (also as they will be saved, or only those without a result), changed lines (also one kind of change) and
  * the lines that wait for a decision. One group, because only one of them can be on.
@@ -230,19 +234,12 @@ export const ReviewFilters: React.FC<ReviewFiltersProps> = ({
       )}
 
       {(checkCount > 0 || filter === 'check') && (
-        <button
-          type="button"
-          aria-pressed={filter === 'check'}
+        <CheckSegment
+          isOn={filter === 'check'}
+          label={text.kinds.check.label}
+          count={checkCount}
           onClick={() => onChange('check')}
-          className={`${segment} ${filter === 'check' ? active : inactive}`}
-        >
-          {text.kinds.check.label}
-          {checkCount > 0 && (
-            <span className="min-w-[1.25rem] px-1.5 rounded-full bg-amber-200 text-amber-900 dark:bg-amber-400/30 dark:text-amber-200 text-l4 leading-5 text-center tabular-nums">
-              {checkCount}
-            </span>
-          )}
-        </button>
+        />
       )}
     </div>
   );
