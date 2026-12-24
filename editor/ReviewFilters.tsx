@@ -119,7 +119,7 @@ const MenuSegment: React.FC<MenuSegmentProps> = ({ isOn, label, count = 0, menuL
             const mark = markOf(value);
             return (
               <React.Fragment key={value}>
-                {/* Not a change, unlike the ones above. */}
+                {/* Only some of the lines, unlike the ones above. */}
                 {value === 'unprocessed' && (
                   <div role="separator" className="my-1 border-t border-slate-200 dark:border-slate-700" />
                 )}
@@ -162,8 +162,8 @@ const MenuSegment: React.FC<MenuSegmentProps> = ({ isOn, label, count = 0, menuL
 };
 
 /**
- * All lines (also as they will be saved), changed lines (also one kind of change) and the lines that wait for a
- * decision. One group, because only one of them can be on.
+ * All lines (also as they will be saved, or only those without a result), changed lines (also one kind of change) and
+ * the lines that wait for a decision. One group, because only one of them can be on.
  */
 export const ReviewFilters: React.FC<ReviewFiltersProps> = ({
   filter,
@@ -178,7 +178,7 @@ export const ReviewFilters: React.FC<ReviewFiltersProps> = ({
   const checkCount = counts.check ?? 0;
   const viewName = (view: (typeof VIEWS)[number]) =>
     text.views[view === 'preview' && isTranslation ? 'translation' : view];
-  const isChanged = !isView(filter) && filter !== 'check';
+  const isChanged = !isView(filter) && filter !== 'unprocessed' && filter !== 'check';
   const allLabel = isTranslation ? text.marked : text.changed;
   // "Needs review" has its own segment.
   const kinds = CHANGE_KINDS.filter((kind) => kind !== 'check' && ((counts[kind] ?? 0) > 0 || kind === filter));
@@ -188,14 +188,14 @@ export const ReviewFilters: React.FC<ReviewFiltersProps> = ({
     ...(undoneCount > 0 || filter === 'undone'
       ? [{ value: 'undone' as const, label: text.undone, count: undoneCount }]
       : []),
-    ...(unprocessedCount > 0 || filter === 'unprocessed'
-      ? [
-          {
-            value: 'unprocessed' as const,
-            label: isTranslation ? text.untranslated : text.unproofread,
-            count: unprocessedCount,
-          },
-        ]
+  ];
+  const isLeft = filter === 'unprocessed';
+  const leftLabel = isTranslation ? text.untranslated : text.unproofread;
+  // Lines without a result are a part of all lines, not a change.
+  const views: Item[] = [
+    ...VIEWS.map((value) => ({ value, label: viewName(value) })),
+    ...(unprocessedCount > 0 || isLeft
+      ? [{ value: 'unprocessed' as const, label: leftLabel, count: unprocessedCount }]
       : []),
   ];
   const current = items.find(({ value }) => value === filter);
@@ -203,11 +203,12 @@ export const ReviewFilters: React.FC<ReviewFiltersProps> = ({
   return (
     <div role="group" aria-label={text.viewLabel} className="min-w-0 flex items-center">
       <MenuSegment
-        isOn={isView(filter)}
-        label={viewName(isView(filter) ? filter : 'all')}
+        isOn={isView(filter) || isLeft}
+        label={isLeft ? leftLabel : viewName(isView(filter) ? filter : 'all')}
+        count={isLeft ? unprocessedCount : 0}
         menuLabel={text.viewLabel}
         filter={filter}
-        items={VIEWS.map((value) => ({ value, label: viewName(value) }))}
+        items={views}
         onChange={onChange}
       />
 
