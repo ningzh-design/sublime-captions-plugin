@@ -2,15 +2,15 @@
 
 English · [简体中文](README.zh-CN.md)
 
-A plugin made for one job: proofreading subtitles while you edit long videos in an AI client.
+This plugin is made specifically for proofreading subtitles while you edit long videos in an AI client.
 
-Subtitles from speech recognition for an interview, podcast, course or livestream often run to a thousand lines or more, with misheard words, misspelled names and filler words among them. With this plugin, the AI client you already use (Claude Code, Codex or Gemini CLI) proofreads the whole file in batches, then opens a side-by-side editor. Every change is marked there, and you can listen to unclear lines against the video before you save. Burning in the subtitles or rendering the video can follow in the same conversation.
+The subtitles of an interview, podcast, course or livestream often run to a thousand lines or more, and speech recognition mishears words, misspells names and leaves the filler words in. With this plugin, the AI client you already use (Claude Code, Codex or Gemini CLI) proofreads the whole file in batches, then opens an editor where you compare it line by line. Changes are marked, and you can play the lines the AI was unsure of with the video. After you save, you can go on to burn in the subtitles or render the video in the same conversation.
 
 - Your own AI client does the proofreading. The plugin calls no other model and needs no extra API key.
-- Works with SRT, VTT, ASS and SSA. The times of existing lines stay as they are, and the original file is never overwritten.
+- It works with SRT, VTT, ASS and SSA. The times of existing lines stay as they are, and the original file is never overwritten.
 - It can also translate subtitles and make bilingual ones.
 
-It does not transcribe speech, change timing, or cut video and burn in subtitles itself. Those steps belong to your transcription software, your video editor or the other tools of your AI client.
+The plugin does not transcribe speech or change timing, and it does not cut video or burn in subtitles itself. For those, use your transcription software, your video editor or the other tools of your AI client.
 
 ## Where it fits in your edit
 
@@ -20,7 +20,7 @@ It does not transcribe speech, change timing, or cut video and burn in subtitles
 4. Look through the changes in the editor, listen to the unclear lines, and save.
 5. Ask for the next step, such as "burn the subtitles into the video". Your AI client does this with its own tools.
 
-If the cut changes and you export the subtitles again, open the same file: your earlier results carry over, and only lines that are new or worded differently are left to do.
+If you change the cut later, export the subtitles again and open the same file. Your earlier results carry over, and only lines that are new or worded differently are left to do.
 
 ## Install
 
@@ -88,15 +88,15 @@ Early version (0.3).
 - Shows the original and the result line by line with the changes marked, or only one of the two.
 - Sorts changes by kind: wording, cuts, pronouns and particles, punctuation, fillers and repeats. You can show one kind, or undo or re-apply all of it, without touching other changes.
 - Collects lines the AI could not make out under "Needs review", with the reason, the lines around them and possible readings. Pick one with a click or a number key, or write your own. Decisions can be undone.
-- Lets you edit, delete or restore any line, and search by text, number or time.
-- Lets you select lines and refer to them in the chat as "the selected lines".
+- You can edit, delete or restore any line, and search by text, number or time.
+- Select some lines, and you can call them "the selected lines" in the chat.
 
 ### Listening against the video
 
 - Plays any line with sound and picture in a small window that you can move and resize, or float above other apps in browsers that support it.
 - "Review by ear" plays the lines that need review one after another, moving on each time you decide.
-- Links a video or audio file with the same name in the same folder automatically. You can also choose one, drop it in, or give the AI its path. A clear mismatch in length is pointed out, so that you do not review against raw footage.
-- Lets you set the size, position and font of the captions during playback. This does not change the subtitle file.
+- Links a video or audio file with the same name in the same folder automatically. You can also choose one, drop it in, or give the AI its path. If its length clearly does not match the subtitles, you get a warning, as it may be the raw footage.
+- The size, position and font of the captions can be changed for playback. This does not affect the subtitle file.
 
 ### Adding missed lines
 
@@ -104,13 +104,13 @@ When speech recognition missed a sentence, add a line in the editor and take its
 
 ### Names and terms
 
-Names and terms you give or confirm can be kept for later files. New subtitles in the same folder start with them, and you can use a glossary by name in any other folder. This suits regular hosts, guests and series.
+Names and terms you give or confirm can be kept for later files. New subtitles in the same folder start with them, and you can use a glossary by name in any other folder. If you often work with the same host, guests or series, you do not have to repeat them each time.
 
 ### Translation and bilingual subtitles
 
 - Translates into 15 languages, with Simplified or Traditional Chinese, in a faithful, natural or localized style.
 - Aims for a length that can be read in the time each line is shown.
-- Lets you proofread before translating, or proofread the translation. Both results are kept when you change tasks.
+- You can proofread before translating, or proofread the translation. Both results are kept when you change tasks.
 
 ### Saving and checking before the render
 
@@ -119,7 +119,7 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 - Lists lines that are too fast to read, overlap, show for less than half a second or have no text.
 - Tells the AI client when you save in the editor, so that it can go on with a step you asked for.
 
-### Editor and chat together
+### Using the editor with the chat
 
 - Start, stop and continue from either one. They share the same settings.
 - Use the editor in the browser pane of the Claude desktop app or in your default browser, and switch even during a run.
