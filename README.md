@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md)
 
 This plugin is made specifically for proofreading subtitles while you edit long videos in an AI client.
 
-The subtitles of an interview, podcast, course or livestream often run to a thousand lines or more, and speech recognition mishears words, misspells names and leaves the filler words in. With this plugin, the AI client you already use (Claude Code, Codex or Gemini CLI) proofreads the whole file in batches, then opens an editor where you compare it line by line. Changes are marked, and you can play the lines the AI was unsure of with the video. After you save, you can go on to burn in the subtitles or render the video in the same conversation.
+The subtitles of an interview, podcast, course or livestream often run to a thousand lines or more, and speech recognition mishears words, misspells names and leaves the filler words in. With this plugin, the AI client you already use (Claude Code, Codex or Gemini CLI) proofreads the whole file in batches, then opens an editor where you compare it line by line. Changes are marked, and you can play the lines the AI was unsure of with the video.
 
 - Your own AI client does the proofreading. The plugin calls no other model and needs no extra API key.
 - It works with SRT, VTT, ASS and SSA. The times of existing lines stay as they are, and the original file is never overwritten.
@@ -15,10 +15,10 @@ The plugin does not transcribe speech or change timing, and it does not cut vide
 ## Where it fits in your edit
 
 1. Finish the cut and export its subtitles from your speech-to-text software.
-2. Tell your AI client: "Proofread ~/Movies/interview.srt. The guest is Maya Lindqvist."
-3. The AI works through the file in batches while the editor shows how far it is.
-4. Look through the changes in the editor, listen to the unclear lines, and save.
-5. Ask for the next step, such as "burn the subtitles into the video". Your AI client does this with its own tools.
+2. Open the editor from your AI client with the command, or ask the AI to open it.
+3. Choose the subtitle file in the editor, or drop it on the page. You can also tell the AI in the chat where the file is.
+4. Choose "Proofread" and press the arrow to start. The AI works through the file in batches while the editor shows how far it is.
+5. Look through the changes, check the unclear lines against the video, and save.
 
 If you change the cut later, export the subtitles again and open the same file. Your earlier results carry over, and only lines that are new or worded differently are left to do.
 
