@@ -1,9 +1,10 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Dialog } from '../components/ui/Dialog';
+import { ChevronDownIcon } from '../components/ui/Icons';
 import type { SaveRequest, SaveTarget } from '../src/messages';
 import { formatsFor, isOriginalProofread, versionName, versionsOf } from '../src/versions';
 import { SaveIcon } from './icons';
-import { labelClasses, Segments, smallButton } from './StartForm';
+import { labelClasses, smallButton } from './StartForm';
 import { useEditorStore } from './store';
 import { fetchSaveTarget, pickSaveFolder, useConnection } from './sync';
 import { useText } from './text';
@@ -87,7 +88,7 @@ const SaveForm: React.FC<SaveFormProps> = ({ titleId, isOpen, isSaving, onSave, 
   const version = choice.version && versions.includes(choice.version) ? choice.version : 'current';
   const format = choice.format ?? own;
   // Keeps .ssa, which the document knows as "ass".
-  const extension = format === own ? (/\.[^.]+$/.exec(fileName)?.[0] ?? `.${own}`) : `.${format}`;
+  const ownExtension = /\.[^.]+$/.exec(fileName)?.[0] ?? `.${own}`;
   const name = choice.name ?? versionName(fileName, cues, version);
   const { folder } = choice;
 
@@ -185,19 +186,12 @@ const SaveForm: React.FC<SaveFormProps> = ({ titleId, isOpen, isSaving, onSave, 
       )}
 
       <div>
-        <p className={`mb-1.5 ${labelClasses}`}>{text.saveFormat}</p>
-        <Segments
-          label={text.saveFormat}
-          value={format}
-          options={formats.map((item) => [item, item.toUpperCase()])}
-          onChange={(value) => set({ format: value as SaveRequest['format'] })}
-        />
-      </div>
-
-      <label>
-        <span className={`block mb-1.5 ${labelClasses}`}>{text.saveName}</span>
-        <span className="flex items-center gap-2">
+        <label htmlFor={`${titleId}-name`} className={`block mb-1.5 ${labelClasses}`}>
+          {text.saveName}
+        </label>
+        <div className="flex items-center gap-1">
           <input
+            id={`${titleId}-name`}
             value={name}
             onChange={(event) => set({ name: event.target.value })}
             maxLength={200}
@@ -205,9 +199,25 @@ const SaveForm: React.FC<SaveFormProps> = ({ titleId, isOpen, isSaving, onSave, 
             autoComplete="off"
             className={fieldClasses}
           />
-          <span className={`flex-shrink-0 ${labelClasses}`}>{extension}</span>
-        </span>
-      </label>
+          {/* Seldom changed, so it looks like the end of the name. */}
+          <span className="relative flex-shrink-0">
+            <select
+              value={format}
+              onChange={(event) => set({ format: event.target.value as SaveRequest['format'] })}
+              aria-label={text.saveFormat}
+              title={text.saveFormat}
+              className={`h-9 pl-2 pr-6 appearance-none cursor-pointer rounded-full bg-transparent hover:bg-slate-100 dark:hover:bg-slate-700 dark:[color-scheme:dark] outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors ${labelClasses}`}
+            >
+              {formats.map((item) => (
+                <option key={item} value={item}>
+                  {item === own ? ownExtension : `.${item}`}
+                </option>
+              ))}
+            </select>
+            <ChevronDownIcon className="absolute right-2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 pointer-events-none text-slate-500 dark:text-slate-400" />
+          </span>
+        </div>
+      </div>
 
       <div>
         <label htmlFor={`${titleId}-folder`} className={`block mb-1.5 ${labelClasses}`}>
