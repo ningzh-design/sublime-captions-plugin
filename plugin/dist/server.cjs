@@ -35366,11 +35366,20 @@ function withLabels(cues) {
     return cue.added.after === after && cue.added.label === label ? cue : { ...cue, added: { after, label } };
   });
 }
+function untouched({ cues, context }) {
+  const isOfRun = ({ revision }) => revision.mode === context.processingMode;
+  const hasRun = cues.some((cue) => isOfRun(cue) && cue.revision.generated !== void 0);
+  if (!hasRun || context.lineCount !== void 0) return [];
+  return cues.filter(
+    (cue) => isOfRun(cue) && cue.revision.status === "idle" && cue.revision.edited === void 0 && !cue.deleted
+  ).map((cue) => ({ left: cue, queued: cue }));
+}
 var CaptionSession = class {
   constructor(fileName, bytes, restored) {
     this.fileName = fileName;
     this.bytes = bytes;
     this.data = restored ? { document: restored.document, cues: settleRun(restored.cues), context: restored.context } : this.parse();
+    if (restored) this.keepStopped(restored.stopped ?? untouched(this.data));
   }
   fileName;
   bytes;
@@ -35381,10 +35390,23 @@ var CaptionSession = class {
   batchIds = [];
   /** Lines as they were before the run, to go back to when it is stopped. */
   beforeRun = /* @__PURE__ */ new Map();
-  /** After a stop: the lines left over, as they are now and as the run had them. */
+  /** After a stop: the lines left over. */
   stopped = /* @__PURE__ */ new Map();
   /** Lines selected in the editor, so that the user can say "the selected lines" in the chat. */
   selectedIds = [];
+  /** The work as a draft keeps it. */
+  get saved() {
+    const leftOvers = this.leftOvers();
+    const byId = new Map(leftOvers.map((entry) => [entry.left.id, entry.left]));
+    return {
+      ...this.data,
+      cues: this.data.cues.map((cue) => byId.get(cue.id) ?? cue),
+      stopped: this.pending.size > 0 ? leftOvers : [...this.stopped.values()]
+    };
+  }
+  keepStopped(entries) {
+    this.stopped = new Map(entries.map((entry) => [entry.left.id, entry]));
+  }
   parse() {
     const { cues, ...document } = parseSubtitleFile(this.fileName, decodeSubtitleBytes(this.bytes));
     if (cues.length === 0)
@@ -35407,20 +35429,21 @@ var CaptionSession = class {
   /** Ends the run. Finished lines stay; the others get back what they had. */
   stopRun() {
     if (this.pending.size === 0) return;
-    this.stopped.clear();
-    const cues = this.data.cues.map((cue) => {
-      if (!this.pending.has(cue.id)) return cue;
+    this.keepStopped(this.leftOvers());
+    this.data = { ...this.data, cues: this.data.cues.map((cue) => this.stopped.get(cue.id)?.left ?? cue) };
+    this.pending.clear();
+    this.batchIds = [];
+  }
+  /** The lines the run has not done yet, and what they go back to without it. */
+  leftOvers() {
+    return this.cuesById(this.pending).map((cue) => {
       const before = this.beforeRun.get(cue.id)?.revision;
       const { mode: mode2, targetLanguage, edited } = cue.revision;
       const isSameTask = before?.mode === mode2 && before.targetLanguage === targetLanguage;
       const hadResult = before?.generated !== void 0 || before?.edited !== void 0;
       const left = isSameTask && hadResult && edited === void 0 ? { ...cue, revision: before } : settleRun([cue])[0];
-      this.stopped.set(cue.id, { left, queued: cue });
-      return left;
+      return { left, queued: cue };
     });
-    this.data = { ...this.data, cues };
-    this.pending.clear();
-    this.batchIds = [];
   }
   /** Goes on with the lines left over, except those the user has changed since. */
   continueRun() {
@@ -36207,7 +36230,7 @@ var Studio = class {
     clearTimeout(this.draftTimer);
     this.draftTimer = void 0;
     const { draft, session } = this.open;
-    await draft.save(session.data).catch((error62) => console.error("Could not keep a draft:", error62));
+    await draft.save(session.saved).catch((error62) => console.error("Could not keep a draft:", error62));
   }
 };
 
@@ -44412,7 +44435,7 @@ var describeLine = (cue) => ({
   ...cue.deleted && { deleted: true },
   ...changeOf(cue).kinds.length > 0 && { marks: changeOf(cue).kinds }
 });
-var stoppedNote = (left) => `The user pressed Stop in the editor with ${left} lines left. Do not start them again. Say briefly how far you got and that Continue in the editor or a word in the chat goes on.`;
+var stoppedNote = (left) => `The run was stopped, in the editor or by a restart, with ${left} lines left. Do not start them again. Say briefly how far you got and that Continue in the editor or a word in the chat goes on.`;
 function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
   const server = new McpServer({ name: "captions", version: version2 }, { instructions: INSTRUCTIONS });
   studio2.chatForm = {
@@ -44473,6 +44496,7 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         lines: cues.length,
         characters: cues.reduce((sum, cue) => sum + cue.source.length, 0),
         resumedUnsavedWork: resumed,
+        ...session.stoppedIds.length > 0 && { stopped: stoppedNote(session.stoppedIds.length) },
         changedLines: session.changedCount,
         video: media ?? null,
         ...candidates.length > 0 && {

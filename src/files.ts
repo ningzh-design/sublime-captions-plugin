@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { UserError } from './errors';
-import type { SessionData } from './session';
+import type { SavedSession } from './session';
 
 const EXTENSIONS = new Set(['.srt', '.vtt', '.ass', '.ssa']);
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -110,7 +110,7 @@ export class Draft {
     this.file = path.join(directory, `${key}.json`);
   }
 
-  async load(): Promise<SessionData | undefined> {
+  async load(): Promise<SavedSession | undefined> {
     try {
       const { version, data } = JSON.parse(await readFile(this.file, 'utf8'));
       return version === DRAFT_VERSION ? data : undefined;
@@ -119,7 +119,7 @@ export class Draft {
     }
   }
 
-  async save(data: SessionData) {
+  async save(data: SavedSession) {
     await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
     await writeAtomically(this.file, JSON.stringify({ version: DRAFT_VERSION, data }));
   }

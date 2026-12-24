@@ -79,6 +79,18 @@ export interface SessionData {
   context: RunContext;
 }
 
+/** A line that a stopped run left over: as it is now and as the run had it. */
+interface LeftOver {
+  left: Cue;
+  queued: Cue;
+}
+
+/** What a draft keeps. A run that is on is kept as a stopped one, as nobody works on it after a restart. */
+export interface SavedSession extends SessionData {
+  /** Missing in drafts of older versions. */
+  stopped?: LeftOver[];
+}
+
 /** A line to add, or what an added line becomes. */
 export interface NewLine {
   start: string;
@@ -107,6 +119,18 @@ function withLabels(cues: ReviewCue[]): ReviewCue[] {
   });
 }
 
+/** For older drafts: a run on the whole file leaves no line without a result unless it was stopped. */
+function untouched({ cues, context }: SessionData): LeftOver[] {
+  const isOfRun = ({ revision }: Cue) => revision.mode === context.processingMode;
+  const hasRun = cues.some((cue) => isOfRun(cue) && cue.revision.generated !== undefined);
+  if (!hasRun || context.lineCount !== undefined) return [];
+  return cues
+    .filter(
+      (cue) => isOfRun(cue) && cue.revision.status === 'idle' && cue.revision.edited === undefined && !cue.deleted,
+    )
+    .map((cue) => ({ left: cue, queued: cue }));
+}
+
 /** Changes made in the editor since its last sync. */
 export interface SessionPatch {
   cues?: Cue[];
@@ -122,19 +146,35 @@ export class CaptionSession {
   batchIds: number[] = [];
   /** Lines as they were before the run, to go back to when it is stopped. */
   private beforeRun = new Map<number, Cue>();
-  /** After a stop: the lines left over, as they are now and as the run had them. */
-  private stopped = new Map<number, { left: Cue; queued: Cue }>();
+  /** After a stop: the lines left over. */
+  private stopped = new Map<number, LeftOver>();
   /** Lines selected in the editor, so that the user can say "the selected lines" in the chat. */
   selectedIds: number[] = [];
 
   constructor(
     readonly fileName: string,
     private readonly bytes: Uint8Array,
-    restored?: SessionData,
+    restored?: SavedSession,
   ) {
     this.data = restored
       ? { document: restored.document, cues: settleRun(restored.cues), context: restored.context }
       : this.parse();
+    if (restored) this.keepStopped(restored.stopped ?? untouched(this.data));
+  }
+
+  /** The work as a draft keeps it. */
+  get saved(): SavedSession {
+    const leftOvers = this.leftOvers();
+    const byId = new Map(leftOvers.map((entry) => [entry.left.id, entry.left]));
+    return {
+      ...this.data,
+      cues: this.data.cues.map((cue) => byId.get(cue.id) ?? cue),
+      stopped: this.pending.size > 0 ? leftOvers : [...this.stopped.values()],
+    };
+  }
+
+  private keepStopped(entries: LeftOver[]) {
+    this.stopped = new Map(entries.map((entry) => [entry.left.id, entry]));
   }
 
   private parse(): SessionData {
@@ -164,9 +204,15 @@ export class CaptionSession {
   /** Ends the run. Finished lines stay; the others get back what they had. */
   stopRun() {
     if (this.pending.size === 0) return;
-    this.stopped.clear();
-    const cues = this.data.cues.map((cue) => {
-      if (!this.pending.has(cue.id)) return cue;
+    this.keepStopped(this.leftOvers());
+    this.data = { ...this.data, cues: this.data.cues.map((cue) => this.stopped.get(cue.id)?.left ?? cue) };
+    this.pending.clear();
+    this.batchIds = [];
+  }
+
+  /** The lines the run has not done yet, and what they go back to without it. */
+  private leftOvers(): LeftOver[] {
+    return this.cuesById(this.pending).map((cue) => {
       const before = this.beforeRun.get(cue.id)?.revision;
       const { mode, targetLanguage, edited } = cue.revision;
       // An earlier result comes back, unless it was in another language or the user has typed something since.
@@ -174,12 +220,8 @@ export class CaptionSession {
       const hadResult = before?.generated !== undefined || before?.edited !== undefined;
       const left: Cue =
         isSameTask && hadResult && edited === undefined ? { ...cue, revision: before } : settleRun([cue])[0];
-      this.stopped.set(cue.id, { left, queued: cue });
-      return left;
+      return { left, queued: cue };
     });
-    this.data = { ...this.data, cues };
-    this.pending.clear();
-    this.batchIds = [];
   }
 
   /** Goes on with the lines left over, except those the user has changed since. */

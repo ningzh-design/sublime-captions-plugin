@@ -724,6 +724,6 @@ export class Studio {
     clearTimeout(this.draftTimer);
     this.draftTimer = undefined;
     const { draft, session } = this.open;
-    await draft.save(session.data).catch((error) => console.error('Could not keep a draft:', error));
+    await draft.save(session.saved).catch((error) => console.error('Could not keep a draft:', error));
   }
 }

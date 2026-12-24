@@ -129,7 +129,7 @@ const describeLine = (cue: ReviewCue) => ({
 });
 
 const stoppedNote = (left: number) =>
-  `The user pressed Stop in the editor with ${left} lines left. Do not start them again. Say briefly how far you got ` +
+  `The run was stopped, in the editor or by a restart, with ${left} lines left. Do not start them again. Say briefly how far you got ` +
   'and that Continue in the editor or a word in the chat goes on.';
 
 export function createMcpServer(
@@ -203,6 +203,7 @@ export function createMcpServer(
         lines: cues.length,
         characters: cues.reduce((sum, cue) => sum + cue.source.length, 0),
         resumedUnsavedWork: resumed,
+        ...(session.stoppedIds.length > 0 && { stopped: stoppedNote(session.stoppedIds.length) }),
         changedLines: session.changedCount,
         video: media ?? null,
         ...(candidates.length > 0 && {

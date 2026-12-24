@@ -59,6 +59,54 @@ describe('CaptionSession', () => {
     expect(session.data.cues.map(currentText)).toEqual(['un', 'mine', 'trois']);
   });
 
+  it('remembers after a restart where a run was stopped', () => {
+    const reopen = (session: CaptionSession) =>
+      new CaptionSession('talk.srt', encode(srt(3)), JSON.parse(JSON.stringify(session.saved)));
+    const session = open();
+    session.startRun(translate);
+    session.submit([{ id: 1, text: 'un' }]);
+    // The client was closed during the run, and after a stop.
+    const interrupted = reopen(session);
+    session.stopRun();
+    for (const restored of [interrupted, reopen(session), reopen(reopen(session))]) {
+      expect(restored.stoppedIds).toEqual([2, 3]);
+      expect(restored.remaining).toBe(0);
+      expect(restored.data).not.toHaveProperty('stopped');
+      restored.continueRun();
+      expect(restored.nextBatch()?.lines.map((line) => line.id)).toEqual([2, 3]);
+      restored.submit([2, 3].map((id) => ({ id, text: `fr ${id}` })));
+      expect(restored.data.cues.map(currentText)).toEqual(['un', 'fr 2', 'fr 3']);
+      expect(restored.data.cues[1].revision.targetLanguage).toBe('fr');
+      expect(reopen(restored).stoppedIds).toEqual([]);
+    }
+  });
+
+  it('keeps the earlier result of a line when a redo is cut off by a restart', () => {
+    const session = open();
+    session.startRun(translate);
+    session.submit([1, 2, 3].map((id) => ({ id, text: `fr ${id}` })));
+    session.startRun({ ...translate, lineIds: [2] });
+    const restored = new CaptionSession('talk.srt', encode(srt(3)), session.saved);
+    expect(currentText(restored.data.cues[1])).toBe('fr 2');
+    expect(restored.stoppedIds).toEqual([2]);
+    expect(session.remaining).toBe(1);
+  });
+
+  it('finds the lines left over in a draft from before they were kept', () => {
+    const session = open();
+    const reopen = () => new CaptionSession('talk.srt', encode(srt(3)), session.data).stoppedIds;
+    expect(reopen()).toEqual([]);
+    session.startRun(translate);
+    session.submit([{ id: 1, text: 'un' }]);
+    session.stopRun();
+    expect(reopen()).toEqual([2, 3]);
+    session.edit([{ id: 3, text: 'mine' }]);
+    expect(reopen()).toEqual([2]);
+    session.startRun({ ...translate, lineIds: [2] });
+    session.submit([{ id: 2, text: 'deux' }]);
+    expect(reopen()).toEqual([]);
+  });
+
   it('gives lines their earlier result back when redoing them is stopped', () => {
     const session = open();
     session.startRun(translate);
