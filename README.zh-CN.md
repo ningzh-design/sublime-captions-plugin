@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="editor/assets/logo_dark.svg">
+  <img src="editor/assets/logo_light.svg" alt="SubLime Captions Plugin" width="360">
+</picture>
+
 # SubLime Captions 插件
 
 [English](README.md) · 简体中文
