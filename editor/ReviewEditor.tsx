@@ -34,7 +34,7 @@ import { SaveIcon } from './icons';
 import { SearchField } from './SearchField';
 import { goTo, handleReviewKey, leaveEdit, startInsert, undoDecision, useReview } from './review';
 import { savedRunOptions } from './preferences';
-import { playerView, restorePlayer, startReview, stopReview, usePlayer } from './player';
+import { chooseVideo, playerView, restorePlayer, startReview, stopReview, usePlayer } from './player';
 import { reportView, saveFile, unsentLines, updateCues, useConnection } from './sync';
 import { useLanguage, useText } from './text';
 import { finishTyping, useTyping } from './typing';
@@ -583,7 +583,8 @@ export const ReviewEditor: React.FC = () => {
 
         {/* Longer languages and a run in progress may need a second line. */}
         <div className="flex flex-wrap items-center gap-2 max-[479px]:gap-1 lg:contents">
-          <div className="contents lg:min-w-0 lg:flex lg:items-center lg:gap-2">
+          {/* These stay on one line; with little room the names of the filters are cut. */}
+          <div className="min-w-0 max-w-full max-[579px]:mr-auto flex items-center gap-2 max-[479px]:gap-1">
             {/* Nothing is selected in the preview, but the buttons must not move. */}
             <label
               className={`flex h-8 w-8 -ml-2 items-center justify-center cursor-pointer flex-shrink-0`}
@@ -608,7 +609,7 @@ export const ReviewEditor: React.FC = () => {
               </span>
             </label>
             {/* In a narrow window the open search field takes the place of the filters. */}
-            <div className="min-w-0 max-[579px]:mr-auto flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm max-md:[&:has(input)>[role=group]]:hidden">
+            <div className="relative min-w-0 flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm max-md:[&:has(input[type=search])>[role=group]]:hidden">
               <ReviewFilters
                 filter={filter}
                 counts={counts}
@@ -620,6 +621,7 @@ export const ReviewEditor: React.FC = () => {
                 onChange={show}
               />
               <SearchField searchQuery={query} setSearchQuery={setQuery} />
+              <VideoMenu />
             </div>
           </div>
           {/* On phone widths the progress goes on a line of its own. */}
@@ -636,7 +638,6 @@ export const ReviewEditor: React.FC = () => {
               onOptions={setRunOptions}
               onStarted={handleStarted}
             />
-            <VideoMenu />
           </div>
         </div>
       </header>
@@ -730,7 +731,11 @@ export const ReviewEditor: React.FC = () => {
                   {text.undoDecision}
                 </button>
               )}
-              {/* Without a video, the hint names the button in the toolbar. */}
+              {checkDone < checkTotal && !hasMedia && (
+                <button type="button" onClick={() => chooseVideo(true)} className={barButton}>
+                  {text.linkVideo}
+                </button>
+              )}
               {checkDone < checkTotal && hasMedia && (
                 <button
                   type="button"

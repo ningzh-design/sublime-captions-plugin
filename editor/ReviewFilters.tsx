@@ -32,7 +32,7 @@ interface ReviewFiltersProps {
 
 // The segments of the website's toolbar, sized to their labels.
 const segment =
-  'h-9 px-3 sm:px-4 flex-shrink-0 inline-flex items-center justify-center gap-1.5 rounded-full text-l5 sm:text-l3 font-medium whitespace-nowrap transition-colors';
+  'h-9 px-3 max-[399px]:px-2 sm:px-4 flex-shrink-0 inline-flex items-center justify-center gap-1.5 max-[399px]:gap-1 rounded-full text-l5 sm:text-l3 font-medium whitespace-nowrap transition-colors';
 const active = 'bg-slate-300 dark:bg-slate-500 text-slate-900 dark:text-white';
 const inactive = 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-600';
 

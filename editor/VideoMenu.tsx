@@ -7,8 +7,6 @@ import { chooseVideo, closePlayer, openPlayer, usePlayer } from './player';
 import { fetchVideos, linkFile, linkVideo } from './sync';
 import { useText } from './text';
 
-const pill = 'h-9 inline-flex items-center rounded-full text-l5 sm:text-l3 font-medium transition-colors';
-const segment = 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600';
 const itemClasses =
   'w-full px-3 py-2 flex items-center gap-2.5 rounded-lg text-left text-l5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors';
 
@@ -31,7 +29,7 @@ const clock = (duration: number) => {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`;
 };
 
-/** Shows or hides the video. The menu links one, or another one when asked for in the video window: from the folder of the subtitles or from anywhere else. */
+/** Shows or hides the video, so it is with the other buttons for what is on screen. The menu links one, or another one when asked for in the video window: from the folder of the subtitles or from anywhere else. */
 export const VideoMenu: React.FC = () => {
   const text = useText();
   const media = usePlayer((state) => state.media);
@@ -54,49 +52,37 @@ export const VideoMenu: React.FC = () => {
     };
   }, [isChoosing]);
 
+  const label = !media ? text.linkVideo : isOpen ? text.hideVideo : text.showVideo;
   const isOnlyHere = media?.src.startsWith('blob:') ?? false;
   const notes = { fits: text.lengthFits, long: text.lengthLong, short: text.lengthShort, unknown: '' };
 
   return (
-    <div className="relative flex-shrink-0 max-[579px]:ml-auto">
-      {media ? (
-        // Another file is chosen in the video window, where the video is.
-        <button
-          ref={triggerRef}
-          type="button"
-          aria-label={isOpen ? text.hideVideo : text.showVideo}
-          title={`${isOpen ? text.hideVideo : text.showVideo} · ${media.name}`}
-          onClick={isOpen ? closePlayer : openPlayer}
-          className={`${pill} relative w-9 justify-center shadow-sm ${isOpen ? 'bg-slate-300 dark:bg-slate-500 text-slate-900 dark:text-white' : `bg-white dark:bg-slate-700 ${segment}`}`}
-        >
-          <VideoIcon isLinked />
-          {/* A small badge as in Material 3: 6px, no outline, at the top trailing corner of the icon. */}
-          <span
-            aria-hidden="true"
-            className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-primary-600 dark:bg-primary-400"
-          />
-        </button>
-      ) : (
-        <button
-          ref={triggerRef}
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={isChoosing}
-          onClick={() => chooseVideo(!isChoosing)}
-          title={text.linkVideo}
-          className={`${pill} ${segment} gap-1.5 px-3 sm:px-4 bg-white dark:bg-slate-700 shadow-sm`}
-        >
-          <VideoIcon isLinked={false} />
-          <span className="max-[479px]:sr-only">{text.linkVideo}</span>
-        </button>
-      )}
+    // In a narrow window the menu starts at the left edge of the whole group, as it would not fit from here.
+    <div className="lg:relative flex-shrink-0">
+      {/* Linked, it shows or hides the video; another file is chosen in the video window, where the video is. */}
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={label}
+        title={media ? `${label} · ${media.name}` : label}
+        aria-haspopup={media ? undefined : 'menu'}
+        aria-expanded={media ? undefined : isChoosing}
+        onClick={media ? (isOpen ? closePlayer : openPlayer) : () => chooseVideo(!isChoosing)}
+        className={`w-8 h-8 flex items-center justify-center rounded-full transition-colors focus-visible:outline-offset-[-2px] ${
+          isOpen || (!media && isChoosing)
+            ? 'bg-slate-300 dark:bg-slate-500 text-slate-900 dark:text-white'
+            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-600'
+        }`}
+      >
+        <VideoIcon isLinked={media !== null} />
+      </button>
 
       {isChoosing && (
         <Menu
           onClose={() => chooseVideo(false)}
           triggerRef={triggerRef}
           aria-label={text.linkVideo}
-          className="absolute top-full right-0 mt-2 w-[min(24rem,calc(100vw-2rem))] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
+          className="absolute top-full left-0 mt-2 w-[min(24rem,calc(100vw-5rem))] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
         >
           {isOnlyHere && (
             <button type="button" role="menuitemradio" aria-checked onClick={openPlayer} className={itemClasses}>
