@@ -337,7 +337,7 @@ export function readableLength(cue: Cue, targetLanguage: string): number | null 
 }
 
 /** Characters per second and the most that suits this mix of scripts, if the line is faster than that. */
-function readingSpeed(cue: Cue): { speed: number; maxSpeed: number } | null {
+export function readingSpeed(cue: Cue): { speed: number; maxSpeed: number } | null {
   const text = currentText(cue).replace(/\s+/g, ' ').trim();
   const duration = seconds(cue.end) - seconds(cue.start);
   if (duration <= 0 || !text) return null;

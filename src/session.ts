@@ -3,12 +3,13 @@ import { createInitialContext } from '../features/session/initialContext';
 import { needsNoProcessing } from '../domain/subtitle/skip';
 import { decodeSubtitleBytes } from '../domain/subtitle/encoding';
 import { parseSubtitleFile, serializeSubtitleFile } from '../domain/subtitle/formats';
-import { replaceAssText, stripAssText } from '../domain/subtitle/formats/ass';
+import { parseAss, replaceAssText, stripAssText } from '../domain/subtitle/formats/ass';
 import { postProcessPunctuation } from '../domain/subtitle/punctuation';
 import { createCue, type Cue, type SubtitleDocument, type SubtitleFormat } from '../domain/subtitle/model';
 import type { SaveWarning } from './messages';
 import { UserError } from './errors';
 import { formatsFor, versionsOf, versionText, type Version } from './versions';
+import { findProblems, type Problems } from './problems';
 import { changeOf, readableLength, seconds, type Check, type ReviewCue } from './changes';
 import {
   applyResults,
@@ -134,6 +135,20 @@ function untouched({ cues, context }: SessionData): LeftOver[] {
     .map((cue) => ({ left: cue, queued: cue }));
 }
 
+/** Older drafts have the drawings of ASS files as lines, and spaces written as `\h`. */
+function withoutDrawings(saved: SavedSession): SavedSession {
+  if (saved.document.format !== 'ass') return saved;
+  const readable = new Set(parseAss(saved.document.originalContent).map(({ format }) => format?.assLineIndex));
+  const isText = (cue: Cue) => readable.has(cue.format?.assLineIndex);
+  const spaced = <T>(value: T): T =>
+    JSON.parse(JSON.stringify(value), (_, item) => (typeof item === 'string' ? item.replace(/\\[hn]/g, ' ') : item));
+  return {
+    ...saved,
+    cues: spaced(saved.cues.filter(isText)),
+    stopped: saved.stopped && spaced(saved.stopped.filter(({ left }) => isText(left))),
+  };
+}
+
 /** Changes made in the editor since its last sync. */
 export interface SessionPatch {
   cues?: Cue[];
@@ -157,8 +172,9 @@ export class CaptionSession {
   constructor(
     readonly fileName: string,
     private readonly bytes: Uint8Array,
-    restored?: SavedSession,
+    draft?: SavedSession,
   ) {
+    const restored = draft && withoutDrawings(draft);
     this.data = restored
       ? { document: restored.document, cues: settleRun(restored.cues), context: restored.context }
       : this.parse();
@@ -456,6 +472,16 @@ export class CaptionSession {
   /** Lines waiting for the user's decision. */
   get toCheck(): Cue[] {
     return this.data.cues.filter((cue) => changeOf(cue).kind === 'check');
+  }
+
+  /** Whether the file was written again since it was opened, for example by a new export. */
+  isFrom(bytes: Uint8Array): boolean {
+    return Buffer.from(this.bytes).equals(bytes);
+  }
+
+  /** What to look at before the text as it is now goes into a video. */
+  get problems(): Problems {
+    return findProblems(this.data.cues, this.data.document.format);
   }
 
   /** The output file, checked by reading it back. */

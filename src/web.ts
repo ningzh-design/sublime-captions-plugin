@@ -254,7 +254,7 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
         return response.end(JSON.stringify(result));
       }
       case 'POST /api/save':
-        return json(response, 200, await studio.save(saveRequest.parse(await readJson(request))));
+        return json(response, 200, await studio.saveFromEditor(saveRequest.parse(await readJson(request))));
     }
 
     if (request.method !== 'GET') return json(response, 404, { error: 'Not found' });

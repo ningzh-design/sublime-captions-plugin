@@ -67,6 +67,38 @@ describe('MCP server', () => {
     expect(result.unsavedChanges).toBeUndefined();
   });
 
+  it('refuses times instead of leaving them out in silence', async () => {
+    const { file, client, call } = await setUp();
+    await call('open_subtitles', { path: file });
+    const edits = [{ id: 1, text: '新', start: '00:00:02,000' }];
+    const result = await client.callTool({ name: 'edit_lines', arguments: { edits } });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('not its start or end');
+    expect((await call('get_lines')).lines[0].text).toBeUndefined();
+  });
+
+  it('says when the original was written again', async () => {
+    const { file, call } = await setUp();
+    await call('open_subtitles', { path: file });
+    expect((await call('get_editor_state')).sourceChanged).toBeUndefined();
+    writeFileSync(file, SRT.replace('01,000', '01,200'));
+    expect((await call('get_editor_state')).sourceChanged).toBeDefined();
+    expect((await call('start_run', { mode: 'proofread' })).sourceChanged).toBeDefined();
+    expect((await call('save_subtitles')).sourceChanged).toBeDefined();
+  });
+
+  it('names lines viewers may stumble over at the end of a run and when saving', async () => {
+    const { file, call } = await setUp();
+    await call('open_subtitles', { path: file });
+    await call('start_run', { mode: 'proofread' });
+    const text = '大家好我是小王今天我们来聊一下剪辑的流程到底应该怎么走';
+    const result = await call('submit_lines', { lines: [{ id: 1, text }] });
+    expect(result.problems).toEqual({ fast: { count: 1, lineIds: [1] } });
+    expect((await call('get_lines', { problem: 'fast' })).total).toBe(1);
+    expect((await call('get_lines', { problem: 'overlap' })).total).toBe(0);
+    expect((await call('save_subtitles')).problems).toBeDefined();
+  });
+
   it('removes punctuation with a script and keeps line breaks', async () => {
     const { file, call } = await setUp();
     await call('open_subtitles', { path: file });

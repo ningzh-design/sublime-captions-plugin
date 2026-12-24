@@ -8,6 +8,7 @@ import { openInBrowser } from './browser';
 import { CHANGE_KINDS, changeOf, countChanges, type ReviewCue } from './changes';
 import { lastEnd } from './length';
 import { BUILT_IN_QUERY, type RunOptions } from './messages';
+import { PROBLEM_KINDS, type Problems } from './problems';
 import type { Batch, Result, RunContext } from './session';
 import type { Studio } from './studio';
 import { FORMATS, VERSIONS } from './versions';
@@ -37,6 +38,16 @@ const check = z
     'Only when it is unclear what was said or meant: marks the line for the user in the editor. Not for style or tone.',
   );
 
+/** A line to change. Times are refused aloud: left out in silence, they would look changed. */
+const lineOf = <T extends z.ZodRawShape>(shape: T) =>
+  z.strictObject(shape, {
+    error: (issue) =>
+      issue.code === 'unrecognized_keys'
+        ? `Nothing was changed. Unknown: ${issue.keys.join(', ')}. Only the text of a line can be changed here, not its start or end: ` +
+          'tell the user that the times have to be changed in the tool that made the subtitles. Lines the user added have times they can change in the editor.'
+        : undefined,
+  });
+
 const LENGTH_NOTES = {
   fits: 'fits the subtitles',
   long: 'much longer than the subtitles, probably the raw footage: lines would play at the wrong place',
@@ -58,7 +69,7 @@ When the user writes after the editor was opened, call get_editor_state first.
 - For a translation, ask for the target language if it is unknown. Do not ask about anything else that has a default.
 - Names and wishes from the user: set_notes. A term that is wrong in finished lines: correct_lines. Changes the user asks for in particular lines: edit_lines.
 - Ask questions with selectable options if you have a tool for that, otherwise as a short numbered list. Use the user's language.
-- A run the user starts in the editor reaches you through the watch command of open_editor, or when they write in the chat; then call continue_run.
+- A run the user starts in the editor reaches you through the watch command of open_editor (so does a file they save there), or when they write in the chat; then call continue_run.
 - You cannot hear or see a linked video. Never say that you checked a line against it.
 - The original file is never overwritten. Report unfinished lines as unfinished.`;
 
@@ -90,7 +101,7 @@ const CHOOSE_BROWSER =
 
 const WATCH_HELP =
   'If you can run a command in the background and are woken when it ends, run watch that way, once, and do not mention ' +
-  'it. It ends when the user starts a run or moves the editor; act on what it prints, then run it again. If you ' +
+  'it. It ends when the user starts a run, saves or moves the editor; act on what it prints, then run it again. If you ' +
   'cannot, do not run it: tell the user in one sentence to write “continue” here after they press Start in the editor.';
 
 /** Nothing here reaches beyond this computer. `destructiveHint`: it can replace text, results or files the user has. */
@@ -98,6 +109,25 @@ const CHANGES = { readOnlyHint: false, destructiveHint: false, openWorldHint: fa
 const REPLACES = { ...CHANGES, destructiveHint: true };
 
 const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] });
+
+const SOURCE_CHANGED =
+  'The original file was written again after it was opened, probably by a new export. The work here still has the lines and times from before. ' +
+  'Tell the user before you go on. open_subtitles reads the new file, but starts without the changes made here, so save them first if they are still needed.';
+
+const PROBLEMS_HELP =
+  'Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. ' +
+  'Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times.';
+const MAX_PROBLEM_IDS = 50;
+
+const describeProblems = (problems: Problems) => {
+  const found = PROBLEM_KINDS.filter((kind) => problems[kind]);
+  if (found.length === 0) return {};
+  const entries = found.map((kind) => {
+    const ids = problems[kind]!;
+    return [kind, { count: ids.length, lineIds: ids.slice(0, MAX_PROBLEM_IDS) }];
+  });
+  return { problems: Object.fromEntries(entries), problemsHelp: PROBLEMS_HELP };
+};
 
 /** In the words of start_run. */
 const settingsOf = (options: RunOptions) => ({
@@ -289,7 +319,7 @@ export function createMcpServer(
           ),
       },
     },
-    (input) => {
+    async (input) => {
       studio.requireTakenOver();
       const translate = input.mode === 'translate';
       if (translate && !input.target_language && studio.panel?.processingMode !== 'translate')
@@ -316,7 +346,13 @@ export function createMcpServer(
         redo: input.redo,
       });
       const settings = settingsOf(studio.open.session.data.context);
-      return reply({ ...result, settings, ...(input.line_ids ? { next: runBatch() } : beginRun()) });
+      const isStale = await studio.isSourceChanged();
+      return reply({
+        ...result,
+        ...(isStale && { sourceChanged: SOURCE_CHANGED }),
+        settings,
+        ...(input.line_ids ? { next: runBatch() } : beginRun()),
+      });
     },
   );
 
@@ -350,7 +386,7 @@ export function createMcpServer(
     {
       title: 'Submit finished lines',
       description:
-        'Submit results for lines from start_run or submit_lines. Results appear in the editor at once. Returns the next batch in next, or null when finished; then changes counts the lines per mark, as the editor shows them; a line can have several marks.',
+        'Submit results for lines from start_run or submit_lines. Results appear in the editor at once. Returns the next batch in next, or null when finished; then changes counts the lines per mark, as the editor shows them; a line can have several marks. problems lists lines viewers may stumble over.',
       annotations: CHANGES,
       inputSchema: {
         lines: z.array(z.object({ id: z.number().int(), text: z.string(), check: check.optional() })).min(1),
@@ -377,7 +413,7 @@ export function createMcpServer(
         remainingInRun: session.remaining,
         ...(session.stoppedIds.length > 0 && { stoppedByUser: stoppedNote(session.stoppedIds.length) }),
         next,
-        ...(!next && { changes: countChanges(session.data.cues) }),
+        ...(!next && { changes: countChanges(session.data.cues), ...describeProblems(session.problems) }),
       });
     },
   );
@@ -390,7 +426,7 @@ export function createMcpServer(
         'Replace results you submitted earlier, also while a run goes on: when the user names or corrects a term, or a later line shows what was meant. They stay marked as your changes. Lines the user edited, deleted or decided on are left alone. For changes the user asks for in particular lines use edit_lines.',
       annotations: CHANGES,
       inputSchema: {
-        lines: z.array(z.object({ id: z.number().int(), text: z.string().min(1), check: check.optional() })).min(1),
+        lines: z.array(lineOf({ id: z.number().int(), text: z.string().min(1), check: check.optional() })).min(1),
       },
     },
     ({ lines }) => {
@@ -431,13 +467,15 @@ export function createMcpServer(
           .describe('Likewise: every other instruction from their answer. Replaces the known notes.'),
       },
     },
-    ({ terms, notes }) => {
+    async ({ terms, notes }) => {
       const asked = studio.startAsked && (terms !== undefined || notes !== undefined);
       studio.continueRun(asked ? { terms, wishes: notes } : undefined);
       const isNew = studio.isStarting;
       const { source, session } = studio.open;
+      const isStale = await studio.isSourceChanged();
       return reply({
         file: source,
+        ...(isStale && { sourceChanged: SOURCE_CHANGED }),
         settings: settingsOf(session.data.context),
         remainingInRun: session.remaining,
         ...(isNew ? beginRun() : { next: runBatch() }),
@@ -456,20 +494,27 @@ export function createMcpServer(
         to: z.number().int().optional(),
         filter: z.enum(['all', 'changed', 'user_edited']).optional(),
         mark: z.enum(CHANGE_KINDS).optional().describe('Only lines with this mark in the editor'),
+        problem: z
+          .enum(PROBLEM_KINDS)
+          .optional()
+          .describe('Only lines with this problem, see problems in other results'),
         search: z.string().optional().describe('Only lines whose source or current text contains this'),
       },
     },
-    ({ from = 1, to = Infinity, filter = 'all', mark, search }) => {
+    ({ from = 1, to = Infinity, filter = 'all', mark, problem, search }) => {
       const query = search?.toLowerCase();
       // A line the user added has a high id, and belongs where it stands: with the line of the file before it.
       const placeOf = (cue: ReviewCue) => cue.added?.after ?? cue.id;
-      const found = studio.open.session.data.cues.filter(
+      const { session } = studio.open;
+      const withProblem = problem && new Set(session.problems[problem]);
+      const found = session.data.cues.filter(
         (cue: ReviewCue) =>
           placeOf(cue) >= from &&
           placeOf(cue) <= to &&
           (filter !== 'changed' || cue.deleted || currentText(cue) !== cue.source) &&
           (filter !== 'user_edited' || cue.revision.edited !== undefined) &&
           (!mark || changeOf(cue).kinds.includes(mark)) &&
+          (!withProblem || withProblem.has(cue.id)) &&
           (!query || `${cue.source}\n${currentText(cue)}`.toLowerCase().includes(query)),
       );
       const lines = found.slice(0, MAX_LISTED_LINES).map(describeLine);
@@ -486,12 +531,12 @@ export function createMcpServer(
     {
       title: 'Edit lines',
       description:
-        'Change or delete specific lines when the user asks for it in the chat. Replaces their current text, including user edits. Send only check to mark a line for the user without changing it.',
+        'Change or delete specific lines when the user asks for it in the chat. Replaces their current text, including user edits. Send only check to mark a line for the user without changing it. Times cannot be changed.',
       annotations: REPLACES,
       inputSchema: {
         edits: z
           .array(
-            z.object({
+            lineOf({
               id: z.number().int(),
               text: z.string().optional(),
               deleted: z.boolean().optional(),
@@ -551,7 +596,7 @@ export function createMcpServer(
       annotations: { ...CHANGES, idempotentHint: true },
       inputSchema: {},
     },
-    () => {
+    async () => {
       const { browser, wanted } = studio.places;
       const where = {
         ...(browser && { browser }),
@@ -560,6 +605,7 @@ export function createMcpServer(
         }),
       };
       if (!studio.isFileOpen) return reply({ editorOpen: studio.editorOpen, ...where, file: null });
+      const isStale = await studio.isSourceChanged();
       const isNew = studio.handover !== 'none';
       const continueAsked = studio.resuming !== null;
       studio.startAskHeard();
@@ -571,6 +617,7 @@ export function createMcpServer(
         editorOpen: studio.editorOpen,
         ...where,
         file: source,
+        ...(isStale && { sourceChanged: SOURCE_CHANGED }),
         format: document.format,
         lines: cues.length,
         ...(isNew &&
@@ -596,7 +643,9 @@ export function createMcpServer(
         userEdited: idsOf(cues.filter((cue) => cue.revision.edited !== undefined)),
         deleted: idsOf(cues.filter((cue) => cue.deleted)),
         ...(saved && { savedTo: saved.path }),
+        ...(studio.savedFiles.length > 0 && { savedFiles: studio.savedFiles }),
         unsavedChanges: studio.saveState === 'unsaved',
+        ...(!isNew && describeProblems(session.problems)),
       });
     },
   );
@@ -632,13 +681,16 @@ export function createMcpServer(
       studio.requireTakenOver();
       const { session } = studio.open;
       const remaining = session.remaining + session.stoppedIds.length;
-      const result = await studio.save(request);
-      const warnings = result.warnings.map(
-        ({ lineIds }) => `Some inline ASS style tags were removed from changed lines: ${lineIds.join(', ')}`,
-      );
+      const { path, lines, warnings } = await studio.save(request);
+      const lost = warnings.find(({ code }) => code === 'styleTagsLost');
       return reply({
-        ...result,
-        warnings,
+        path,
+        lines,
+        warnings: lost
+          ? [`Some inline ASS style tags were removed from changed lines: ${lost.lineIds.join(', ')}`]
+          : [],
+        ...(warnings.some(({ code }) => code === 'sourceChanged') && { sourceChanged: SOURCE_CHANGED }),
+        ...((request.version ?? 'current') === 'current' && describeProblems(session.problems)),
         ...(remaining > 0 && { unfinishedLines: remaining }),
         ...(studio.saveState === 'unsaved' && {
           unsavedChanges:

@@ -1,5 +1,6 @@
 import type { Cue, SubtitleFormat } from '../domain/subtitle/model';
 import type { ContextInfo } from '../types';
+import type { ProblemKind } from './problems';
 import type { RunContext, SessionData } from './session';
 import type { Version } from './versions';
 
@@ -55,7 +56,9 @@ export interface SaveTarget {
 
 /** Something the user should know about a saved file. The editor and the AI client word it themselves. */
 export interface SaveWarning {
-  code: 'styleTagsLost';
+  /** `sourceChanged`: the original was written again after it was opened, so it can have other lines and times. */
+  code: 'styleTagsLost' | 'sourceChanged' | ProblemKind;
+  /** None for `sourceChanged`. */
   lineIds: number[];
 }
 

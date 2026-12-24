@@ -183,4 +183,45 @@ describe('ASS style tags in changed text', () => {
   it('drops tags inside a line', () => {
     expect(replaceAssText('{\\an8}a {\\i1}b{\\i0} c', 'x')).toBe('{\\an8}x');
   });
+
+  it('keeps tags where the text around them is the same', () => {
+    expect(replaceAssText('Third {\\i1}line{\\i0} here', 'Third line there')).toBe('Third {\\i1}line{\\i0} there');
+    expect(replaceAssText('{\\k20}上{\\k30}字{\\k40}母', '上字幕')).toBe('{\\k20}上{\\k30}字{\\k40}幕');
+    expect(replaceAssText('{\\k20}嗯{\\k30}我{\\k40}来', '我来')).toBe('{\\k20}{\\k30}我{\\k40}来');
+  });
+
+  it('takes karaoke times out of a line that says something else', () => {
+    expect(replaceAssText('{\\an8\\k20}卡{\\kf30}拉', 'Karaoke')).toBe('{\\an8}Karaoke');
+    expect(replaceAssText('{\\k20}卡{\\k30}拉', 'Karaoke')).toBe('Karaoke');
+  });
+});
+
+describe('ASS drawings and spaces', () => {
+  const head = '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n';
+  const event = (text: string) => `Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,${text}`;
+  const shape = event('{\\an7\\pos(0,0)\\p1}m 0 0 l 100 0 100 100{\\p0}');
+
+  it('leaves shapes out of the lines and in the file', () => {
+    const document = parseSubtitleFile('a.ass', head + [shape, event('你好')].join('\n'));
+    expect(document.cues.map(({ source }) => source)).toEqual(['你好']);
+    const edited = document.cues.map((cue) => editCue(cue, 'Hello'));
+    expect(serializeSubtitleFile(document, edited, currentText)).toBe(head + [shape, event('Hello')].join('\n'));
+    expect(serializeSubtitleFile(document, edited, currentText, 'srt')).not.toContain('m 0 0');
+  });
+
+  it('keeps a shape that stands before the text', () => {
+    const raw = '{\\p1}m 0 0 l 9 9{\\p0}你好';
+    expect(parseAss(head + event(raw))[0].text).toBe('你好');
+    expect(replaceAssText(raw, 'Hello')).toBe('{\\p1}m 0 0 l 9 9{\\p0}Hello');
+  });
+
+  it('does not take a position for a shape', () => {
+    expect(parseAss(head + event('{\\pos(1,2)}你好'))[0].text).toBe('你好');
+  });
+
+  it('reads hard spaces as spaces and leaves unchanged lines as they are', () => {
+    const content = head + event('上一行\\h文字');
+    expect(parseAss(content)[0].text).toBe('上一行 文字');
+    expect(roundTrip('a.ass', content)).toBe(content);
+  });
 });

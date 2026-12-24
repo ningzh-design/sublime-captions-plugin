@@ -19,11 +19,11 @@ const read = (file: string) => {
   }
 };
 
-/** What the AI client should act on: the subtitles, or where the editor is shown. */
-type Topic = 'work' | 'place';
+/** What the AI client should act on: the subtitles, where the editor is shown, or a file the user saved there. */
+type Topic = 'work' | 'place' | 'saved';
 
 /**
- * How the AI client hears that the user started a run in the editor. An MCP server cannot start a turn, but clients
+ * How the AI client hears that the user started a run or saved a file in the editor. An MCP server cannot start a turn, but clients
  * wake up when a command they left running ends. That command (`watchInbox`) looks at the file kept here.
  */
 export class Inbox {

@@ -35220,7 +35220,23 @@ function normalizeTimestamp(value) {
 var toVttTimestamp = (value) => value.replace(",", ".");
 
 // domain/subtitle/formats/ass.ts
-var stripAssText = (text) => text.replace(/\{.*?\}/g, "").replace(/\\N/g, "\n");
+function readAssText(raw) {
+  let text = "";
+  let isDrawing = false;
+  let hasDrawing = false;
+  const tags = [];
+  for (const part of raw.split(/(\{.*?\})/)) {
+    if (!part) continue;
+    const isTag = /^\{.*\}$/.test(part);
+    if (isTag || isDrawing) tags.push({ raw: part, at: [...text].length });
+    else text += part.replace(/\\N/g, "\n").replace(/\\[hn]/g, " ");
+    if (!isTag && isDrawing) hasDrawing = true;
+    const scale = isTag ? [...part.matchAll(/\\p(\d+)/g)].at(-1)?.[1] : void 0;
+    if (scale !== void 0) isDrawing = Number(scale) > 0;
+  }
+  return { text, tags, hasDrawing };
+}
+var stripAssText = (raw) => readAssText(raw).text;
 var parseFormat = (line) => line.substring(line.indexOf(":") + 1).split(",").map((part) => part.trim().toLowerCase());
 var indexAfterComma = (line, count) => {
   let found = 0;
@@ -35253,18 +35269,48 @@ function parseAss(content) {
     const body = line.substring("Dialogue:".length);
     const textStart = indexAfterComma(body, textColumn2);
     if (textStart === -1) return;
+    const { text, hasDrawing } = readAssText(body.substring(textStart));
+    if (hasDrawing && !text.trim()) return;
     const fields = body.substring(0, textStart).split(",");
     cues.push({
       start: normalizeTimestamp(fields[startColumn]),
       end: normalizeTimestamp(fields[endColumn]),
-      text: stripAssText(body.substring(textStart)),
+      text,
       format: { assLineIndex: lineIndex }
     });
   });
   return cues;
 }
-var leadingTags = (text) => text.match(/^(?:\{[^}]*\})+/)?.[0] ?? "";
+var withoutKaraoke = (tag) => {
+  const rest = tag.replace(/\\(?:K|k[fot]?)\d+/g, "");
+  return rest === "{}" ? "" : rest;
+};
+var leadingTags = (raw) => readAssText(raw).tags.filter(({ at }) => at === 0).map((tag) => withoutKaraoke(tag.raw)).join("");
+var lineCount = (text) => text.split("\n").length;
+function keepTags({ text: before, tags }, after) {
+  if (lineCount(before) !== lineCount(after)) return null;
+  const [from, to] = [[...before], [...after]];
+  const shorter = Math.min(from.length, to.length);
+  let head = 0;
+  while (head < shorter && from[head] === to[head]) head++;
+  let tail = 0;
+  while (tail < shorter - head && from.at(-1 - tail) === to.at(-1 - tail)) tail++;
+  const changed = from.length - head - tail;
+  const isInPlace = from.length === to.length && changed * 2 <= from.length;
+  const added = /* @__PURE__ */ new Map();
+  for (const { raw, at } of tags) {
+    let place;
+    if (at === from.length && at > 0) place = to.length;
+    else if (at <= head || isInPlace) place = at;
+    else if (at >= from.length - tail) place = at + to.length - from.length;
+    else return null;
+    added.set(place, (added.get(place) ?? "") + raw);
+  }
+  return [...to, ""].map((character, index) => (added.get(index) ?? "") + character.replace("\n", "\\N")).join("");
+}
 function replaceAssText(original, text) {
+  const kept = keepTags(readAssText(original), text);
+  if (kept !== null) return kept;
   const originalLines = original.split("\\N");
   const lines = text.split("\n");
   if (originalLines.length !== lines.length) return leadingTags(original) + lines.join("\\N");
@@ -35503,6 +35549,30 @@ function versionName(fileName, cues, version2) {
   return `${fileName.replace(/\.(srt|vtt|ass|ssa)$/i, "")}_${suffix}`;
 }
 
+// src/problems.ts
+var PROBLEM_KINDS = ["fast", "overlap", "short", "empty"];
+var SHORTEST = 0.5;
+var TOLERANCE2 = 0.05;
+function findProblems(cues, format) {
+  const problems = {};
+  const add = (kind, cue) => (problems[kind] ??= []).push(cue.id);
+  const kept = cues.filter((cue) => !cue.deleted).sort((a, b) => seconds(a.start) - seconds(b.start));
+  let longest;
+  for (const cue of kept) {
+    if (!currentText(cue).trim()) {
+      add("empty", cue);
+      continue;
+    }
+    if (readingSpeed(cue)) add("fast", cue);
+    if (seconds(cue.end) - seconds(cue.start) < SHORTEST) add("short", cue);
+    if (format === "ass") continue;
+    const isPair = longest?.start === cue.start && longest.end === cue.end;
+    if (longest && !isPair && seconds(cue.start) < seconds(longest.end) - TOLERANCE2) add("overlap", cue);
+    if (!longest || seconds(cue.end) > seconds(longest.end)) longest = cue;
+  }
+  return problems;
+}
+
 // src/session.ts
 var BATCH_LINES = 60;
 var BATCH_CHARS = 6e3;
@@ -35532,10 +35602,22 @@ function untouched({ cues, context }) {
     (cue) => isOfRun(cue) && cue.revision.status === "idle" && cue.revision.edited === void 0 && !cue.deleted
   ).map((cue) => ({ left: cue, queued: cue }));
 }
+function withoutDrawings(saved) {
+  if (saved.document.format !== "ass") return saved;
+  const readable = new Set(parseAss(saved.document.originalContent).map(({ format }) => format?.assLineIndex));
+  const isText = (cue) => readable.has(cue.format?.assLineIndex);
+  const spaced = (value) => JSON.parse(JSON.stringify(value), (_, item) => typeof item === "string" ? item.replace(/\\[hn]/g, " ") : item);
+  return {
+    ...saved,
+    cues: spaced(saved.cues.filter(isText)),
+    stopped: saved.stopped && spaced(saved.stopped.filter(({ left }) => isText(left)))
+  };
+}
 var CaptionSession = class {
-  constructor(fileName, bytes, restored) {
+  constructor(fileName, bytes, draft) {
     this.fileName = fileName;
     this.bytes = bytes;
+    const restored = draft && withoutDrawings(draft);
     this.data = restored ? { document: restored.document, cues: settleRun(restored.cues), context: restored.context } : this.parse();
     if (restored) this.keepStopped(restored.stopped ?? untouched(this.data));
   }
@@ -35799,6 +35881,14 @@ var CaptionSession = class {
   get toCheck() {
     return this.data.cues.filter((cue) => changeOf(cue).kind === "check");
   }
+  /** Whether the file was written again since it was opened, for example by a new export. */
+  isFrom(bytes) {
+    return Buffer.from(this.bytes).equals(bytes);
+  }
+  /** What to look at before the text as it is now goes into a video. */
+  get problems() {
+    return findProblems(this.data.cues, this.data.document.format);
+  }
   /** The output file, checked by reading it back. */
   serialize(version2 = "current", format = this.data.document.format) {
     const { document, cues } = this.data;
@@ -35957,6 +36047,7 @@ var Studio = class {
     this.isStarting = false;
     this.handover = isFromEditor ? "new" : "none";
     this.inbox.clear();
+    this.inbox.clear("saved");
     this.toldSaved = this.saveState;
     this.broadcast(this.sessionMessage());
     if (!media && this.isImported(file2))
@@ -35987,10 +36078,20 @@ var Studio = class {
     const length = duration3 === void 0 ? "unknown" : compareLength(lastEnd(open4.session.data.cues), duration3);
     return { file: file2, length };
   }
+  /**
+   * The original was written again since it was opened, as after another export of the edited video. The work here still
+   * has the lines and times from before.
+   */
+  async isSourceChanged() {
+    const { source, original = source, session } = this.open;
+    const bytes = await (0, import_promises5.readFile)(original).catch(() => null);
+    return bytes !== null && !session.isFrom(bytes);
+  }
   // --- AI side ---
-  /** The AI client has been told which file is open. */
+  /** The AI client has been told which file is open and what was saved. */
   takeOver() {
     this.inbox.clear();
+    this.inbox.clear("saved");
     if (this.handover !== "none") this.handover = "seen";
   }
   /** Work meant for the previous file must not land in the one the user has just opened. */
@@ -36345,15 +36446,46 @@ var Studio = class {
     const { session, source, written } = open4;
     const { version: version2 = "current", format } = request;
     const { cues } = session.data;
-    const { content, lines, warnings } = session.serialize(version2, format);
+    const { content, lines, warnings: found } = session.serialize(version2, format);
+    const { problems } = session;
+    const warnings = [
+      ...await this.isSourceChanged() ? [{ code: "sourceChanged", lineIds: [] }] : [],
+      ...found,
+      // They are about the current text, not about another version.
+      ...(version2 === "current" ? PROBLEM_KINDS : []).flatMap(
+        (code) => problems[code] ? [{ code, lineIds: problems[code] }] : []
+      )
+    ];
     const { contents, extension, isOwnFormat, ours } = this.describeOutput(request);
     const file2 = output2 ? await checkOutputPath(output2, { source, extension, overwrite, ours }) : (await this.outputPath(request)).file;
+    const isNew = await (0, import_promises5.readFile)(file2, "utf8").catch(() => null) !== content;
     await writeAtomically(file2, content);
     written.set(file2, contents);
     if (version2 === "current" && isOwnFormat) open4.saved = { path: file2, cues };
     else if (open4.saved?.path === file2) open4.saved = void 0;
     this.tellSaved();
-    return { path: file2, lines, warnings };
+    return { path: file2, lines, warnings, isNew };
+  }
+  /** The files written since the subtitles were opened. */
+  get savedFiles() {
+    return [...this.open.written].map(([file2, contents]) => {
+      const [version2, format] = contents.split(" ");
+      return { path: file2, version: version2, format };
+    });
+  }
+  /**
+   * The user saves in the editor. The AI client may have been asked for a step that needs the file, such as burning the
+   * subtitles in, and would otherwise only hear of it when the user writes.
+   */
+  async saveFromEditor(request) {
+    const { open: open4 } = this;
+    const { isNew, ...result } = await this.save(request);
+    if (isNew && this.current === open4 && open4.session.remaining === 0 && this.handover !== "new")
+      this.inbox.put(
+        `The user saved ${JSON.stringify(result.path)} in the editor (version: ${request.version ?? "current"}). Call get_editor_state first; only after it can the watch command run again: run it. If the user asked in this chat for a step that comes after the subtitles, such as burning them in, rendering or importing them, go on with it and use this file. If get_editor_state shows waitingForDecision or problems, name them before you render. Files made earlier from these subtitles, such as a render plan, still have the old text: get_lines with filter "changed" has the lines to put right there. If they asked for no such step, start nothing and say at most one short sentence.`,
+        "saved"
+      );
+    return result;
   }
   describeOutput({ version: version2 = "current", format }) {
     const { session, source, written } = this.open;
@@ -44585,6 +44717,9 @@ var check2 = external_exports.object({
 }).describe(
   "Only when it is unclear what was said or meant: marks the line for the user in the editor. Not for style or tone."
 );
+var lineOf = (shape) => external_exports.strictObject(shape, {
+  error: (issue2) => issue2.code === "unrecognized_keys" ? `Nothing was changed. Unknown: ${issue2.keys.join(", ")}. Only the text of a line can be changed here, not its start or end: tell the user that the times have to be changed in the tool that made the subtitles. Lines the user added have times they can change in the editor.` : void 0
+});
 var LENGTH_NOTES = {
   fits: "fits the subtitles",
   long: "much longer than the subtitles, probably the raw footage: lines would play at the wrong place",
@@ -44601,7 +44736,7 @@ When the user writes after the editor was opened, call get_editor_state first.
 - For a translation, ask for the target language if it is unknown. Do not ask about anything else that has a default.
 - Names and wishes from the user: set_notes. A term that is wrong in finished lines: correct_lines. Changes the user asks for in particular lines: edit_lines.
 - Ask questions with selectable options if you have a tool for that, otherwise as a short numbered list. Use the user's language.
-- A run the user starts in the editor reaches you through the watch command of open_editor, or when they write in the chat; then call continue_run.
+- A run the user starts in the editor reaches you through the watch command of open_editor (so does a file they save there), or when they write in the chat; then call continue_run.
 - You cannot hear or see a linked video. Never say that you checked a line against it.
 - The original file is never overwritten. Report unfinished lines as unfinished.`;
 var ASK = [
@@ -44615,10 +44750,22 @@ var ASK = [
 var BEGIN = "Do not read the rest of the file first: begin with these lines. Together with the first submit_lines, tell the user in the chat, in one or two short sentences in their language: what you are doing with how many lines, how you spell the names in these lines, which ones you are unsure of, and that they can add or correct anything right here. Do not wait for an answer. If they answer, call set_notes and do what it returns. When later lines settle a name, put the earlier ones right with correct_lines.";
 var AFTER_NOTES = "These hold from the next batch on. For a new or corrected name or term, find the lines you have already done where it is wrong (get_lines with search, also for the misheard forms) and replace them with correct_lines, then go on with the run. A general wish such as a more casual tone only holds from here on: tell the user, and do the earlier lines again only if they want that.";
 var CHOOSE_BROWSER = 'Nothing was opened: the user has not chosen a browser yet. If you have a built-in browser, ask them once, with selectable options if you have a tool for that: built-in browser (beside the chat) or external browser (a window of its own, good for a second display). Say that they can move the editor at any time without losing progress. Then call this again with browser. Without a built-in browser, do not ask: use "external".';
-var WATCH_HELP = "If you can run a command in the background and are woken when it ends, run watch that way, once, and do not mention it. It ends when the user starts a run or moves the editor; act on what it prints, then run it again. If you cannot, do not run it: tell the user in one sentence to write \u201Ccontinue\u201D here after they press Start in the editor.";
+var WATCH_HELP = "If you can run a command in the background and are woken when it ends, run watch that way, once, and do not mention it. It ends when the user starts a run, saves or moves the editor; act on what it prints, then run it again. If you cannot, do not run it: tell the user in one sentence to write \u201Ccontinue\u201D here after they press Start in the editor.";
 var CHANGES = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 var REPLACES = { ...CHANGES, destructiveHint: true };
 var reply = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
+var SOURCE_CHANGED = "The original file was written again after it was opened, probably by a new export. The work here still has the lines and times from before. Tell the user before you go on. open_subtitles reads the new file, but starts without the changes made here, so save them first if they are still needed.";
+var PROBLEMS_HELP = "Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times.";
+var MAX_PROBLEM_IDS = 50;
+var describeProblems = (problems) => {
+  const found = PROBLEM_KINDS.filter((kind) => problems[kind]);
+  if (found.length === 0) return {};
+  const entries = found.map((kind) => {
+    const ids = problems[kind];
+    return [kind, { count: ids.length, lineIds: ids.slice(0, MAX_PROBLEM_IDS) }];
+  });
+  return { problems: Object.fromEntries(entries), problemsHelp: PROBLEMS_HELP };
+};
 var settingsOf = (options) => ({
   ...options.processingMode === "translate" ? {
     mode: "translate",
@@ -44762,7 +44909,7 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         )
       }
     },
-    (input2) => {
+    async (input2) => {
       studio2.requireTakenOver();
       const translate = input2.mode === "translate";
       if (translate && !input2.target_language && studio2.panel?.processingMode !== "translate")
@@ -44788,7 +44935,13 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         redo: input2.redo
       });
       const settings = settingsOf(studio2.open.session.data.context);
-      return reply({ ...result, settings, ...input2.line_ids ? { next: runBatch() } : beginRun() });
+      const isStale = await studio2.isSourceChanged();
+      return reply({
+        ...result,
+        ...isStale && { sourceChanged: SOURCE_CHANGED },
+        settings,
+        ...input2.line_ids ? { next: runBatch() } : beginRun()
+      });
     }
   );
   server.registerTool(
@@ -44818,7 +44971,7 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
     "submit_lines",
     {
       title: "Submit finished lines",
-      description: "Submit results for lines from start_run or submit_lines. Results appear in the editor at once. Returns the next batch in next, or null when finished; then changes counts the lines per mark, as the editor shows them; a line can have several marks.",
+      description: "Submit results for lines from start_run or submit_lines. Results appear in the editor at once. Returns the next batch in next, or null when finished; then changes counts the lines per mark, as the editor shows them; a line can have several marks. problems lists lines viewers may stumble over.",
       annotations: CHANGES,
       inputSchema: {
         lines: external_exports.array(external_exports.object({ id: external_exports.number().int(), text: external_exports.string(), check: check2.optional() })).min(1)
@@ -44844,7 +44997,7 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         remainingInRun: session.remaining,
         ...session.stoppedIds.length > 0 && { stoppedByUser: stoppedNote(session.stoppedIds.length) },
         next,
-        ...!next && { changes: countChanges(session.data.cues) }
+        ...!next && { changes: countChanges(session.data.cues), ...describeProblems(session.problems) }
       });
     }
   );
@@ -44855,7 +45008,7 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
       description: "Replace results you submitted earlier, also while a run goes on: when the user names or corrects a term, or a later line shows what was meant. They stay marked as your changes. Lines the user edited, deleted or decided on are left alone. For changes the user asks for in particular lines use edit_lines.",
       annotations: CHANGES,
       inputSchema: {
-        lines: external_exports.array(external_exports.object({ id: external_exports.number().int(), text: external_exports.string().min(1), check: check2.optional() })).min(1)
+        lines: external_exports.array(lineOf({ id: external_exports.number().int(), text: external_exports.string().min(1), check: check2.optional() })).min(1)
       }
     },
     ({ lines }) => {
@@ -44886,13 +45039,15 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         notes: external_exports.string().max(2e4).optional().describe("Likewise: every other instruction from their answer. Replaces the known notes.")
       }
     },
-    ({ terms, notes }) => {
+    async ({ terms, notes }) => {
       const asked = studio2.startAsked && (terms !== void 0 || notes !== void 0);
       studio2.continueRun(asked ? { terms, wishes: notes } : void 0);
       const isNew = studio2.isStarting;
       const { source, session } = studio2.open;
+      const isStale = await studio2.isSourceChanged();
       return reply({
         file: source,
+        ...isStale && { sourceChanged: SOURCE_CHANGED },
         settings: settingsOf(session.data.context),
         remainingInRun: session.remaining,
         ...isNew ? beginRun() : { next: runBatch() }
@@ -44910,14 +45065,17 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         to: external_exports.number().int().optional(),
         filter: external_exports.enum(["all", "changed", "user_edited"]).optional(),
         mark: external_exports.enum(CHANGE_KINDS).optional().describe("Only lines with this mark in the editor"),
+        problem: external_exports.enum(PROBLEM_KINDS).optional().describe("Only lines with this problem, see problems in other results"),
         search: external_exports.string().optional().describe("Only lines whose source or current text contains this")
       }
     },
-    ({ from = 1, to = Infinity, filter = "all", mark, search }) => {
+    ({ from = 1, to = Infinity, filter = "all", mark, problem, search }) => {
       const query = search?.toLowerCase();
       const placeOf2 = (cue) => cue.added?.after ?? cue.id;
-      const found = studio2.open.session.data.cues.filter(
-        (cue) => placeOf2(cue) >= from && placeOf2(cue) <= to && (filter !== "changed" || cue.deleted || currentText(cue) !== cue.source) && (filter !== "user_edited" || cue.revision.edited !== void 0) && (!mark || changeOf(cue).kinds.includes(mark)) && (!query || `${cue.source}
+      const { session } = studio2.open;
+      const withProblem = problem && new Set(session.problems[problem]);
+      const found = session.data.cues.filter(
+        (cue) => placeOf2(cue) >= from && placeOf2(cue) <= to && (filter !== "changed" || cue.deleted || currentText(cue) !== cue.source) && (filter !== "user_edited" || cue.revision.edited !== void 0) && (!mark || changeOf(cue).kinds.includes(mark)) && (!withProblem || withProblem.has(cue.id)) && (!query || `${cue.source}
 ${currentText(cue)}`.toLowerCase().includes(query))
       );
       const lines = found.slice(0, MAX_LISTED_LINES).map(describeLine);
@@ -44932,11 +45090,11 @@ ${currentText(cue)}`.toLowerCase().includes(query))
     "edit_lines",
     {
       title: "Edit lines",
-      description: "Change or delete specific lines when the user asks for it in the chat. Replaces their current text, including user edits. Send only check to mark a line for the user without changing it.",
+      description: "Change or delete specific lines when the user asks for it in the chat. Replaces their current text, including user edits. Send only check to mark a line for the user without changing it. Times cannot be changed.",
       annotations: REPLACES,
       inputSchema: {
         edits: external_exports.array(
-          external_exports.object({
+          lineOf({
             id: external_exports.number().int(),
             text: external_exports.string().optional(),
             deleted: external_exports.boolean().optional(),
@@ -44983,7 +45141,7 @@ ${currentText(cue)}`.toLowerCase().includes(query))
       annotations: { ...CHANGES, idempotentHint: true },
       inputSchema: {}
     },
-    () => {
+    async () => {
       const { browser, wanted } = studio2.places;
       const where = {
         ...browser && { browser },
@@ -44992,6 +45150,7 @@ ${currentText(cue)}`.toLowerCase().includes(query))
         }
       };
       if (!studio2.isFileOpen) return reply({ editorOpen: studio2.editorOpen, ...where, file: null });
+      const isStale = await studio2.isSourceChanged();
       const isNew = studio2.handover !== "none";
       const continueAsked = studio2.resuming !== null;
       studio2.startAskHeard();
@@ -45003,6 +45162,7 @@ ${currentText(cue)}`.toLowerCase().includes(query))
         editorOpen: studio2.editorOpen,
         ...where,
         file: source,
+        ...isStale && { sourceChanged: SOURCE_CHANGED },
         format: document.format,
         lines: cues.length,
         ...isNew && !continueAsked && {
@@ -45026,7 +45186,9 @@ ${currentText(cue)}`.toLowerCase().includes(query))
         userEdited: idsOf(cues.filter((cue) => cue.revision.edited !== void 0)),
         deleted: idsOf(cues.filter((cue) => cue.deleted)),
         ...saved && { savedTo: saved.path },
-        unsavedChanges: studio2.saveState === "unsaved"
+        ...studio2.savedFiles.length > 0 && { savedFiles: studio2.savedFiles },
+        unsavedChanges: studio2.saveState === "unsaved",
+        ...!isNew && describeProblems(session.problems)
       });
     }
   );
@@ -45051,13 +45213,14 @@ ${currentText(cue)}`.toLowerCase().includes(query))
       studio2.requireTakenOver();
       const { session } = studio2.open;
       const remaining = session.remaining + session.stoppedIds.length;
-      const result = await studio2.save(request);
-      const warnings = result.warnings.map(
-        ({ lineIds: lineIds2 }) => `Some inline ASS style tags were removed from changed lines: ${lineIds2.join(", ")}`
-      );
+      const { path: path8, lines, warnings } = await studio2.save(request);
+      const lost = warnings.find(({ code }) => code === "styleTagsLost");
       return reply({
-        ...result,
-        warnings,
+        path: path8,
+        lines,
+        warnings: lost ? [`Some inline ASS style tags were removed from changed lines: ${lost.lineIds.join(", ")}`] : [],
+        ...warnings.some(({ code }) => code === "sourceChanged") && { sourceChanged: SOURCE_CHANGED },
+        ...(request.version ?? "current") === "current" && describeProblems(session.problems),
         ...remaining > 0 && { unfinishedLines: remaining },
         ...studio2.saveState === "unsaved" && {
           unsavedChanges: "This is an extra file. The work itself is not saved: call this without version and format for that."
@@ -45275,7 +45438,7 @@ async function startWebServer(studio2, editorDirectory, addressFile) {
         return response.end(JSON.stringify(result));
       }
       case "POST /api/save":
-        return json2(response, 200, await studio2.save(saveRequest.parse(await readJson(request))));
+        return json2(response, 200, await studio2.saveFromEditor(saveRequest.parse(await readJson(request))));
     }
     if (request.method !== "GET") return json2(response, 404, { error: "Not found" });
     const file2 = import_node_path6.default.join(editorDirectory, url2.pathname === "/" ? "index.html" : import_node_path6.default.normalize(url2.pathname));

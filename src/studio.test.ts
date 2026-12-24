@@ -604,3 +604,38 @@ describe('saving versions', () => {
       await expect(studio.save({ name: wrong })).rejects.toMatchObject({ code: 'badName' });
   });
 });
+
+describe('saving in the editor', () => {
+  const messageOf = (inbox: Inbox) => (existsSync(inbox.file) ? readFileSync(inbox.file, 'utf8') : '');
+
+  it('tells the AI client once per change, until it has looked', async () => {
+    const { folder, inbox, studio } = await setUp();
+    studio.edit([{ id: 1, text: '改过' }]);
+    await studio.saveFromEditor({});
+    expect(messageOf(inbox)).toContain(path.join(folder, 'a_proofread.srt'));
+    expect(studio.savedFiles).toEqual([
+      { path: path.join(folder, 'a_proofread.srt'), version: 'current', format: 'srt' },
+    ]);
+
+    studio.takeOver();
+    expect(messageOf(inbox)).toBe('');
+    await studio.saveFromEditor({});
+    expect(messageOf(inbox)).toBe('');
+    studio.edit([{ id: 1, text: '又改过' }]);
+    await studio.saveFromEditor({});
+    expect(messageOf(inbox)).not.toBe('');
+  });
+
+  it('says nothing during a run, about a file the AI client does not know, or when the AI client saves', async () => {
+    const { inbox, studio } = await setUp();
+    await studio.save();
+    expect(messageOf(inbox)).toBe('');
+    studio.startRun({ processingMode: 'optimize' });
+    studio.nextBatch();
+    await studio.saveFromEditor({ name: 'half' });
+    expect(messageOf(inbox)).toBe('');
+    await studio.openFromEditor('b.srt');
+    await studio.saveFromEditor({});
+    expect(messageOf(inbox)).toBe('');
+  });
+});

@@ -59,6 +59,9 @@ const insertBelow = (cue: ReviewCue) => startInsert(cue);
 /** Decisions that can still be undone after a move to another browser. */
 const MAX_DECISIONS = 20;
 
+/** Lines a message names before it leaves the rest out. */
+const MAX_NAMED_LINES = 8;
+
 interface Notice {
   /** `done` goes away by itself; `note` has something to act on. */
   kind: 'done' | 'note' | 'error';
@@ -421,7 +424,11 @@ export const ReviewEditor: React.FC = () => {
       const notes = [
         ...(isResult && waiting > 0 ? [text.savedPending.replace('{count}', String(waiting))] : []),
         ...(isResult && open > 0 ? [text.savedOpen.replace('{count}', String(open))] : []),
-        ...warnings.map(({ lineIds }) => text.styleTagsLost.replace('{lines}', lineIds.join(', '))),
+        ...warnings.map(({ code, lineIds }) => {
+          const labels = written.filter((cue) => lineIds.includes(cue.id)).map((cue) => `#${labelOf(cue)}`);
+          const listed = labels.slice(0, MAX_NAMED_LINES).join(', ') + (labels.length > MAX_NAMED_LINES ? '…' : '');
+          return text.saveWarnings[code].replace('{count}', String(labels.length)).replace('{lines}', listed);
+        }),
       ];
       setNotice({
         kind: notes.length > 0 ? 'note' : 'done',

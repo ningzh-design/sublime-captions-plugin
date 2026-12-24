@@ -301,3 +301,27 @@ describe('CaptionSession', () => {
     expect(content).toContain('Not {\\i1}changed{\\i0}');
   });
 });
+
+it('opens a draft from before drawings were left out', () => {
+  const event = (text: string) => `Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,${text}`;
+  const content = [
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    event('{\\p1}m 0 0 l 9 9'),
+    event('上\\h下'),
+  ].join('\n');
+  const bytes = new TextEncoder().encode(content);
+  const { data } = new CaptionSession('a.ass', bytes);
+  const [line] = data.cues;
+  const old = (id: number, text: string, assLineIndex: number) => ({
+    ...line,
+    id,
+    source: text,
+    revision: { ...line.revision, input: text },
+    format: { assLineIndex },
+  });
+  const cues = [old(1, 'm 0 0 l 9 9', 2), old(2, '上\\h下', 3)];
+  const session = new CaptionSession('a.ass', bytes, { ...data, cues });
+  expect(session.data.cues.map(({ id, source }) => [id, source])).toEqual([[2, '上 下']]);
+  expect(session.serialize().content).toBe(content);
+});

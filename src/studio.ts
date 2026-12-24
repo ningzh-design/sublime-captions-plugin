@@ -37,12 +37,14 @@ import type {
   SaveRequest,
   SaveState,
   SaveTarget,
+  SaveWarning,
   ServerMessage,
   StartResult,
   SubtitleChoice,
   View,
 } from './messages';
 import { CaptionSession, type NewLine, type Notes, type Result, type RunRequest, type SessionPatch } from './session';
+import { PROBLEM_KINDS } from './problems';
 import { versionName } from './versions';
 
 const DRAFT_DELAY_MS = 500;
@@ -207,6 +209,7 @@ export class Studio {
     this.isStarting = false;
     this.handover = isFromEditor ? 'new' : 'none';
     this.inbox.clear();
+    this.inbox.clear('saved');
     this.toldSaved = this.saveState;
     this.broadcast(this.sessionMessage());
     // The lines are there first; the video joins them.
@@ -243,11 +246,22 @@ export class Studio {
     return { file, length };
   }
 
+  /**
+   * The original was written again since it was opened, as after another export of the edited video. The work here still
+   * has the lines and times from before.
+   */
+  async isSourceChanged(): Promise<boolean> {
+    const { source, original = source, session } = this.open;
+    const bytes = await readFile(original).catch(() => null);
+    return bytes !== null && !session.isFrom(bytes);
+  }
+
   // --- AI side ---
 
-  /** The AI client has been told which file is open. */
+  /** The AI client has been told which file is open and what was saved. */
   takeOver() {
     this.inbox.clear();
+    this.inbox.clear('saved');
     if (this.handover !== 'none') this.handover = 'seen';
   }
 
@@ -673,18 +687,58 @@ export class Studio {
     const { session, source, written } = open;
     const { version = 'current', format } = request;
     const { cues } = session.data;
-    const { content, lines, warnings } = session.serialize(version, format);
+    const { content, lines, warnings: found } = session.serialize(version, format);
+    const { problems } = session;
+    const warnings: SaveWarning[] = [
+      ...((await this.isSourceChanged()) ? [{ code: 'sourceChanged' as const, lineIds: [] }] : []),
+      ...found,
+      // They are about the current text, not about another version.
+      ...(version === 'current' ? PROBLEM_KINDS : []).flatMap((code) =>
+        problems[code] ? [{ code, lineIds: problems[code] }] : [],
+      ),
+    ];
     const { contents, extension, isOwnFormat, ours } = this.describeOutput(request);
     const file = output
       ? await checkOutputPath(output, { source, extension, overwrite, ours })
       : (await this.outputPath(request)).file;
+    const isNew = (await readFile(file, 'utf8').catch(() => null)) !== content;
     await writeAtomically(file, content);
     written.set(file, contents);
     if (version === 'current' && isOwnFormat) open.saved = { path: file, cues };
     // The saved work is gone when the user let another version take its place.
     else if (open.saved?.path === file) open.saved = undefined;
     this.tellSaved();
-    return { path: file, lines, warnings };
+    return { path: file, lines, warnings, isNew };
+  }
+
+  /** The files written since the subtitles were opened. */
+  get savedFiles() {
+    return [...this.open.written].map(([file, contents]) => {
+      const [version, format] = contents.split(' ');
+      return { path: file, version, format };
+    });
+  }
+
+  /**
+   * The user saves in the editor. The AI client may have been asked for a step that needs the file, such as burning the
+   * subtitles in, and would otherwise only hear of it when the user writes.
+   */
+  async saveFromEditor(request: SaveRequest) {
+    const { open } = this;
+    const { isNew, ...result } = await this.save(request);
+    // A run ends with a word from the AI client anyway, and a file it was never told about is the user's own work.
+    if (isNew && this.current === open && open.session.remaining === 0 && this.handover !== 'new')
+      this.inbox.put(
+        `The user saved ${JSON.stringify(result.path)} in the editor (version: ${request.version ?? 'current'}). ` +
+          'Call get_editor_state first; only after it can the watch command run again: run it. ' +
+          'If the user asked in this chat for a step that comes after the subtitles, such as burning them in, rendering ' +
+          'or importing them, go on with it and use this file. If get_editor_state shows waitingForDecision or ' +
+          'problems, name them before you render. Files made earlier from these subtitles, such as a render plan, ' +
+          'still have the old text: get_lines with filter "changed" has the lines to put right there. ' +
+          'If they asked for no such step, start nothing and say at most one short sentence.',
+        'saved',
+      );
+    return result;
   }
 
   private describeOutput({ version = 'current', format }: SaveRequest) {
