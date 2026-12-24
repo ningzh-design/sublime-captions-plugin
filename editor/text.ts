@@ -245,6 +245,11 @@ const en = {
   saveChange: 'Change…',
   savePick: 'Choose a folder for the subtitles',
   saveTaken: 'This name is taken, so the file will be called {name}.',
+  handoffs: {
+    fcpxml:
+      'Import it with File > Import > XML: one title for each line. Size and frame rate are those of the linked MP4 or MOV, or else 1920 × 1080 at 30 fps.',
+    jsx: 'Open your composition, then choose File > Scripts > Run Script File: one text layer for each line.',
+  },
   saveReplaces: 'Replaces the file you saved before.',
   saveFormat: 'File format',
   /** The current text is called this only once there is a translation. */
@@ -554,6 +559,11 @@ export const editorText: Record<Lang, EditorText> = {
     saveChange: '更改…',
     savePick: '选择保存字幕的文件夹',
     saveTaken: '已有同名文件，会存为 {name}。',
+    handoffs: {
+      fcpxml:
+        '在 Final Cut Pro 里用“文件 > 导入 > XML”导入，每句字幕是一个标题。尺寸和帧率取自关联的 MP4 或 MOV，读不到时用 1920 × 1080、30 帧。',
+      jsx: '在 After Effects 里先打开合成，再用“文件 > 脚本 > 运行脚本文件”运行，每句字幕是一个文字图层。',
+    },
     saveReplaces: '会替换你之前保存的这个文件。',
     saveFormat: '文件格式',
     versions: {
@@ -857,6 +867,11 @@ export const editorText: Record<Lang, EditorText> = {
     saveChange: '更改…',
     savePick: '選擇儲存字幕的資料夾',
     saveTaken: '已有同名檔案，會存為 {name}。',
+    handoffs: {
+      fcpxml:
+        '在 Final Cut Pro 裡用「檔案 > 輸入 > XML」匯入，每句字幕是一個標題。尺寸和影格率取自連結的 MP4 或 MOV，讀不到時用 1920 × 1080、30 格。',
+      jsx: '在 After Effects 裡先開啟合成，再用「檔案 > 指令碼 > 執行指令碼檔案」執行，每句字幕是一個文字圖層。',
+    },
     saveReplaces: '會取代你之前儲存的這個檔案。',
     saveFormat: '檔案格式',
     versions: {
@@ -1170,6 +1185,11 @@ export const editorText: Record<Lang, EditorText> = {
     saveChange: 'Modifier…',
     savePick: 'Choisissez un dossier pour les sous-titres',
     saveTaken: 'Ce nom est déjà pris : le fichier s’appellera {name}.',
+    handoffs: {
+      fcpxml:
+        'Importez-le avec Fichier > Importer > XML : un titre par ligne. La taille et la cadence sont celles du MP4 ou MOV associé, sinon 1920 × 1080 à 30 i/s.',
+      jsx: 'Ouvrez votre composition, puis choisissez Fichier > Scripts > Exécuter le fichier de script : un calque de texte par ligne.',
+    },
     saveReplaces: 'Remplace le fichier que vous avez enregistré auparavant.',
     saveFormat: 'Format du fichier',
     versions: {

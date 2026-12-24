@@ -12,8 +12,8 @@ import type { Carried } from './carry';
 import { PROBLEM_KINDS, type Problems } from './problems';
 import { linesOf } from './glossary';
 import type { Batch, Result, RunContext } from './session';
-import type { Studio } from './studio';
-import { FORMATS, VERSIONS } from './versions';
+import type { SavedFrame, Studio } from './studio';
+import { isHandoff, SAVE_FORMATS, VERSIONS, type Handoff } from './versions';
 
 const MAX_LISTED_LINES = 200;
 /** The user may look things up before they submit the form. */
@@ -115,6 +115,20 @@ const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: JS
 const SOURCE_CHANGED =
   'The original file was written again after it was opened, probably by a new export. The work here still has the lines and times from before. ' +
   'Tell the user before you go on. open_subtitles with the same path reads the new file and brings the work over to it: every line with the same text keeps its result, with the new times.';
+
+const HOW_TO_USE: Record<Handoff, string> = {
+  fcpxml:
+    'Tell the user: in Final Cut Pro, choose File > Import > XML. It makes a project with one title for each line; copy the titles from there into the project with the video, at its start.',
+  jsx: 'Tell the user: in After Effects, open the composition with the video, then choose File > Scripts > Run Script File. It adds one text layer for each line; one undo takes them all away. Running it twice adds them twice.',
+};
+
+const describeFrame = ({ width, height, rate, isKnown }: SavedFrame) => ({
+  frame: `${width}x${height}, ${Number((rate[0] / rate[1]).toFixed(3))} fps`,
+  ...(!isKnown && {
+    frameNote:
+      'Assumed, as there is no linked video whose size and frame rate can be read. If the video of the user is different, link it with link_video (MP4 or MOV) and save again.',
+  }),
+});
 
 const GLOSSARY_HELP =
   'glossary has names and terms kept from earlier files; they are in the terms of this file already. If another one in otherGlossaries clearly belongs to these subtitles (the same speaker or series), take it into use with the glossary tool and say so in a few words; otherwise do not mention them.';
@@ -752,7 +766,7 @@ export function createMcpServer(
     {
       title: 'Save subtitles',
       description:
-        'Write the result as a new file in the original format, next to the source by default. The original is never overwritten. Once something is translated, version writes a bilingual file or the original instead; format converts. Those are extra files: they do not count as saving the work.',
+        'Write the result as a new file in the original format, next to the source by default. The original is never overwritten. Once something is translated, version writes a bilingual file or the original instead; format converts, also for Final Cut Pro and After Effects. Those are extra files: they do not count as saving the work.',
       annotations: REPLACES,
       inputSchema: {
         path: z
@@ -766,10 +780,10 @@ export function createMcpServer(
             'Only when the user asks for it. translation-first and original-first: both languages in every line, named by what is on top. original: the text the translation was made from. unproofread: the translation before it was proofread. Default: current',
           ),
         format: z
-          .enum(FORMATS)
+          .enum(SAVE_FORMATS)
           .optional()
           .describe(
-            'Only when the user asks for another format. ass only for ASS and SSA files. Default: as the source',
+            'Only when the user asks for another format or names the program the subtitles are for. fcpxml: Final Cut Pro, a project with an editable title for each line. jsx: After Effects, a script that adds a text layer for each line. srt: DaVinci Resolve, Premiere Pro and most others. ass only for ASS and SSA files. Default: as the source',
           ),
         overwrite: z.boolean().optional().describe('Replace an existing file. Only after the user agreed.'),
       },
@@ -778,11 +792,13 @@ export function createMcpServer(
       studio.requireTakenOver();
       const { session } = studio.open;
       const remaining = session.remaining + session.stoppedIds.length;
-      const { path, lines, warnings } = await studio.save(request);
+      const { path, lines, warnings, frame } = await studio.save(request);
       const lost = warnings.find(({ code }) => code === 'styleTagsLost');
       return reply({
         path,
         lines,
+        ...(request.format && isHandoff(request.format) && { howToUse: HOW_TO_USE[request.format] }),
+        ...(frame && describeFrame(frame)),
         warnings: lost
           ? [`Some inline ASS style tags were removed from changed lines: ${lost.lineIds.join(', ')}`]
           : [],

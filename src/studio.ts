@@ -22,12 +22,13 @@ import {
 import { carryOver, type Carried } from './carry';
 import { canPickFolder, pickFolder } from './folder';
 import { canHaveGlossary, Glossaries, linesOf, type Glossary, type GlossaryChange } from './glossary';
+import { DEFAULT_FRAME, type VideoFrame } from './handoff';
 import type { Inbox } from './inbox';
 import { UserError } from './errors';
 import { hasNoResult } from './changes';
 import { compareLength, lastEnd } from './length';
 import { describeFile, findPlaces, locate } from './locate';
-import { checkMedia, linkMedia, listMedia, mediaBeside, mediaDuration } from './media';
+import { checkMedia, linkMedia, listMedia, mediaBeside, mediaDuration, videoFrame } from './media';
 import type {
   Activity,
   MediaChoice,
@@ -104,6 +105,12 @@ export interface ChatForm {
 }
 
 /** The open file plus everything watching it: AI tools on one side, editor tabs on the other. */
+/** The size and frame rate a project was written for. */
+export interface SavedFrame extends VideoFrame {
+  /** Read from the linked video. */
+  isKnown: boolean;
+}
+
 export class Studio {
   private current: OpenFile | null = null;
   private clients = new Map<string, Client>();
@@ -787,7 +794,10 @@ export class Studio {
     const { session, source, written } = open;
     const { version = 'current', format } = request;
     const { cues } = session.data;
-    const { content, lines, warnings: found } = session.serialize(version, format);
+    const known = format === 'fcpxml' && open.media ? await videoFrame(open.media.path) : undefined;
+    const frame: SavedFrame | undefined =
+      format === 'fcpxml' ? { ...(known ?? DEFAULT_FRAME), isKnown: known !== undefined } : undefined;
+    const { content, lines, warnings: found } = session.serialize(version, format, frame);
     const { problems } = session;
     const warnings: SaveWarning[] = [
       ...((await this.isSourceChanged()) ? [{ code: 'sourceChanged' as const, lineIds: [] }] : []),
@@ -808,7 +818,7 @@ export class Studio {
     // The saved work is gone when the user let another version take its place.
     else if (open.saved?.path === file) open.saved = undefined;
     this.tellSaved();
-    return { path: file, lines, warnings, isNew };
+    return { path: file, lines, warnings, isNew, frame };
   }
 
   /** The files written since the subtitles were opened. */

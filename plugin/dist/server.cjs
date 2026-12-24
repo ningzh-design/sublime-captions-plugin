@@ -35439,12 +35439,147 @@ function freeName(all, folder) {
   }
 }
 
+// src/handoff.ts
+var DEFAULT_FRAME = { width: 1920, height: 1080, rate: [30, 1] };
+var RATES = [
+  [24e3, 1001],
+  [24, 1],
+  [25, 1],
+  [3e4, 1001],
+  [30, 1],
+  [50, 1],
+  [6e4, 1001],
+  [60, 1]
+];
+var nearestRate = (perSecond) => RATES.reduce(
+  (best, rate) => Math.abs(rate[0] / rate[1] - perSecond) < Math.abs(best[0] / best[1] - perSecond) ? rate : best
+);
+var WIDE2 = /[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
+var withoutMarkup = (text) => text.replace(/\{\\[^}]*\}/g, "").replace(/<\/?(?:[biu]|font[^>]*)>/gi, "").trim();
+var escapeXml = (text) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+var BASIC_TITLE = ".../Titles.localized/Bumper:Opener.localized/Basic Title.localized/Basic Title.moti";
+function toFcpxml(lines, name, { width, height, rate }) {
+  const [frames, seconds2] = rate;
+  const frameOf = (time4) => Math.round(time4 * frames / seconds2);
+  const time3 = (count) => count === 0 ? "0s" : `${count * seconds2}/${frames}s`;
+  const lanes = [];
+  const titles = lines.map(({ start, end, text }, index) => {
+    const from = frameOf(start);
+    const to = Math.max(from + 1, frameOf(end));
+    const free = lanes.findIndex((until) => until <= from);
+    const lane = free === -1 ? lanes.length : free;
+    lanes[lane] = to;
+    const font = WIDE2.test(text) ? "PingFang SC" : "Helvetica Neue";
+    return `            <title ref="r2" lane="${lane + 1}" offset="${time3(from)}" duration="${time3(to - from)}" name="${escapeXml(text.replace(/\s+/g, " ").slice(0, 60))}">
+              <text><text-style ref="ts${index + 1}">${escapeXml(text)}</text-style></text>
+              <text-style-def id="ts${index + 1}"><text-style font="${font}" fontFace="Medium" fontSize="54" fontColor="1 1 1 1" shadowColor="0 0 0 0.75" shadowOffset="4 315" shadowBlurRadius="4" alignment="center"/></text-style-def>
+              <adjust-transform position="0 -38"/>
+            </title>`;
+  });
+  const duration3 = time3(Math.max(1, ...lanes));
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10">
+  <resources>
+    <format id="r1" frameDuration="${seconds2}/${frames}s" width="${width}" height="${height}" colorSpace="1-1-1 (Rec. 709)"/>
+    <effect id="r2" name="Basic Title" uid="${BASIC_TITLE}"/>
+  </resources>
+  <project name="${escapeXml(name)}">
+    <sequence format="r1" duration="${duration3}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+      <spine>
+        <gap name="Gap" offset="0s" start="0s" duration="${duration3}">
+${titles.join("\n")}
+        </gap>
+      </spine>
+    </sequence>
+  </project>
+</fcpxml>
+`;
+}
+var literal2 = (text) => JSON.stringify(text).replace(/[\u007f-\uffff]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+function toAfterEffects(lines) {
+  const data = lines.map(({ start, end, text }) => {
+    return `    [${start}, ${end}, ${literal2(text.replace(/\n/g, "\r"))}]`;
+  });
+  const font = lines.some(({ text }) => WIDE2.test(text)) ? "PingFangSC-Semibold" : "HelveticaNeue-Bold";
+  const zh = {
+    open: "\u8BF7\u5148\u6253\u5F00\u8981\u52A0\u5B57\u5E55\u7684\u5408\u6210\uFF0C\u518D\u8FD0\u884C\u8FD9\u4E2A\u811A\u672C\u3002",
+    late: " \u53E5\u5B57\u5E55\u5728\u5408\u6210\u7ED3\u675F\u4E4B\u540E\uFF0C\u6CA1\u6709\u6DFB\u52A0\u3002"
+  };
+  return `// Subtitles for After Effects. Open the composition, then choose File > Scripts > Run Script File.
+(function () {
+  var lines = [
+${data.join(",\n")}
+  ];
+  var isChinese = String($.locale).indexOf("zh") === 0;
+  var comp = app.project ? app.project.activeItem : null;
+  if (!(comp instanceof CompItem)) {
+    alert(isChinese ? ${literal2(zh.open)} : "Open the composition for the subtitles first, then run this script again.");
+    return;
+  }
+
+  function onFrame(time) {
+    return Math.round(time / comp.frameDuration) * comp.frameDuration;
+  }
+
+  var late = 0;
+  app.beginUndoGroup("Subtitles");
+  try {
+    // New layers go on top, so the first line comes last.
+    for (var i = lines.length - 1; i >= 0; i--) {
+      var start = onFrame(lines[i][0]);
+      var end = Math.max(onFrame(lines[i][1]), start + comp.frameDuration);
+      if (start >= comp.duration - comp.frameDuration / 2) {
+        late++;
+        continue;
+      }
+      var layer = comp.layers.addText(lines[i][2]);
+      layer.inPoint = start;
+      layer.outPoint = Math.min(end, comp.duration);
+
+      var source = layer.property("ADBE Text Properties").property("ADBE Text Document");
+      var style = source.value;
+      style.resetCharStyle();
+      style.fontSize = Math.round(Math.min(comp.width, comp.height) * 0.05);
+      style.applyFill = true;
+      style.fillColor = [1, 1, 1];
+      style.applyStroke = true;
+      style.strokeColor = [0, 0, 0];
+      style.strokeWidth = Math.max(1, Math.round(style.fontSize * 0.08));
+      style.strokeOverFill = false;
+      style.justification = ParagraphJustification.CENTER_JUSTIFY;
+      try {
+        style.font = "${font}";
+      } catch (error) {
+        // Without the font, the text keeps the one of the program.
+      }
+      source.setValue(style);
+
+      // The bottom of the text stays in place, however many lines it has.
+      var box = layer.sourceRectAtTime(start, false);
+      var place = layer.property("ADBE Transform Group");
+      place.property("ADBE Anchor Point").setValue([box.left + box.width / 2, box.top + box.height]);
+      place.property("ADBE Position").setValue([comp.width / 2, comp.height * 0.92]);
+    }
+  } finally {
+    app.endUndoGroup();
+  }
+  if (late > 0) {
+    alert(late + (isChinese ? ${literal2(zh.late)} : " lines start after the end of the composition and were not added."));
+  }
+})();
+`;
+}
+
 // src/versions.ts
 var VERSIONS = ["current", "translation-first", "original-first", "original", "unproofread"];
 var FORMATS = ["srt", "vtt", "ass"];
+var HANDOFFS = ["fcpxml", "jsx"];
+var SAVE_FORMATS = [...FORMATS, ...HANDOFFS];
+var isHandoff = (format) => HANDOFFS.some((item) => item === format);
 var formatsFor = (own2) => [
   own2,
-  ...FORMATS.filter((format) => format !== own2 && format !== "ass")
+  ...SAVE_FORMATS.filter((format) => format !== own2 && format !== "ass")
 ];
 var originalOf = (cue) => translationSource(settleRun([cue])[0]);
 var isTranslated2 = (cue) => hasTranslation(cue) && originalOf(cue).trim() !== "";
@@ -35452,12 +35587,12 @@ function unproofreadText(cue) {
   const translation = isPostTranslationProofread(cue) ? cue.history.filter(({ mode: mode2 }) => mode2 === "translate").at(-1) : void 0;
   return translation ? translation.edited ?? translation.generated ?? translation.input : currentText(cue);
 }
-var WIDE2 = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+var WIDE3 = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 function toSingleLine(text) {
   const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
   if (lines.some((line) => /^[-–—]/.test(line))) return lines.join("\n");
   return lines.reduce((joined, line) => {
-    const isWide = WIDE2.test(joined.at(-1) ?? "") && WIDE2.test(line[0]);
+    const isWide = WIDE3.test(joined.at(-1) ?? "") && WIDE3.test(line[0]);
     return joined ? joined + (isWide ? "" : " ") + line : line;
   }, "");
 }
@@ -35831,7 +35966,7 @@ var CaptionSession = class {
     return findProblems(this.data.cues, this.data.document.format);
   }
   /** The output file, checked by reading it back. */
-  serialize(version2 = "current", format = this.data.document.format) {
+  serialize(version2 = "current", format = this.data.document.format, frame = DEFAULT_FRAME) {
     const { document, cues } = this.data;
     if (!versionsOf(cues).includes(version2))
       throw new Error(
@@ -35840,6 +35975,13 @@ var CaptionSession = class {
     if (!formatsFor(document.format).includes(format))
       throw new Error("Nothing was written: only ASS and SSA files can be saved as ASS.");
     const textOf2 = (cue) => versionText(cue, version2);
+    if (isHandoff(format)) {
+      const plain = serializeSubtitleFile(document, cues, textOf2, "srt");
+      const lines = parseSubtitleFile("plain.srt", plain).cues.map((cue) => ({ start: seconds(cue.start), end: seconds(cue.end), text: withoutMarkup(cue.source) })).filter(({ text }) => text !== "");
+      const name = versionName(document.fileName, cues, version2);
+      const content2 = format === "fcpxml" ? toFcpxml(lines, name, frame) : toAfterEffects(lines);
+      return { content: content2, lines: lines.length, warnings: [] };
+    }
     const content = serializeSubtitleFile(document, cues, textOf2, format);
     const kept = cues.filter((cue) => !cue.deleted);
     if (format !== document.format) kept.sort((a, b) => seconds(a.start) - seconds(b.start));
@@ -36090,6 +36232,7 @@ var TYPES = { ...VIDEO_TYPES, ...AUDIO_TYPES };
 var extensionOf = (file2) => import_node_path5.default.extname(file2).toLowerCase();
 var SUFFIX = /^[._ -]+(?:[a-z]{2}(?:-[a-z]{2,4})?|proofread|[a-z]{2}_unproofread|(?:[a-z]{2}-)?original|original-[a-z]{2}|subtitles?|captions?|字幕)$/i;
 var MAX_CANDIDATES = 10;
+var MAX_TIMES = 1e4;
 var MP4_FAMILY = /* @__PURE__ */ new Set([".mp4", ".m4v", ".mov", ".m4a"]);
 async function findBox(file2, type, start, end) {
   const header = Buffer.alloc(16);
@@ -36118,6 +36261,59 @@ async function mediaDuration(path9) {
     const timescale = data.readUInt32BE(isLong ? 20 : 12);
     const duration3 = isLong ? Number(data.readBigUInt64BE(24)) : data.readUInt32BE(16);
     return timescale > 0 && duration3 > 0 ? duration3 / timescale : void 0;
+  } catch {
+    return void 0;
+  } finally {
+    await file2.close();
+  }
+}
+async function videoFrame(path9) {
+  if (!MP4_FAMILY.has(extensionOf(path9))) return void 0;
+  const file2 = await (0, import_promises4.open)(path9).catch(() => null);
+  if (!file2) return void 0;
+  const read2 = async (at, length) => {
+    const data = Buffer.alloc(length);
+    await file2.read(data, 0, length, at);
+    return data;
+  };
+  try {
+    const movie = await findBox(file2, "moov", 0, (await file2.stat()).size);
+    if (!movie) return void 0;
+    let [at] = movie;
+    for (; ; ) {
+      const track = await findBox(file2, "trak", at, movie[1]);
+      if (!track) return void 0;
+      at = track[1];
+      const inside = async (...types) => {
+        let box = track;
+        for (const type of types) box = box && await findBox(file2, type, ...box);
+        return box;
+      };
+      const handler = await inside("mdia", "hdlr");
+      if (!handler || (await read2(handler[0] + 8, 4)).toString("latin1") !== "vide") continue;
+      const [header, media, times] = [
+        await inside("tkhd"),
+        await inside("mdia", "mdhd"),
+        await inside("mdia", "minf", "stbl", "stts")
+      ];
+      if (!header || !media || !times) return void 0;
+      const matrix = await read2(header[0] + ((await read2(header[0], 1))[0] === 1 ? 52 : 40), 44);
+      const size = [36, 40].map((place) => Math.round(matrix.readUInt32BE(place) / 65536));
+      const isTurned = matrix.readInt32BE(0) === 0 && matrix.readInt32BE(4) !== 0;
+      const [width, height] = isTurned ? size.reverse() : size;
+      const clock = await read2(media[0], 24);
+      const timescale = clock.readUInt32BE(clock[0] === 1 ? 20 : 12);
+      const entries = await read2(times[0] + 8, Math.min(times[1] - times[0] - 8, MAX_TIMES * 8));
+      const count = Math.min((await read2(times[0] + 4, 4)).readUInt32BE(0), Math.floor(entries.length / 8));
+      let [frames, duration3] = [0, 0];
+      for (let i = 0; i < count; i++) {
+        const same3 = entries.readUInt32BE(i * 8);
+        frames += same3;
+        duration3 += same3 * entries.readUInt32BE(i * 8 + 4);
+      }
+      if (!(width > 0 && height > 0 && duration3 > 0 && timescale > 0)) return void 0;
+      return { width, height, rate: nearestRate(frames * timescale / duration3) };
+    }
   } catch {
     return void 0;
   } finally {
@@ -36793,7 +36989,9 @@ var Studio = class {
     const { session, source, written } = open4;
     const { version: version2 = "current", format } = request;
     const { cues } = session.data;
-    const { content, lines, warnings: found } = session.serialize(version2, format);
+    const known = format === "fcpxml" && open4.media ? await videoFrame(open4.media.path) : void 0;
+    const frame = format === "fcpxml" ? { ...known ?? DEFAULT_FRAME, isKnown: known !== void 0 } : void 0;
+    const { content, lines, warnings: found } = session.serialize(version2, format, frame);
     const { problems } = session;
     const warnings = [
       ...await this.isSourceChanged() ? [{ code: "sourceChanged", lineIds: [] }] : [],
@@ -36811,7 +37009,7 @@ var Studio = class {
     if (version2 === "current" && isOwnFormat) open4.saved = { path: file2, cues };
     else if (open4.saved?.path === file2) open4.saved = void 0;
     this.tellSaved();
-    return { path: file2, lines, warnings, isNew };
+    return { path: file2, lines, warnings, isNew, frame };
   }
   /** The files written since the subtitles were opened. */
   get savedFiles() {
@@ -41552,8 +41750,8 @@ function parseStringDef(def, refs) {
   }
   return res;
 }
-function escapeLiteralCheckValue(literal2, refs) {
-  return refs.patternStrategy === "escape" ? escapeNonAlphaNumeric(literal2) : literal2;
+function escapeLiteralCheckValue(literal3, refs) {
+  return refs.patternStrategy === "escape" ? escapeNonAlphaNumeric(literal3) : literal3;
 }
 var ALPHA_NUMERIC = new Set("ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvxyz0123456789");
 function escapeNonAlphaNumeric(source) {
@@ -45102,6 +45300,16 @@ var CHANGES = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 var REPLACES = { ...CHANGES, destructiveHint: true };
 var reply = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 var SOURCE_CHANGED = "The original file was written again after it was opened, probably by a new export. The work here still has the lines and times from before. Tell the user before you go on. open_subtitles with the same path reads the new file and brings the work over to it: every line with the same text keeps its result, with the new times.";
+var HOW_TO_USE = {
+  fcpxml: "Tell the user: in Final Cut Pro, choose File > Import > XML. It makes a project with one title for each line; copy the titles from there into the project with the video, at its start.",
+  jsx: "Tell the user: in After Effects, open the composition with the video, then choose File > Scripts > Run Script File. It adds one text layer for each line; one undo takes them all away. Running it twice adds them twice."
+};
+var describeFrame = ({ width, height, rate, isKnown }) => ({
+  frame: `${width}x${height}, ${Number((rate[0] / rate[1]).toFixed(3))} fps`,
+  ...!isKnown && {
+    frameNote: "Assumed, as there is no linked video whose size and frame rate can be read. If the video of the user is different, link it with link_video (MP4 or MOV) and save again."
+  }
+});
 var GLOSSARY_HELP = "glossary has names and terms kept from earlier files; they are in the terms of this file already. If another one in otherGlossaries clearly belongs to these subtitles (the same speaker or series), take it into use with the glossary tool and say so in a few words; otherwise do not mention them.";
 var CARRIED_HELP = "The file is a new export of subtitles that were worked on before. lines keep their earlier result, with the times of the new file; left have new or different text and wait for a run. Tell the user both numbers. start_run with the same mode as before does only those that are left; start it if they already asked for that. lost is what the user had written in lines the new file does not have: name them, and put the wording into the new lines with edit_lines where it clearly belongs. fresh starts without the earlier work.";
 var MAX_LOST = 50;
@@ -45608,15 +45816,15 @@ ${currentText(cue)}`.toLowerCase().includes(query))
     "save_subtitles",
     {
       title: "Save subtitles",
-      description: "Write the result as a new file in the original format, next to the source by default. The original is never overwritten. Once something is translated, version writes a bilingual file or the original instead; format converts. Those are extra files: they do not count as saving the work.",
+      description: "Write the result as a new file in the original format, next to the source by default. The original is never overwritten. Once something is translated, version writes a bilingual file or the original instead; format converts, also for Final Cut Pro and After Effects. Those are extra files: they do not count as saving the work.",
       annotations: REPLACES,
       inputSchema: {
         path: external_exports.string().optional().describe("Output path. Default: source name plus _proofread, the language code or the version"),
         version: external_exports.enum(VERSIONS).optional().describe(
           "Only when the user asks for it. translation-first and original-first: both languages in every line, named by what is on top. original: the text the translation was made from. unproofread: the translation before it was proofread. Default: current"
         ),
-        format: external_exports.enum(FORMATS).optional().describe(
-          "Only when the user asks for another format. ass only for ASS and SSA files. Default: as the source"
+        format: external_exports.enum(SAVE_FORMATS).optional().describe(
+          "Only when the user asks for another format or names the program the subtitles are for. fcpxml: Final Cut Pro, a project with an editable title for each line. jsx: After Effects, a script that adds a text layer for each line. srt: DaVinci Resolve, Premiere Pro and most others. ass only for ASS and SSA files. Default: as the source"
         ),
         overwrite: external_exports.boolean().optional().describe("Replace an existing file. Only after the user agreed.")
       }
@@ -45625,11 +45833,13 @@ ${currentText(cue)}`.toLowerCase().includes(query))
       studio2.requireTakenOver();
       const { session } = studio2.open;
       const remaining = session.remaining + session.stoppedIds.length;
-      const { path: path9, lines, warnings } = await studio2.save(request);
+      const { path: path9, lines, warnings, frame } = await studio2.save(request);
       const lost = warnings.find(({ code }) => code === "styleTagsLost");
       return reply({
         path: path9,
         lines,
+        ...request.format && isHandoff(request.format) && { howToUse: HOW_TO_USE[request.format] },
+        ...frame && describeFrame(frame),
         warnings: lost ? [`Some inline ASS style tags were removed from changed lines: ${lost.lineIds.join(", ")}`] : [],
         ...warnings.some(({ code }) => code === "sourceChanged") && { sourceChanged: SOURCE_CHANGED },
         ...(request.version ?? "current") === "current" && describeProblems(session.problems),
@@ -45695,7 +45905,7 @@ var lineRequest = external_exports.object({
 }).refine(({ id, line }) => id !== void 0 || line !== void 0);
 var saveRequest = external_exports.object({
   version: external_exports.enum(VERSIONS).optional(),
-  format: external_exports.enum(FORMATS).optional(),
+  format: external_exports.enum(SAVE_FORMATS).optional(),
   name: external_exports.string().max(250).optional(),
   folder: external_exports.string().max(4e3).optional()
 });

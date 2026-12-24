@@ -20,10 +20,18 @@ export type Version = (typeof VERSIONS)[number];
 
 export const FORMATS = ['srt', 'vtt', 'ass'] as const satisfies SubtitleFormat[];
 
+/** Files for one editing program, which cannot be opened here again: Final Cut Pro and After Effects. */
+export const HANDOFFS = ['fcpxml', 'jsx'] as const;
+export type Handoff = (typeof HANDOFFS)[number];
+export type SaveFormat = SubtitleFormat | Handoff;
+export const SAVE_FORMATS = [...FORMATS, ...HANDOFFS] as const satisfies SaveFormat[];
+
+export const isHandoff = (format: SaveFormat): format is Handoff => HANDOFFS.some((item) => item === format);
+
 /** The formats a file can be saved in, its own first. ASS files have styles to keep; others have none to make one from. */
-export const formatsFor = (own: SubtitleFormat): SubtitleFormat[] => [
+export const formatsFor = (own: SubtitleFormat): SaveFormat[] => [
   own,
-  ...FORMATS.filter((format) => format !== own && format !== 'ass'),
+  ...SAVE_FORMATS.filter((format) => format !== own && format !== 'ass'),
 ];
 
 /** A line that is being proofread again has not lost its translation, but only a settled one tells. */

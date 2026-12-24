@@ -5,11 +5,12 @@ import { decodeSubtitleBytes } from '../domain/subtitle/encoding';
 import { parseSubtitleFile, serializeSubtitleFile } from '../domain/subtitle/formats';
 import { parseAss, replaceAssText, stripAssText } from '../domain/subtitle/formats/ass';
 import { postProcessPunctuation } from '../domain/subtitle/punctuation';
-import { createCue, type Cue, type SubtitleDocument, type SubtitleFormat } from '../domain/subtitle/model';
+import { createCue, type Cue, type SubtitleDocument } from '../domain/subtitle/model';
 import type { SaveWarning } from './messages';
 import { UserError } from './errors';
 import { linesOf } from './glossary';
-import { formatsFor, versionsOf, versionText, type Version } from './versions';
+import { DEFAULT_FRAME, toAfterEffects, toFcpxml, withoutMarkup, type VideoFrame } from './handoff';
+import { formatsFor, isHandoff, versionName, versionsOf, versionText, type SaveFormat, type Version } from './versions';
 import { findProblems, type Problems } from './problems';
 import { changeOf, readableLength, seconds, type Check, type ReviewCue } from './changes';
 import {
@@ -484,7 +485,8 @@ export class CaptionSession {
   /** The output file, checked by reading it back. */
   serialize(
     version: Version = 'current',
-    format: SubtitleFormat = this.data.document.format,
+    format: SaveFormat = this.data.document.format,
+    frame: VideoFrame = DEFAULT_FRAME,
   ): { content: string; lines: number; warnings: SaveWarning[] } {
     const { document, cues } = this.data;
     if (!versionsOf(cues).includes(version))
@@ -496,6 +498,16 @@ export class CaptionSession {
     if (!formatsFor(document.format).includes(format))
       throw new Error('Nothing was written: only ASS and SSA files can be saved as ASS.');
     const textOf = (cue: Cue) => versionText(cue, version);
+    if (isHandoff(format)) {
+      // As SRT, the lines are in the order of time and without what only VTT or ASS can say.
+      const plain = serializeSubtitleFile(document, cues, textOf, 'srt');
+      const lines = parseSubtitleFile('plain.srt', plain)
+        .cues.map((cue) => ({ start: seconds(cue.start), end: seconds(cue.end), text: withoutMarkup(cue.source) }))
+        .filter(({ text }) => text !== '');
+      const name = versionName(document.fileName, cues, version);
+      const content = format === 'fcpxml' ? toFcpxml(lines, name, frame) : toAfterEffects(lines);
+      return { content, lines: lines.length, warnings: [] };
+    }
     const content = serializeSubtitleFile(document, cues, textOf, format);
     const kept = cues.filter((cue) => !cue.deleted);
     // A file keeps the order of its lines. ASS events may be in any order, and other formats get them by time.

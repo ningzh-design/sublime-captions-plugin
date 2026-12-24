@@ -2,7 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Dialog } from '../components/ui/Dialog';
 import { ChevronDownIcon } from '../components/ui/Icons';
 import type { SaveRequest, SaveTarget } from '../src/messages';
-import { formatsFor, isOriginalProofread, versionName, versionsOf } from '../src/versions';
+import { formatsFor, isHandoff, isOriginalProofread, versionName, versionsOf, type Handoff } from '../src/versions';
 import { SaveIcon } from './icons';
 import { labelClasses, smallButton } from './StartForm';
 import { useEditorStore } from './store';
@@ -10,6 +10,7 @@ import { fetchSaveTarget, pickSaveFolder, useConnection } from './sync';
 import { useText } from './text';
 
 const TYPING_MS = 200;
+const PROGRAMS: Record<Handoff, string> = { fcpxml: 'Final Cut Pro', jsx: 'After Effects' };
 
 const fieldClasses =
   'h-9 flex-1 min-w-0 px-3 rounded-full bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-slate-100 outline-none focus-visible:ring-2 focus-visible:ring-primary-500';
@@ -208,15 +209,22 @@ const SaveForm: React.FC<SaveFormProps> = ({ titleId, isOpen, isSaving, onSave, 
               title={text.saveFormat}
               className={`h-9 pl-2 pr-6 appearance-none cursor-pointer rounded-full bg-transparent hover:bg-slate-100 dark:hover:bg-slate-700 dark:[color-scheme:dark] outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors ${labelClasses}`}
             >
-              {formats.map((item) => (
-                <option key={item} value={item}>
-                  {item === own ? ownExtension : `.${item}`}
-                </option>
-              ))}
+              {formats.map((item) =>
+                isHandoff(item) ? (
+                  <optgroup key={item} label={PROGRAMS[item]}>
+                    <option value={item}>.{item}</option>
+                  </optgroup>
+                ) : (
+                  <option key={item} value={item}>
+                    {item === own ? ownExtension : `.${item}`}
+                  </option>
+                ),
+              )}
             </select>
             <ChevronDownIcon className="absolute right-2 top-1/2 -translate-y-1/2 w-2.5 h-2.5 pointer-events-none text-slate-500 dark:text-slate-400" />
           </span>
         </div>
+        {isHandoff(format) && <p className="mt-2 text-slate-500 dark:text-slate-400">{text.handoffs[format]}</p>}
       </div>
 
       <div>

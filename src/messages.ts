@@ -1,9 +1,9 @@
-import type { Cue, SubtitleFormat } from '../domain/subtitle/model';
+import type { Cue } from '../domain/subtitle/model';
 import type { ContextInfo } from '../types';
 import type { Carried } from './carry';
 import type { ProblemKind } from './problems';
 import type { RunContext, SessionData } from './session';
-import type { Version } from './versions';
+import type { SaveFormat, Version } from './versions';
 
 /** The recording that belongs to the subtitles. `id` changes with the file. */
 export interface MediaInfo {
@@ -37,7 +37,7 @@ export type SaveState = 'none' | 'unsaved' | 'saved';
 /** What to write. Without anything: the current text in the format of the file. */
 export interface SaveRequest {
   version?: Version;
-  format?: SubtitleFormat;
+  format?: SaveFormat;
   /** Without the extension. */
   name?: string;
   folder?: string;

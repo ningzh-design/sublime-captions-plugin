@@ -41,7 +41,7 @@ The progress button above the list shows the task, “Proofread” (校对) or �
 
 ## Saving
 
-“Save” (保存) opens a dialog with the file format, the file name and the location, which is the folder of the original unless the user changes it. Once there is a translation, it also has the content: the translation only, both languages with either on top, the original, and the translation before it was proofread. The dialog keeps the choices while the file is open. A name that is taken gets a number, which the dialog says before. “Saved” (已保存) under the file name is only about the current text in the format of the file; everything else is an extra file. The message after saving also counts lines that are too fast, overlap, are shown for less than half a second or have no text.
+“Save” (保存) opens a dialog with the file format, the file name and the location, which is the folder of the original unless the user changes it. Once there is a translation, it also has the content: the translation only, both languages with either on top, the original, and the translation before it was proofread. The list of formats also has files for Final Cut Pro (`.fcpxml`) and After Effects (`.jsx`), with a note on how to import them. The dialog keeps the choices while the file is open. A name that is taken gets a number, which the dialog says before. “Saved” (已保存) under the file name is only about the current text in the format of the file; everything else is an extra file. The message after saving also counts lines that are too fast, overlap, are shown for less than half a second or have no text.
 
 ## Adding a line
 

@@ -115,6 +115,7 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 ### 保存和成片前检查
 
 - 保存为新文件，格式、文件名和位置都可以选。SRT 和 VTT 可以互转，ASS 可以转成这两种。
+- 可以存成 Final Cut Pro 用的 `.fcpxml`（每句是一个可编辑的标题），或 After Effects 用的 `.jsx` 脚本（每句是一个文字图层）。DaVinci Resolve 和 Premiere Pro 直接导入 SRT。
 - 有译文时，可以只存译文，或存双语（哪种语言在上都行）、原文、校对前的译文。
 - 列出字数过多、时间重叠、显示不到半秒和没有文字的行。
 - 在编辑器里保存后，AI 客户端会收到通知，接着做你交代过的下一步。

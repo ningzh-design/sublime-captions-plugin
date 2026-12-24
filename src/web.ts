@@ -10,7 +10,7 @@ import { openInBrowser } from './browser';
 import { describeError, UserError } from './errors';
 import { BUILT_IN_QUERY, placeOf, type PickedFile, type Place, type RunControl, type View } from './messages';
 import type { SessionPatch } from './session';
-import { FORMATS, VERSIONS } from './versions';
+import { SAVE_FORMATS, VERSIONS } from './versions';
 import type { Studio } from './studio';
 
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -68,7 +68,7 @@ const lineRequest = z
 
 const saveRequest = z.object({
   version: z.enum(VERSIONS).optional(),
-  format: z.enum(FORMATS).optional(),
+  format: z.enum(SAVE_FORMATS).optional(),
   name: z.string().max(250).optional(),
   folder: z.string().max(4000).optional(),
 });

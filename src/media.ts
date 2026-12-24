@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { resolvePath } from './files';
+import { nearestRate, type VideoFrame } from './handoff';
 import { compareLength } from './length';
 
 // Whether a file really plays depends on the codecs of the user's browser; the editor reports failures.
@@ -31,6 +32,8 @@ const SUFFIX =
   /^[._ -]+(?:[a-z]{2}(?:-[a-z]{2,4})?|proofread|[a-z]{2}_unproofread|(?:[a-z]{2}-)?original|original-[a-z]{2}|subtitles?|captions?|字幕)$/i;
 
 const MAX_CANDIDATES = 10;
+/** Enough to tell the frame rate of a recording whose frames are not evenly spaced. */
+const MAX_TIMES = 10_000;
 const MP4_FAMILY = new Set(['.mp4', '.m4v', '.mov', '.m4a']);
 
 /** Where the contents of the first box of this type start and end, among the boxes from `start` to `end`. */
@@ -63,6 +66,64 @@ export async function mediaDuration(path: string): Promise<number | undefined> {
     const timescale = data.readUInt32BE(isLong ? 20 : 12);
     const duration = isLong ? Number(data.readBigUInt64BE(24)) : data.readUInt32BE(16);
     return timescale > 0 && duration > 0 ? duration / timescale : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await file.close();
+  }
+}
+
+/** Size and frame rate of the picture, read from the header of MP4 and MOV files. Unknown for other formats. */
+export async function videoFrame(path: string): Promise<VideoFrame | undefined> {
+  if (!MP4_FAMILY.has(extensionOf(path))) return undefined;
+  const file = await open(path).catch(() => null);
+  if (!file) return undefined;
+  const read = async (at: number, length: number) => {
+    const data = Buffer.alloc(length);
+    await file.read(data, 0, length, at);
+    return data;
+  };
+  try {
+    const movie = await findBox(file, 'moov', 0, (await file.stat()).size);
+    if (!movie) return undefined;
+    let [at] = movie;
+    for (;;) {
+      const track = await findBox(file, 'trak', at, movie[1]);
+      if (!track) return undefined;
+      at = track[1];
+      const inside = async (...types: string[]) => {
+        let box: [number, number] | null = track;
+        for (const type of types) box = box && (await findBox(file, type, ...box));
+        return box;
+      };
+      const handler = await inside('mdia', 'hdlr');
+      if (!handler || (await read(handler[0] + 8, 4)).toString('latin1') !== 'vide') continue;
+      const [header, media, times] = [
+        await inside('tkhd'),
+        await inside('mdia', 'mdhd'),
+        await inside('mdia', 'minf', 'stbl', 'stts'),
+      ];
+      if (!header || !media || !times) return undefined;
+
+      // Phones store upright video lying down, with a matrix that turns it.
+      const matrix = await read(header[0] + ((await read(header[0], 1))[0] === 1 ? 52 : 40), 44);
+      const size = [36, 40].map((place) => Math.round(matrix.readUInt32BE(place) / 65536));
+      const isTurned = matrix.readInt32BE(0) === 0 && matrix.readInt32BE(4) !== 0;
+      const [width, height] = isTurned ? size.reverse() : size;
+
+      const clock = await read(media[0], 24);
+      const timescale = clock.readUInt32BE(clock[0] === 1 ? 20 : 12);
+      const entries = await read(times[0] + 8, Math.min(times[1] - times[0] - 8, MAX_TIMES * 8));
+      const count = Math.min((await read(times[0] + 4, 4)).readUInt32BE(0), Math.floor(entries.length / 8));
+      let [frames, duration] = [0, 0];
+      for (let i = 0; i < count; i++) {
+        const same = entries.readUInt32BE(i * 8);
+        frames += same;
+        duration += same * entries.readUInt32BE(i * 8 + 4);
+      }
+      if (!(width > 0 && height > 0 && duration > 0 && timescale > 0)) return undefined;
+      return { width, height, rate: nearestRate((frames * timescale) / duration) };
+    }
   } catch {
     return undefined;
   } finally {

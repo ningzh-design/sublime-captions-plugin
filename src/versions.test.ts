@@ -139,8 +139,8 @@ describe('other formats', () => {
   };
 
   it('make ASS only from ASS', () => {
-    expect(formatsFor('srt')).toEqual(['srt', 'vtt']);
-    expect(formatsFor('ass')).toEqual(['ass', 'srt', 'vtt']);
+    expect(formatsFor('srt')).toEqual(['srt', 'vtt', 'fcpxml', 'jsx']);
+    expect(formatsFor('ass')).toEqual(['ass', 'srt', 'vtt', 'fcpxml', 'jsx']);
     expect(() => open().serialize('current', 'ass')).toThrow(/only ASS/);
   });
 

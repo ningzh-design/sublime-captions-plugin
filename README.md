@@ -115,6 +115,7 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 ### Saving and checking before the render
 
 - Saves a new file with the format, name and folder you choose. Converts between SRT and VTT, and from ASS to either.
+- Saves a file for Final Cut Pro (`.fcpxml`, one editable title for each line) or After Effects (`.jsx`, a script that adds one text layer for each line). DaVinci Resolve and Premiere Pro can import the SRT file.
 - Once there is a translation, saves it alone or as bilingual subtitles with either language on top. The original and the translation before proofreading can be saved too.
 - Lists lines that are too fast to read, overlap, show for less than half a second or have no text.
 - Tells the AI client when you save in the editor, so that it can go on with a step you asked for.
