@@ -190,12 +190,11 @@ export const ReviewFilters: React.FC<ReviewFiltersProps> = ({
       : []),
   ];
   const isLeft = filter === 'unprocessed';
-  const leftLabel = isTranslation ? text.untranslated : text.unproofread;
   // Lines without a result are a part of all lines, not a change.
   const views: Item[] = [
     ...VIEWS.map((value) => ({ value, label: viewName(value) })),
     ...(unprocessedCount > 0 || isLeft
-      ? [{ value: 'unprocessed' as const, label: leftLabel, count: unprocessedCount }]
+      ? [{ value: 'unprocessed' as const, label: text.views.unprocessed, count: unprocessedCount }]
       : []),
   ];
   const current = items.find(({ value }) => value === filter);
@@ -204,7 +203,7 @@ export const ReviewFilters: React.FC<ReviewFiltersProps> = ({
     <div role="group" aria-label={text.viewLabel} className="min-w-0 flex items-center">
       <MenuSegment
         isOn={isView(filter) || isLeft}
-        label={isLeft ? leftLabel : viewName(isView(filter) ? filter : 'all')}
+        label={isLeft ? text.views.unprocessed : viewName(isView(filter) ? filter : 'all')}
         count={isLeft ? unprocessedCount : 0}
         menuLabel={text.viewLabel}
         filter={filter}

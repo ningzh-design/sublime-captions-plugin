@@ -50,6 +50,8 @@ const en = {
     /** Takes the place of `preview` in a translation. */
     translation: 'Translation',
     source: 'Original',
+    /** The lines without a result. */
+    unprocessed: 'Remaining',
   },
   insertBelow: 'Add a line below',
   addHere: 'Add a subtitle here',
@@ -327,6 +329,7 @@ export const editorText: Record<Lang, EditorText> = {
       preview: '仅结果',
       translation: '仅译文',
       source: '仅原文',
+      unprocessed: '剩余',
     },
     insertBelow: '在下方插入一行',
     addHere: '在这里加字幕',
@@ -595,6 +598,7 @@ export const editorText: Record<Lang, EditorText> = {
       preview: '僅結果',
       translation: '僅譯文',
       source: '僅原文',
+      unprocessed: '剩餘',
     },
     insertBelow: '在下方插入一行',
     addHere: '在這裡加字幕',
@@ -866,6 +870,7 @@ export const editorText: Record<Lang, EditorText> = {
       preview: 'Résultat',
       translation: 'Traduction',
       source: 'Original',
+      unprocessed: 'Restantes',
     },
     insertBelow: 'Ajouter une ligne en dessous',
     addHere: 'Ajouter un sous-titre ici',
