@@ -1,0 +1,46 @@
+# The editor
+
+Labels are given in English and Simplified Chinese; the editor also speaks Traditional Chinese and French.
+
+## Marks
+
+Every changed line has a mark for each kind of edit in it:
+
+| `mark` | English | 中文 |
+| --- | --- | --- |
+| `check` | Needs review | 待确认 |
+| `wording` | Wording | 改用词 |
+| `cut` | Cut | 删减 |
+| `grammar` | Grammar words | 人称、的地得 |
+| `punctuation` | Punctuation | 标点、格式 |
+| `cleanup` | Fillers, repeats | 语气词、重复 |
+| `manual` | Edited | 手动修改 |
+| `added` | Added | 新增 |
+| `deleted` | Deleted | 已删除 |
+| `fast` | Too fast (translations) | 字数过多 |
+
+The user can show one kind and undo or re-apply all of its changes at once; other edits in the same lines stay.
+
+Under “Needs review”, each line shows your reason, the lines around it and, side by side, the current text, your `options` and the original. The user picks one by click or number key, or edits the line, and can undo each decision. So do not repeat the current text or the original in `options`.
+
+## Views
+
+The first button above the list chooses what it shows:
+
+- “All” (全部): the original beside the result, with the changes marked.
+- “Result” (仅结果), in a translation “Translation” (仅译文): the text as it will be saved. Lines can be edited here too.
+- “Original” (仅原文): the text of the file, which cannot be changed.
+
+## Runs
+
+The progress button above the list shows the task, “Proofread” (校对) or “Translate” (翻译), with a ring once a run has begun. Its menu has the settings. It has no text field: names, terms and wishes are said in the chat, and the row “Custom instructions” (自定义指令) shows them. The line under the file name says how many lines are done.
+
+## Adding a line
+
+The user can add a line that the file misses: with the “＋” on a line, the key I, or, with a video, “Add a subtitle here” (在这里加字幕) in the video window while no subtitle is shown. It is labelled like `#37a`, has its own start and end time, and is written at its place when the file is saved, with all lines numbered anew. ASS files cannot get new lines. `get_lines` reports it with `added` (its label) and `after` (the id of the line it follows). Runs on the whole file leave it alone.
+
+## Video
+
+The play button on a line plays that line in a small window over the list, which can be moved, enlarged or floated above other apps. When the whole video runs, it pauses while a line is edited; Option/Alt+Enter plays the line again while editing.
+
+To link or change the video, the user presses the video button at the top right, or “Choose another file” (换一个文件) in the player settings (播放器设置), drops a file on the page, or gives you its path for `link_video`. A file from another folder is looked up on this computer. If it cannot be found, it plays in that tab only until it is reloaded; linking it by path keeps it.

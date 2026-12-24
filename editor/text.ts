@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { TranslationLanguageCode } from '../shared/languages';
 import type { ChangeKind } from '../src/changes';
+import type { ErrorCode } from '../src/errors';
 
 export type Lang = 'en' | 'zh' | 'tw' | 'fr';
 
@@ -28,6 +29,20 @@ const enKinds: KindText = {
 };
 
 const en = {
+  /** By the codes of `src/errors.ts`. Times have their own texts. */
+  errors: {
+    notSubtitles: 'This is not a subtitle file. SRT, VTT, ASS and SSA work.',
+    tooLarge: 'The file is larger than 10 MB.',
+    noSubtitles: 'No subtitles were found in the file.',
+    fileGone: 'The file is no longer there.',
+    noAccess: 'No permission to use this file or folder.',
+    otherFile: 'Another file has been opened.',
+    runInProgress: 'The AI is still working on this file.',
+    noAssLines: 'Lines cannot be added to ASS files yet.',
+    noText: 'The line has no text.',
+    timingChanged: 'The times would not match the original, so nothing was written.',
+    offline: 'The connection to the editor was lost.',
+  },
   kinds: enKinds,
   views: {
     all: 'All',
@@ -281,6 +296,19 @@ export type EditorText = typeof en;
 export const editorText: Record<Lang, EditorText> = {
   en,
   zh: {
+    errors: {
+      notSubtitles: '这不是字幕文件。支持 SRT、VTT、ASS 和 SSA。',
+      tooLarge: '文件超过 10 MB。',
+      noSubtitles: '文件里没有找到字幕。',
+      fileGone: '文件已经不在原来的位置。',
+      noAccess: '没有权限访问这个文件或文件夹。',
+      otherFile: '已经打开了另一个文件。',
+      runInProgress: 'AI 还在处理这个文件。',
+      noAssLines: 'ASS 文件暂时不能新增行。',
+      noText: '这一行没有文字。',
+      timingChanged: '时间轴会和原文件对不上，所以没有写入。',
+      offline: '和编辑器的连接已断开。',
+    },
     kinds: {
       check: { label: '待确认', hint: 'AI 拿不准。选一个写法，或自己改。' },
       deleted: { label: '已删除', hint: '保存的文件里不会有这些行。' },
@@ -357,7 +385,7 @@ export const editorText: Record<Lang, EditorText> = {
     thenTitle: '保存后',
     saveAndStart: '保存并开始处理',
     saveOnly: '只保存',
-    askFailed: '对话里没法提问，请直接在对话里说。',
+    askFailed: 'AI 没能在对话里提问。请直接把指令发到对话里。',
     askedInChat: 'AI 正在对话里问你，在那里选择直接开始或只保存。',
     notesSaved: '指令已保存，点箭头开始处理。',
     notesHint: '自定义指令可选，在对话里说。',
@@ -536,6 +564,19 @@ export const editorText: Record<Lang, EditorText> = {
     },
   },
   tw: {
+    errors: {
+      notSubtitles: '這不是字幕檔。支援 SRT、VTT、ASS 和 SSA。',
+      tooLarge: '檔案超過 10 MB。',
+      noSubtitles: '檔案裡沒有找到字幕。',
+      fileGone: '檔案已經不在原來的位置。',
+      noAccess: '沒有權限存取這個檔案或資料夾。',
+      otherFile: '已經開啟了另一個檔案。',
+      runInProgress: 'AI 還在處理這個檔案。',
+      noAssLines: 'ASS 檔案暫時不能新增行。',
+      noText: '這一行沒有文字。',
+      timingChanged: '時間軸會和原檔案對不上，所以沒有寫入。',
+      offline: '和編輯器的連線已中斷。',
+    },
     kinds: {
       check: { label: '待確認', hint: 'AI 拿不準。選一個寫法，或自己改。' },
       deleted: { label: '已刪除', hint: '儲存的檔案裡不會有這些行。' },
@@ -543,10 +584,10 @@ export const editorText: Record<Lang, EditorText> = {
       manual: { label: '手動修改', hint: '你自己改的，或你在對話裡讓 AI 改的。' },
       added: { label: '新增', hint: '字幕檔裡漏掉、你補上的行。' },
       wording: { label: '改用詞', hint: '聽錯或漏掉的字詞。' },
-      cut: { label: '刪減', hint: '刪掉了語氣詞和重複以外的字。' },
+      cut: { label: '刪減', hint: '刪掉了贅字和重複以外的字。' },
       grammar: { label: '人稱、的地得', hint: '他/她/它，的/得/地。' },
       punctuation: { label: '標點、格式', hint: '只改了標點、空格或大小寫。' },
-      cleanup: { label: '語氣詞、重複', hint: '刪掉了沒有意義的字。' },
+      cleanup: { label: '贅字、重複', hint: '刪掉了沒有意義的字。' },
     },
     views: {
       all: '全部',
@@ -569,7 +610,7 @@ export const editorText: Record<Lang, EditorText> = {
     lineFailed: '沒有加上：{error}',
     removeFailed: '沒有移除：{error}',
     sourceLines: '字幕檔原來的文字，共 {count} 行。這裡不能修改。',
-    viewLabel: '列表顯示方式',
+    viewLabel: '清單顯示方式',
     previewLines: '儲存後的內容，共 {count} 行。',
     previewLeft: '{count} 行還沒處理，會按原文儲存。',
     changed: '有改動',
@@ -612,15 +653,15 @@ export const editorText: Record<Lang, EditorText> = {
     thenTitle: '儲存後',
     saveAndStart: '儲存並開始處理',
     saveOnly: '只儲存',
-    askFailed: '對話裡沒辦法提問，請直接在對話裡說。',
+    askFailed: 'AI 沒能在對話裡提問。請直接把指令傳到對話裡。',
     askedInChat: 'AI 正在對話裡問你，在那裡選擇直接開始或只儲存。',
     notesSaved: '指令已儲存，按箭頭開始處理。',
     notesHint: '自訂指令為選填，在對話裡說。',
     startProofreading: '開始校對',
     startTranslating: '開始翻譯',
-    removeFillers: '刪掉沒有意義的語氣詞',
+    removeFillers: '刪掉沒有意義的贅字',
     removeRepeats: '刪掉無意的重複',
-    softenProfanity: '髒話改溫和',
+    softenProfanity: '粗話改溫和',
     linesLeft: '剩下 {count} 行',
     redoAsk: '全部重做？',
     redoYes: '重做',
@@ -666,7 +707,7 @@ export const editorText: Record<Lang, EditorText> = {
     privacyShort: '隱私',
     privacy: '隱私與免責聲明',
     privacyBody: [
-      '編輯器在你的電腦上執行，沒有統計指令碼，也不會把字幕傳給 SubLime Captions 網站。',
+      '編輯器在你的電腦上執行，沒有分析工具，也不會把字幕傳給 SubLime Captions 網站。',
       '校對和翻譯由你使用的 AI 用戶端完成。它處理的字幕會按你在該服務的帳號條款傳送給服務提供者。',
       '連結的影片只在這台電腦上播放，AI 聽不到聲音，也看不到畫面。',
       '未儲存的改動存放在使用者主目錄下的 .sublime-captions 資料夾。原檔案不會被覆寫。',
@@ -698,8 +739,8 @@ export const editorText: Record<Lang, EditorText> = {
     captionLatinFont: '英文字體',
     captionLatinSame: '跟隨中文字體',
     captionFonts: { sans: '黑體', serif: '宋體', kai: '楷體', rounded: '圓體' },
-    makeRoom: '列表避開影片視窗',
-    makeRoomHint: '影片視窗靠右且沒有放大時，列表不會被它擋住。',
+    makeRoom: '清單避開影片視窗',
+    makeRoomHint: '影片視窗靠右且沒有放大時，清單不會被它擋住。',
     dropFile: '放開即可開啟字幕或連結影片',
     reviewNeedsVideo: '連結影片後，可以逐句聽這些行。',
     linkVideo: '連結影片',
@@ -791,6 +832,19 @@ export const editorText: Record<Lang, EditorText> = {
     },
   },
   fr: {
+    errors: {
+      notSubtitles: 'Ce n’est pas un fichier de sous-titres. Formats acceptés : SRT, VTT, ASS et SSA.',
+      tooLarge: 'Le fichier dépasse 10 Mo.',
+      noSubtitles: 'Aucun sous-titre trouvé dans le fichier.',
+      fileGone: 'Le fichier n’est plus à cet endroit.',
+      noAccess: 'Accès refusé à ce fichier ou à ce dossier.',
+      otherFile: 'Un autre fichier a été ouvert.',
+      runInProgress: 'L’IA travaille encore sur ce fichier.',
+      noAssLines: 'Les fichiers ASS n’acceptent pas encore de nouvelles lignes.',
+      noText: 'La ligne n’a pas de texte.',
+      timingChanged: 'L’horodatage ne correspondrait plus à l’original : rien n’a été écrit.',
+      offline: 'La connexion à l’éditeur est perdue.',
+    },
     kinds: {
       check: { label: 'À vérifier', hint: 'L’IA hésite. Choisissez une formulation ou modifiez la ligne.' },
       deleted: { label: 'Supprimées', hint: 'Ces lignes ne seront pas dans le fichier enregistré.' },
@@ -825,11 +879,11 @@ export const editorText: Record<Lang, EditorText> = {
     timeInvalid: 'Les temps s’écrivent comme 00:01:02,500.',
     timeOrder: 'La ligne doit finir après son début.',
     timeOverlap: 'Ce temps chevauche une ligne voisine.',
-    lineFailed: 'La ligne n’a pas pu être ajoutée : {error}',
-    removeFailed: 'La ligne n’a pas pu être retirée : {error}',
-    sourceLines: 'Texte du fichier de sous-titres : {count} lignes. Il ne se modifie pas ici.',
+    lineFailed: 'La ligne n’a pas pu être ajoutée : {error}',
+    removeFailed: 'La ligne n’a pas pu être retirée : {error}',
+    sourceLines: 'Texte du fichier de sous-titres : {count} lignes. Il ne se modifie pas ici.',
     viewLabel: 'Affichage de la liste',
-    previewLines: 'Contenu enregistré : {count} lignes.',
+    previewLines: 'Contenu enregistré : {count} lignes.',
     previewLeft: '{count} lignes non traitées seront enregistrées telles quelles.',
     changed: 'Modifiées',
     lineChanged: 'Cette ligne a été modifiée',
@@ -869,7 +923,7 @@ export const editorText: Record<Lang, EditorText> = {
     askMessage:
       'Toute instruction sur la correction ou la traduction de ces sous-titres convient. Sans instructions, l’IA repère elle-même les noms et les termes.',
     instructions: 'Instructions personnalisées',
-    instructionsExample: 'Par exemple : écrire « Li Lei », pas « Lee Lay » ; plus familier',
+    instructionsExample: 'Par exemple : écrire « Li Lei », pas « Lee Lay » ; plus familier',
     thenTitle: 'Après l’enregistrement',
     saveAndStart: 'Enregistrer et démarrer',
     saveOnly: 'Enregistrer seulement',
@@ -877,20 +931,20 @@ export const editorText: Record<Lang, EditorText> = {
     askedInChat: 'L’IA vous pose la question dans le chat. Choisissez-y de démarrer ou d’enregistrer seulement.',
     notesSaved: 'Instructions enregistrées. Appuyez sur la flèche pour démarrer.',
     notesHint: 'Les instructions personnalisées sont facultatives. Dites-les dans le chat.',
-    startProofreading: 'Démarrer la correction',
+    startProofreading: 'Démarrer la relecture',
     startTranslating: 'Démarrer la traduction',
     removeFillers: 'Supprimer les tics de langage',
     removeRepeats: 'Supprimer les répétitions involontaires',
     softenProfanity: 'Adoucir les grossièretés',
     linesLeft: '{count} restantes',
-    redoAsk: 'Tout refaire ?',
+    redoAsk: 'Tout refaire ?',
     redoYes: 'Refaire',
     scopeAll: 'Tout refaire',
     redoNote:
       'Repart du texte d’origine et remplace les résultats précédents. Les lignes que vous avez modifiées restent telles quelles.',
     nextStageNote: 'Part du texte actuel, avec les modifications déjà faites.',
     runPartial: 'Uniquement les lignes demandées dans le chat.',
-    startFailed: 'Impossible de démarrer : {error}',
+    startFailed: 'Impossible de démarrer : {error}',
     startNothing: 'Aucune ligne à traiter.',
     resumeTold: 'L’IA est prévenue et va bientôt commencer. Si elle est occupée, cela prend un peu plus de temps.',
     unprocessed: 'Pas encore traitée',
@@ -898,27 +952,26 @@ export const editorText: Record<Lang, EditorText> = {
     waitingProofread: 'En attente de relecture',
     translatingNow: 'Traduction en cours',
     proofreadingNow: 'Relecture en cours',
-    paused: 'Le traitement est en pause depuis un moment. Écrivez « continue » dans le chat.',
+    paused: 'Le traitement est en pause depuis un moment. Écrivez « continue » dans le chat.',
     stopRun: 'Arrêter',
     continueRun: 'Continuer',
     stopped: 'Arrêté',
     stoppedAt: 'arrêt à #{line}',
     waitingForAi: 'En attente de l’IA',
     waitingShort: 'Attente de l’IA',
-    resumeUnheard: 'L’IA n’est pas prévenue. Écrivez « continue » dans le chat.',
+    resumeUnheard: 'L’IA n’est pas prévenue. Écrivez « continue » dans le chat.',
     untranslated: 'Pas encore traduite',
     unproofread: 'Pas encore relue',
     isSaved: 'Enregistré',
     isUnsaved: 'Modifications non enregistrées',
     undoneHint: 'Lignes où vous êtes revenu à l’original.',
     unprocessedRunning: 'Ces lignes attendent leur tour.',
-    unprocessedHint:
-      'Ces lignes seront enregistrées telles quelles. Pour continuer, demandez à l’IA dans la conversation.',
+    unprocessedHint: 'Ces lignes seront enregistrées telles quelles. Pour continuer, demandez à l’IA dans le chat.',
     noneUnprocessed: 'Toutes les lignes ont été traitées.',
     noneUndone: 'Toutes les modifications sont appliquées.',
     selectedHidden: 'Dont {count} hors de cette liste.',
-    styleTagsLost: 'Des balises de style ont été perdues dans ces lignes modifiées : {lines}.',
-    selected: 'Sélection : {count}. Dans le chat, désignez-les par « les lignes sélectionnées ».',
+    styleTagsLost: 'Des balises de style ont été perdues dans ces lignes modifiées : {lines}.',
+    selected: 'Sélection : {count}. Dans le chat, désignez-les par « les lignes sélectionnées ».',
     undoSelected: 'Revenir à l’original',
     clearSelection: 'Effacer la sélection',
     dismiss: 'Fermer le message',
@@ -968,8 +1021,8 @@ export const editorText: Record<Lang, EditorText> = {
     linkVideo: 'Associer une vidéo',
     playLine: 'Lire la ligne {id}',
     pauseLine: 'Mettre en pause la ligne {id}',
-    moveVideo: 'Déplacer la vidéo : glissez, ou utilisez les flèches',
-    resizeVideo: 'Redimensionner la vidéo : glissez, ou utilisez les flèches',
+    moveVideo: 'Déplacer la vidéo : glissez, ou utilisez les flèches',
+    resizeVideo: 'Redimensionner la vidéo : glissez, ou utilisez les flèches',
     floatVideo: 'Afficher au-dessus des autres applications',
     largerVideo: 'Agrandir',
     smallerVideo: 'Réduire',
@@ -977,13 +1030,13 @@ export const editorText: Record<Lang, EditorText> = {
     videoUnplayable: 'Ce navigateur ne peut pas lire le fichier. Un MP4 en H.264 fonctionne partout.',
     videoNoPicture: 'Ce navigateur lit le son mais pas l’image. Un MP4 en H.264 donne les deux.',
     videoShort:
-      'Les sous-titres sont plus longs que cette vidéo. C’est peut-être un autre montage : le son peut être décalé.',
+      'Les sous-titres sont plus longs que cette vidéo. C’est peut-être un autre montage : le son peut être décalé.',
     videoLong:
-      'La vidéo est bien plus longue que les sous-titres. Ce sont peut-être les rushes : le son peut être décalé.',
+      'La vidéo est bien plus longue que les sous-titres. Ce sont peut-être les rushes : le son peut être décalé.',
     otherVideo: 'Choisir un autre fichier',
     disconnected:
-      'Déconnecté : les lignes ne peuvent pas être modifiées. Demandez à l’IA de rouvrir l’éditeur ; les modifications synchronisées sont conservées.',
-    unsent: 'Modifications non synchronisées : {count}. Copiez-les et collez-les dans le chat.',
+      'Déconnecté : les lignes ne peuvent pas être modifiées. Demandez à l’IA de rouvrir l’éditeur ; les modifications synchronisées sont conservées.',
+    unsent: 'Modifications non synchronisées : {count}. Copiez-les et collez-les dans le chat.',
     copyUnsent: 'Copier',
     unsentCopied: 'Copié',
     save: 'Enregistrer le fichier',
@@ -992,26 +1045,25 @@ export const editorText: Record<Lang, EditorText> = {
     saved: 'Enregistré dans {path}',
     savedPending: 'Encore {count} ligne(s) à traiter.',
     savedOpen: 'Encore {count} ligne(s) à vérifier.',
-    saveFailed: 'Échec de l’enregistrement : {error}',
+    saveFailed: 'Échec de l’enregistrement : {error}',
     moveOut: 'Vers le navigateur externe',
     moveIn: 'Vers le navigateur intégré',
     movingOut: 'Ouverture dans le navigateur externe…',
     movingIn: 'L’IA ouvre son navigateur intégré…',
-    movingUnheard:
-      'Écrivez « ouvre l’éditeur dans le navigateur intégré » dans la conversation. Votre progression suit.',
+    movingUnheard: 'Écrivez « ouvre l’éditeur dans le navigateur intégré » dans le chat. Votre progression suit.',
     moveFailed: 'L’autre navigateur ne s’est pas ouvert. Réessayez, ou demandez à l’IA d’y ouvrir l’éditeur.',
     movedOut: 'L’éditeur est maintenant dans le navigateur externe',
     movedIn: 'L’éditeur est maintenant dans le navigateur intégré de l’application d’IA',
     movedHint: 'Votre progression est conservée et le traitement continue.',
     moveBack: 'Ramener ici',
-    localVideoLost: 'La vidéo « {name} » n’est disponible que dans l’autre navigateur. Choisissez-la de nouveau ici.',
+    localVideoLost: 'La vidéo « {name} » n’est disponible que dans l’autre navigateur. Choisissez-la de nouveau ici.',
     noFile: 'Aucun fichier de sous-titres ouvert. Ouvrez-en un ici, ou demandez à l’IA de le faire.',
     openFile: 'Ouvrir des sous-titres',
     openShort: 'Ouvrir',
     dropFileHint: 'ou déposez des sous-titres sur la page',
     openWhileRunning:
-      'L’IA travaille encore sur ce fichier. En ouvrir un autre l’interrompt ; les lignes terminées sont conservées.',
-    openFailed: 'Impossible d’ouvrir le fichier : {error}',
+      'L’IA travaille encore sur ce fichier. En ouvrir un autre l’interrompt ; les lignes terminées sont conservées.',
+    openFailed: 'Impossible d’ouvrir le fichier : {error}',
     follow: 'Suivre',
     actionDeselect: 'Aucun',
     actionEdit: 'Modifier',
@@ -1064,3 +1116,10 @@ export const useLanguage = create<{ lang: Lang }>()(() => ({ lang: 'en' }));
 
 /** The editor's texts in the chosen language. */
 export const useText = () => editorText[useLanguage((state) => state.lang)];
+
+/** An error from the local server in the chosen language. One without a code keeps its own words. */
+export function errorText({ error, code }: { error: string; code?: ErrorCode }): string {
+  const text = editorText[useLanguage.getState().lang];
+  if (!code) return error;
+  return code === 'timeInvalid' || code === 'timeOrder' ? text[code] : text.errors[code];
+}

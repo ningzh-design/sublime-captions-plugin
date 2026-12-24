@@ -2,7 +2,8 @@ import { create } from 'zustand';
 import { useEditorStore } from './store';
 import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
-import { placeOf } from '../src/messages';
+import type { ErrorCode } from '../src/errors';
+import { BUILT_IN_QUERY, placeOf } from '../src/messages';
 import type {
   Activity,
   MediaChoice,
@@ -22,6 +23,7 @@ import type {
 import { sampleRanges } from '../src/sample';
 import type { SessionPatch } from '../src/session';
 import { closePlayer, pickMedia, setMedia, usePlayer } from './player';
+import { errorText } from './text';
 import { finishTyping, typeResults } from './typing';
 import { currentView, setArriving } from './view';
 
@@ -70,6 +72,7 @@ export const useConnection = create<ConnectionState>()(() => ({
   moving: null,
 }));
 
+const HERE = placeOf(navigator.userAgent, location.search);
 const clientId = crypto.randomUUID();
 let sessionId = '';
 /** What the server already has, by reference. */
@@ -89,9 +92,11 @@ async function post<T>(path: string, body: unknown = {}): Promise<T> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error(errorText({ error: 'Disconnected', code: 'offline' }));
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
+  if (!response.ok) throw new Error(errorText(result));
   return result;
 }
 
@@ -166,7 +171,7 @@ function receivePlace({ isActive, view }: Extract<ServerMessage, { type: 'place'
     .then(() => {
       // Browsers close a tab they opened for a link, others leave it. The built-in one stays, to come back to, and so
       // does a tab with a video that only it can play.
-      if (placeOf(navigator.userAgent) === 'external' && !isVideoHere && unsentCues().length === 0) window.close();
+      if (HERE === 'external' && !isVideoHere && unsentCues().length === 0) window.close();
     });
   // The other tab has the text that was being typed.
   useEditorStore.setState({ editing: null });
@@ -308,7 +313,7 @@ export async function removeLine(id: number): Promise<void> {
 /** Keeps this tab and the local server in step. */
 export function connect() {
   const listen = () => {
-    const events = new EventSource(`/api/events?client=${clientId}`);
+    const events = new EventSource(`/api/events?client=${clientId}${HERE === 'built-in' ? `&${BUILT_IN_QUERY}` : ''}`);
     events.onopen = () => useConnection.setState({ online: true });
     events.onerror = () => {
       useConnection.setState({ online: false });
@@ -370,7 +375,8 @@ export async function askThenStart(
   try {
     useEditorStore.getState().saveEdit();
     await flush();
-    return await post<StartResult | { error: string }>('/api/ask', { options, form });
+    const result = await post<StartResult | { error: string; code?: ErrorCode }>('/api/ask', { options, form });
+    return 'error' in result ? { error: errorText(result) } : result;
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

@@ -6,7 +6,7 @@ import { moveEditor, useConnection } from './sync';
 import { useText } from './text';
 
 /** The browser this page is in. */
-const HERE = placeOf(navigator.userAgent);
+const HERE = placeOf(navigator.userAgent, location.search);
 const THERE = HERE === 'external' ? 'built-in' : 'external';
 
 /** Moves the editor to the other browser, for example to a second display. Rarely needed, so it stays quiet. */

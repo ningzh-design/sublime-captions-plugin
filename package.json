@@ -1,8 +1,8 @@
 {
   "name": "sublime-captions-plugin",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "A Claude Code plugin to proofread, translate and edit subtitles side by side in a local browser editor.",
+  "description": "A plugin for AI clients to proofread, translate and edit subtitles side by side in a local browser editor.",
   "license": "MIT",
   "author": "Ning Zhang",
   "repository": {

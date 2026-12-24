@@ -2,13 +2,22 @@
 
 English · [简体中文](README.zh-CN.md)
 
-A Claude Code plugin to proofread and translate subtitles (SRT, VTT, ASS, SSA), then review every change side by side in a browser editor. Your own AI client does the language work: no other model is called and no extra API key is needed.
+A plugin for Claude Code, Codex and Gemini CLI to proofread and translate subtitles (SRT, VTT, ASS, SSA), then review every change side by side in a browser editor. Your own AI client does the language work: no other model is called and no extra API key is needed.
 
-Status: early version (0.2). It supports Claude Code only, including the Code tab of the Claude desktop app. Regular chats in the desktop app and claude.ai are untested.
+Status: early version (0.3).
+
+| AI client | State |
+| --- | --- |
+| Claude Code, also in the Claude desktop app | Supported |
+| Codex CLI | Installing, proofreading and translating tested with 0.179; runs started from the editor are untested |
+| Gemini CLI | Installing and connecting tested with 0.74; a whole run is untested |
+| Regular chats in the Claude desktop app, claude.ai, Antigravity, others | Untested |
 
 ## Install
 
 Needs [Node.js](https://nodejs.org) 20 or newer.
+
+### Claude Code
 
 ```bash
 claude plugin marketplace add ningzh-design/sublime-captions-plugin
@@ -25,6 +34,28 @@ Or open the editor with a command and pick a file there:
 ```
 /sublime-captions:captions
 ```
+
+### Codex
+
+```bash
+codex plugin marketplace add ningzh-design/sublime-captions-plugin
+```
+
+```bash
+codex plugin add sublime-captions@sublime-captions
+```
+
+Start a new Codex session and ask in the same way. Codex may ask you to approve the tools.
+
+### Gemini CLI
+
+```bash
+gemini extensions install https://github.com/ningzh-design/sublime-captions-plugin
+```
+
+Restart Gemini CLI and ask in the same way, or open the editor with `/captions`.
+
+If your client cannot be woken by a background command, write "continue" in the chat after you press Start in the editor.
 
 ## What it does
 
@@ -46,12 +77,13 @@ AI client ──MCP (stdio)── local server ──HTTP (127.0.0.1)── brow
 - `src/`: the MCP tools, the session the AI and the editor share, and the local web server.
 - `editor/`: the browser editor (React).
 - `components/`, `domain/`, `features/`, `hooks/`, `shared/`: basic components and subtitle code taken from the SubLime Captions website.
-- `plugin/`: what gets installed. `dist/` is built and committed, so installing needs no build.
+- `gemini-extension.json`, `commands/`, `skills` (a link to `plugin/skills`): the extension for Gemini CLI, which has to be at the root.
+- `plugin/`: what gets installed in Claude Code (`.claude-plugin/`) and Codex (`.codex-plugin/`). `dist/` is built and committed, so installing needs no build.
 
 ## Your data
 
 - Subtitles pass only between the local server and your AI client, which sends them to its model in its usual way. There are no analytics.
-- Linked videos play on your computer only. Claude cannot hear or see them.
+- Linked videos play on your computer only. The AI cannot hear or see them.
 - The server listens on `127.0.0.1` and the editor link carries a key, kept in `~/.sublime-captions/editor.json`.
 - Unsaved edits are kept in `~/.sublime-captions/drafts` and are not cleaned up automatically. Subtitles picked from another folder are copied to `~/.sublime-captions/imports`. Set `CAPTIONS_DATA_DIR` to use another folder.
 - The original file is never overwritten.
@@ -78,7 +110,7 @@ npm run build
 claude --plugin-dir plugin
 ```
 
-`npm run check` runs lint, formatting, types, tests and the build. After changing `src/` or `editor/`, rebuild and commit `plugin/dist` too.
+`npm run check` runs lint, formatting, types, tests and the build. The version stands in `package.json`, `src/index.ts` and three manifests; a test compares them. After changing `src/` or `editor/`, rebuild and commit `plugin/dist` too.
 
 ## License
 

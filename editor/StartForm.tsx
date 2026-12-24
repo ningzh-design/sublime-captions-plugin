@@ -95,7 +95,7 @@ export const Segments: React.FC<SegmentsProps> = ({ label, value, options, onCha
   );
 };
 
-/** Names, terms and wishes from the chat. Claude adds the names it finds. There is no field here: a button opens a form in the chat, where Claude answers too. */
+/** Names, terms and wishes from the chat. The AI adds the names it finds. There is no field here: a button opens a form in the chat, where the AI answers too. */
 const RunNotes: React.FC<{ isRunning: boolean; onAsk?: () => void }> = ({ isRunning, onAsk }) => {
   const text = useText();
   const { userContext, wishes, lineWishes } = useEditorStore((state) => state.context);

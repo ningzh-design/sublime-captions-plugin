@@ -7,6 +7,7 @@ import { replaceAssText, stripAssText } from '../domain/subtitle/formats/ass';
 import { postProcessPunctuation } from '../domain/subtitle/punctuation';
 import { createCue, type Cue, type SubtitleDocument } from '../domain/subtitle/model';
 import type { SaveWarning } from './messages';
+import { UserError } from './errors';
 import { changeOf, readableLength, seconds, type Check, type ReviewCue } from './changes';
 import {
   applyResults,
@@ -138,7 +139,8 @@ export class CaptionSession {
 
   private parse(): SessionData {
     const { cues, ...document } = parseSubtitleFile(this.fileName, decodeSubtitleBytes(this.bytes));
-    if (cues.length === 0) throw new Error(`No subtitles found in ${this.fileName}. Supported: SRT, VTT, ASS, SSA.`);
+    if (cues.length === 0)
+      throw new UserError('noSubtitles', `No subtitles found in ${this.fileName}. Supported: SRT, VTT, ASS, SSA.`);
     // Softening swear words changes what someone said, so it only happens when the user asks.
     const context = { ...createInitialContext(), keepProfanity: true };
     return { document, cues, context };
@@ -385,10 +387,12 @@ export class CaptionSession {
 
   private checked({ start, end, text }: NewLine): NewLine {
     // A Dialogue line of an ASS file has a style and a layer, which a new line would have to take from somewhere.
-    if (this.data.document.format === 'ass') throw new Error('Lines cannot be added to ASS files yet.');
-    if (!TIME.test(start) || !TIME.test(end)) throw new Error('Times are written like 00:01:02,500.');
-    if (seconds(end) <= seconds(start)) throw new Error('The line has to end after it starts.');
-    if (!text.trim()) throw new Error('The line has no text.');
+    if (this.data.document.format === 'ass')
+      throw new UserError('noAssLines', 'Lines cannot be added to ASS files yet.');
+    if (!TIME.test(start) || !TIME.test(end))
+      throw new UserError('timeInvalid', 'Times are written like 00:01:02,500.');
+    if (seconds(end) <= seconds(start)) throw new UserError('timeOrder', 'The line has to end after it starts.');
+    if (!text.trim()) throw new UserError('noText', 'The line has no text.');
     return { start, end, text: text.trim() };
   }
 
@@ -416,7 +420,8 @@ export class CaptionSession {
     const sameTiming =
       written.length === kept.length &&
       written.every((cue, index) => cue.start === kept[index].start && cue.end === kept[index].end);
-    if (!sameTiming) throw new Error('The output does not match the original timing, so nothing was written.');
+    if (!sameTiming)
+      throw new UserError('timingChanged', 'The output does not match the original timing, so nothing was written.');
 
     const lineIds = this.linesLosingTags();
     return { content, lines: kept.length, warnings: lineIds.length > 0 ? [{ code: 'styleTagsLost', lineIds }] : [] };

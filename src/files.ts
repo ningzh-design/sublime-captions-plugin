@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { UserError } from './errors';
 import type { SessionData } from './session';
 
 const EXTENSIONS = new Set(['.srt', '.vtt', '.ass', '.ssa']);
@@ -13,14 +14,17 @@ export const resolvePath = (input: string) => path.resolve(input.replace(/^~(?=$
 
 const requireSubtitleExtension = (file: string) => {
   if (!EXTENSIONS.has(path.extname(file).toLowerCase()))
-    throw new Error(`${path.basename(file)} is not a subtitle file. Supported: .srt, .vtt, .ass, .ssa`);
+    throw new UserError(
+      'notSubtitles',
+      `${path.basename(file)} is not a subtitle file. Supported: .srt, .vtt, .ass, .ssa`,
+    );
 };
 
 export async function readSubtitle(input: string) {
   const file = await realpath(resolvePath(input));
   requireSubtitleExtension(file);
   const { size } = await stat(file);
-  if (size > MAX_BYTES) throw new Error('The subtitle file is larger than 10 MB.');
+  if (size > MAX_BYTES) throw new UserError('tooLarge', 'The subtitle file is larger than 10 MB.');
   return { file, bytes: new Uint8Array(await readFile(file)) };
 }
 
@@ -44,7 +48,7 @@ export async function subtitleBeside(file: string, name: string, bytes?: Uint8Ar
 export async function importSubtitle(directory: string, name: string, bytes: Uint8Array): Promise<string> {
   if (path.basename(name) !== name || name.startsWith('.')) throw new Error('Not a file name.');
   requireSubtitleExtension(name);
-  if (bytes.length > MAX_BYTES) throw new Error('The subtitle file is larger than 10 MB.');
+  if (bytes.length > MAX_BYTES) throw new UserError('tooLarge', 'The subtitle file is larger than 10 MB.');
   const folder = path.join(directory, createHash('sha256').update(bytes).digest('hex').slice(0, 16));
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const file = path.join(folder, name);

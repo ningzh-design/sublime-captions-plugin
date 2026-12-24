@@ -10,7 +10,7 @@ const TRAILING_PUNCTUATION = /[.,?!;:，。？！；：、]+$/;
 const PUNCTUATION = /[.,?!;:，。？！；：、…"“”「」『』【】《》〈〉]/g;
 const SINGLE_QUOTES = /['‘’]/g;
 
-function removeAllPunctuation(text: string): string {
+function removeFromLine(text: string): string {
   return (
     text
       // Keep separators between digits: decimals, thousands, times and ratios.
@@ -27,6 +27,9 @@ function removeAllPunctuation(text: string): string {
       .trim()
   );
 }
+
+/** Line breaks stay: they can separate two speakers or two languages. */
+const removeAllPunctuation = (text: string) => text.split(/\r?\n/).map(removeFromLine).filter(Boolean).join('\n');
 
 /** Applies the user's punctuation preference to model output. */
 export function postProcessPunctuation(items: BatchItem[], mode: PunctuationMode = 'keep'): BatchItem[] {

@@ -38,7 +38,9 @@ export function rulesFor(context: ContextInfo): string[] {
   return [
     'Goal: what the speaker said, written correctly, in the language or languages they used. The text is usually from speech recognition, so look for words that sound right but make no sense in context, and for names. Plain typos and grammar errors are corrected too.',
     'How they say it is theirs: wording, slang, dialect and bluntness stay. If you cannot tell whether something is an error, it stays.',
-    'Punctuation follows the file: correct it where it is wrong, and add none where the subtitles have none.',
+    'All of these rules hold for every line, also when the user only mentioned one setting, such as punctuation: that comes on top of the proofreading and does not replace it.',
+    // The user's punctuation setting is applied by postProcessPunctuation, not by the model.
+    'Punctuation is not your task: leave it as it is, right or wrong. Only take out a mark that belonged to words you removed.',
     'terms shows how things that may come up are spelled. It decides what a misheard word should be, if the context means that thing; a similar word with a meaning of its own stays.',
     context.keepFillers
       ? 'Filler words stay.'

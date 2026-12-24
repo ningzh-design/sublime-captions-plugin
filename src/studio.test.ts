@@ -114,7 +114,7 @@ describe('opening a file in the editor', () => {
 
     expect(await studio.askThenStart(id, options, form)).toEqual({ asked: true });
     expect(ask).not.toHaveBeenCalled();
-    expect(readFileSync(inbox.file, 'utf8')).toContain('"Save and start" and "Save only"');
+    expect(readFileSync(inbox.file, 'utf8')).toContain('"Save and start", "Save only"');
     expect(readFileSync(inbox.file, 'utf8')).toContain('in 简体中文');
     expect(studio.open.session.remaining).toBe(0);
     expect(studio.startAsked).toBe(true);
@@ -305,6 +305,11 @@ describe('moving the editor to another browser', () => {
   it('recognises the Claude app', () => {
     expect(placeOf('Mozilla/5.0 Claude/19.3 Chrome/156 Safari/537.36')).toBe('built-in');
     expect(placeOf('Mozilla/5.0 Chrome/156 Safari/537.36')).toBe('external');
+  });
+
+  it('recognises the built-in browser of any client by the link', () => {
+    expect(placeOf('Mozilla/5.0 Chrome/156 Safari/537.36', '?in=built-in')).toBe('built-in');
+    expect(placeOf('Mozilla/5.0 Chrome/156 Safari/537.36', '?client=a')).toBe('external');
   });
 
   it('gives the new tab what the old one showed, and keeps the run', async () => {

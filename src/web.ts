@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { TRANSLATION_LANGUAGES } from '../shared/languages';
 import { sendMedia } from './media';
 import { openInBrowser } from './browser';
-import { placeOf, type PickedFile, type Place, type RunControl, type View } from './messages';
+import { describeError, UserError } from './errors';
+import { BUILT_IN_QUERY, placeOf, type PickedFile, type Place, type RunControl, type View } from './messages';
 import type { SessionPatch } from './session';
 import type { Studio } from './studio';
 
@@ -141,7 +142,9 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
 
     if (url.pathname === '/' && same(url.searchParams.get('key') ?? '', secret)) {
       response.setHeader('Set-Cookie', `${cookieName}=${secret}; HttpOnly; SameSite=Strict; Path=/`);
-      response.writeHead(303, { Location: '/' }).end();
+      // The page keeps the mark, also when it is reloaded.
+      const isBuiltIn = url.searchParams.get('in') === 'built-in';
+      response.writeHead(303, { Location: isBuiltIn ? `/?${BUILT_IN_QUERY}` : '/' }).end();
       return;
     }
     if (!isAuthorized(request)) {
@@ -158,7 +161,7 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
         disconnect = studio.connect(
           clientId,
           (message) => send(`data: ${JSON.stringify(message)}\n\n`),
-          placeOf(request.headers['user-agent']),
+          placeOf(request.headers['user-agent'], url.search),
         );
         return;
       }
@@ -213,7 +216,7 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
         response.writeHead(200, { 'Content-Type': 'application/json' }).flushHeaders();
         const result = await studio
           .askThenStart(url.searchParams.get('session') ?? '', options, form)
-          .catch((error) => ({ error: error instanceof Error ? error.message : String(error) }));
+          .catch(describeError);
         return response.end(JSON.stringify(result));
       }
       case 'POST /api/line': {
@@ -222,7 +225,8 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
       }
       case 'POST /api/drop-notes': {
         const { drop } = z.object({ drop: z.enum(['terms', 'wishes']) }).parse(await readJson(request));
-        if (url.searchParams.get('session') !== studio.open.id) throw new Error('Another file has been opened.');
+        if (url.searchParams.get('session') !== studio.open.id)
+          throw new UserError('otherFile', 'Another file has been opened.');
         studio.setNotes({ [drop]: '' });
         return json(response, 200, {});
       }
@@ -245,7 +249,7 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
   const server = http.createServer((request, response) => {
     handle(request, response).catch((error) => {
       if (response.headersSent) response.end();
-      else json(response, 400, { error: error instanceof Error ? error.message : String(error) });
+      else json(response, 400, describeError(error));
     });
   });
   // Taken: another AI session has an editor of its own there and keeps the address.

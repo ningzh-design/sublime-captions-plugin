@@ -17,6 +17,7 @@ import {
   writeAtomically,
 } from './files';
 import type { Inbox } from './inbox';
+import { UserError } from './errors';
 import { compareLength, lastEnd } from './length';
 import { describeFile, findPlaces, locate } from './locate';
 import { checkMedia, linkMedia, listMedia, mediaBeside, mediaDuration } from './media';
@@ -455,7 +456,7 @@ export class Studio {
   patch(clientId: string, sessionId: string, patch: SessionPatch) {
     const { id, session } = this.open;
     // A late edit from a tab that still shows the previous file must not land in this one.
-    if (sessionId !== id) throw new Error('Another file has been opened.');
+    if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
     session.applyPatch(patch);
     if (!patch.cues) return;
     this.broadcast({ type: 'update', cues: patch.cues }, clientId);
@@ -465,7 +466,7 @@ export class Studio {
 
   controlRun(sessionId: string, action: RunControl) {
     const { id, session } = this.open;
-    if (sessionId !== id) throw new Error('Another file has been opened.');
+    if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
     const before = session.data.cues;
     if (action === 'stop') {
       session.stopRun();
@@ -488,8 +489,8 @@ export class Studio {
   /** The user starts a run in the editor. The lines wait here until the AI client takes them. */
   startFromEditor(sessionId: string, request: RunOptions & { redo: boolean }) {
     const { id, source, session } = this.open;
-    if (sessionId !== id) throw new Error('Another file has been opened.');
-    if (session.remaining > 0) throw new Error('A run is in progress.');
+    if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
+    if (session.remaining > 0) throw new UserError('runInProgress', 'A run is in progress.');
     this.closeForm();
     const before = session.data.cues;
     const { queued } = session.startRun({ sourceLanguage: 'auto', ...request });
@@ -533,15 +534,15 @@ export class Studio {
     form: NotesForm,
   ): Promise<StartResult> {
     const { id, session } = this.open;
-    if (sessionId !== id) throw new Error('Another file has been opened.');
-    if (session.remaining > 0) throw new Error('A run is in progress.');
+    if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
+    if (session.remaining > 0) throw new UserError('runInProgress', 'A run is in progress.');
     this.closeForm();
     // A form that the client does not show leaves a note about it in the chat, so the AI client asks where it can.
     const useForm = !this.inbox.isWatched && this.chatForm?.isAvailable();
     const answer = useForm ? await this.askInForm(form) : 'unseen';
     if (answer === 'cancelled') return { cancelled: true };
     if (answer === 'unseen') return this.askInChat(sessionId, request, form);
-    if (this.current?.id !== id) throw new Error('Another file has been opened.');
+    if (this.current?.id !== id) throw new UserError('otherFile', 'Another file has been opened.');
     const { start, ...notes } = answer;
     this.setNotes(notes);
     return start ? this.startFromEditor(id, request) : { saved: true };
@@ -575,31 +576,24 @@ export class Studio {
     request: Parameters<Studio['startFromEditor']>[1],
     { language, message, instructions, then }: NotesForm,
   ): StartResult {
-    if (!this.current || this.current.id !== sessionId) throw new Error('Another file has been opened.');
-    if (this.current.session.remaining > 0) throw new Error('A run is in progress.');
+    if (!this.current || this.current.id !== sessionId)
+      throw new UserError('otherFile', 'Another file has been opened.');
+    if (this.current.session.remaining > 0) throw new UserError('runInProgress', 'A run is in progress.');
     if (!this.inbox.isWatched) return { unavailable: true };
     this.waitingStart = request;
     this.activeAt = Date.now();
+    const quoted = (value: string) => JSON.stringify(value);
     this.inbox.put(
-      `In the editor, the user asked to give instructions of their own for ` +
-        `${JSON.stringify(path.basename(this.current.source))}. First call get_editor_state: it has what is known ` +
-        'so far, and only after it can the watch command run again. Then ask them in one go, with selectable ' +
-        'options if you have a tool for that (in Claude Code: one AskUserQuestion call with two questions). Write ' +
-        `all of it in ${language}, the language of the editor, whatever language the chat was in. The first ` +
-        `question, with ${JSON.stringify(instructions.title)} as its short label, says in substance: ` +
-        `${JSON.stringify(message)} (${instructions.description}). It has to be clear from it that any instruction ` +
-        'about editing or translating these subtitles is welcome, that they type it as their own answer, and that ' +
-        'none is needed. Its options: one for no instructions, saying that you work out names and terms yourself ' +
-        'and mark what you cannot resolve; one that keeps the instructions known so far, if there are any; and one ' +
-        `or two short example instructions that fit this file. The second question, with ${JSON.stringify(then.title)} ` +
-        `as its label, has exactly these two options, in this order: ${JSON.stringify(then.start)} and ` +
-        `${JSON.stringify(then.save)}. For the first, call continue_run with names and spellings from their answer ` +
-        'as terms and everything else as notes: it starts the run with the settings they chose in the editor. For ' +
-        'the second, call set_notes with the same two, start nothing, and say in one short sentence that the ' +
-        'instructions are kept and that the arrow in the editor starts the run. Either way each of the two ' +
-        'replaces what is known (terms and notes in get_editor_state), so send it complete; send an empty text ' +
-        'when they want no instructions and some are known, and leave it out to keep it. If they dismiss the ' +
-        'questions, change and start nothing.',
+      [
+        `In the editor, the user asked to give instructions of their own for ${quoted(path.basename(this.current.source))}. Say nothing before you ask.`,
+        '1. Call get_editor_state. It has the terms and notes known so far. Only after it can the watch command run again: run it.',
+        `2. Ask two questions in one go, with selectable options if you have a tool for that (AskUserQuestion in Claude Code), otherwise as a numbered list. Write all of it in ${language}, the language of the editor, whatever language the chat was in.`,
+        `   First question, short label ${quoted(instructions.title)}. It says in substance: ${quoted(message)} (${instructions.description}). Make clear that they type their own answer and that none is needed. Options: no instructions (you work out names and terms yourself and mark what you cannot resolve); keep the known ones, if there are any; one or two short examples that fit this file.`,
+        `   Second question, label ${quoted(then.title)}, with exactly these options in this order: ${quoted(then.start)}, ${quoted(then.save)}.`,
+        `3. For ${quoted(then.start)}, call continue_run with names and spellings from the answer as terms and everything else as notes, and work through the batches. For ${quoted(then.save)}, call set_notes with the same two, start nothing, and say in one short sentence that the instructions are kept and that the arrow in the editor starts the run.`,
+        '4. terms and notes each replace what is known: send them complete, send an empty text when the user wants none and some are known, and leave one out to keep it.',
+        'If the user dismisses the questions, change and start nothing.',
+      ].join('\n'),
     );
     return { asked: true };
   }
@@ -626,7 +620,7 @@ export class Studio {
    */
   async openFromEditor(name: string, bytes?: Uint8Array) {
     const beside = this.current && (await subtitleBeside(this.current.source, name, bytes));
-    if (!beside && !bytes) throw new Error(`${name} is no longer there.`);
+    if (!beside && !bytes) throw new UserError('fileGone', `${name} is no longer there.`);
     const file = beside ?? (await importSubtitle(this.imports, name, bytes!));
     await this.openFile(file, false, true);
   }
@@ -686,7 +680,7 @@ export class Studio {
   /** The user adds a line that the file misses, changes one they added, or takes it out again. */
   editAdded(sessionId: string, edit: { id?: number; line?: NewLine }) {
     const { id, session } = this.open;
-    if (sessionId !== id) throw new Error('Another file has been opened.');
+    if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
     const before = new Map(session.data.cues.map((cue) => [cue.id, cue]));
     let lineId = edit.id;
     if (lineId === undefined) lineId = session.addLine(edit.line!);

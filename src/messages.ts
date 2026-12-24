@@ -74,8 +74,12 @@ export type StartResult =
 /** Where the editor is shown: in the AI client's own browser pane, or in the default browser of the computer. */
 export type Place = 'built-in' | 'external';
 
-/** The Claude app names itself; everything else counts as the user's own browser. */
-export const placeOf = (userAgent = ''): Place => (/\bClaude\//.test(userAgent) ? 'built-in' : 'external');
+/** Marks the link for the built-in browser of an AI client. */
+export const BUILT_IN_QUERY = 'in=built-in';
+
+/** The link says where the page is, for any AI client. The Claude app also names itself; the rest is the user's own browser. */
+export const placeOf = (userAgent = '', query = ''): Place =>
+  new URLSearchParams(query).get('in') === 'built-in' || /\bClaude\//.test(userAgent) ? 'built-in' : 'external';
 
 /** What only a tab knows. It goes along when the editor moves to another browser. */
 export interface View {

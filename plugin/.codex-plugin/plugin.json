@@ -1,0 +1,17 @@
+{
+  "name": "sublime-captions",
+  "version": "0.3.0",
+  "description": "Proofread, translate and edit SRT, VTT and ASS subtitles with your AI client, side by side in a browser editor.",
+  "author": { "name": "Ning Zhang" },
+  "homepage": "https://github.com/ningzh-design/sublime-captions-plugin",
+  "repository": "https://github.com/ningzh-design/sublime-captions-plugin",
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./.codex-plugin/mcp.json",
+  "interface": {
+    "displayName": "SubLime Captions",
+    "shortDescription": "Proofread and translate subtitles, and review them in a browser editor",
+    "developerName": "Ning Zhang",
+    "category": "Productivity"
+  }
+}
