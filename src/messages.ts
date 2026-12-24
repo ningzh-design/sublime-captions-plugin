@@ -1,6 +1,7 @@
-import type { Cue } from '../domain/subtitle/model';
+import type { Cue, SubtitleFormat } from '../domain/subtitle/model';
 import type { ContextInfo } from '../types';
 import type { RunContext, SessionData } from './session';
+import type { Version } from './versions';
 
 /** The recording that belongs to the subtitles. `id` changes with the file. */
 export interface MediaInfo {
@@ -25,8 +26,17 @@ export interface PickedFile {
   sample: string;
 }
 
-/** Whether the file on disk has what the editor shows. `none`: nothing was changed or saved yet. */
+/**
+ * Whether the file on disk has what the editor shows. `none`: nothing was changed or saved yet. Only the current text in
+ * the format of the file counts: other versions and formats are extra files, which lack a part of the work.
+ */
 export type SaveState = 'none' | 'unsaved' | 'saved';
+
+/** What to write. Without anything: the current text in the format of the file. */
+export interface SaveRequest {
+  version?: Version;
+  format?: SubtitleFormat;
+}
 
 /** Something the user should know about a saved file. The editor and the AI client word it themselves. */
 export interface SaveWarning {

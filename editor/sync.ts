@@ -14,6 +14,7 @@ import type {
   Place,
   RunControl,
   RunOptions,
+  SaveRequest,
   SaveState,
   SaveWarning,
   ServerMessage,
@@ -385,11 +386,11 @@ export async function askThenStart(
 /** The user no longer wants names or wishes from the chat to be used. */
 export const dropNotes = (drop: 'terms' | 'wishes') => post('/api/drop-notes', { drop });
 
-/** Writes the subtitle file, including a line that is still being edited. */
-export async function saveFile(): Promise<{ path: string; warnings: SaveWarning[] }> {
+/** Writes the subtitle file, or another version of it, including a line that is still being edited. */
+export async function saveFile(request: SaveRequest = {}): Promise<{ path: string; warnings: SaveWarning[] }> {
   useEditorStore.getState().saveEdit();
   await flush();
-  return post('/api/save');
+  return post('/api/save', request);
 }
 
 export async function fetchSubtitles(): Promise<SubtitleChoice[]> {

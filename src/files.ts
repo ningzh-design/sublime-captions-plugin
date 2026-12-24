@@ -62,7 +62,7 @@ export const downloadsFolder = () => {
   return existsSync(folder) ? folder : homedir();
 };
 
-/** `talk_EN.srt`, or `talk_EN (2).srt` when that name is taken by a file this session did not write. */
+/** `talk_EN.srt`, or `talk_EN (2).srt` when that name is taken by a file that is not in `ours`. */
 export function freePath(directory: string, name: string, ours: ReadonlySet<string>): string {
   const { name: base, ext } = path.parse(name);
   for (let n = 1; ; n++) {
@@ -73,14 +73,18 @@ export function freePath(directory: string, name: string, ours: ReadonlySet<stri
 
 export async function checkOutputPath(
   input: string,
-  { source, overwrite, ours }: { source: string; overwrite: boolean; ours: ReadonlySet<string> },
+  {
+    source,
+    extension,
+    overwrite,
+    ours,
+  }: { source: string; extension: string; overwrite: boolean; ours: ReadonlySet<string> },
 ): Promise<string> {
   let file = resolvePath(input);
   requireSubtitleExtension(file);
-  const [wanted, original] = [path.extname(file), path.extname(source)].map((ext) =>
-    ext.toLowerCase().replace('.ssa', '.ass'),
-  );
-  if (wanted !== original) throw new Error(`The output keeps the source format; use a name ending in ${original}`);
+  const [wanted, expected] = [path.extname(file), extension].map((ext) => ext.toLowerCase().replace('.ssa', '.ass'));
+  if (wanted !== expected)
+    throw new Error(`The format is that of the source unless you pass format. Use a name ending in ${expected}`);
   if (existsSync(file)) {
     file = await realpath(file);
     if (file === source) throw new Error('The original file is never overwritten. Choose another name.');

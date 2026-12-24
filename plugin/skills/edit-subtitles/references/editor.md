@@ -35,6 +35,10 @@ The first button above the list chooses what it shows:
 
 The progress button above the list shows the task, “Proofread” (校对) or “Translate” (翻译), with a ring once a run has begun. Its menu has the settings. It has no text field: names, terms and wishes are said in the chat, and the row “Custom instructions” (自定义指令) shows them. The line under the file name says how many lines are done.
 
+## Saving
+
+“Save” (保存) writes the current text in the format of the file. The arrow beside it, “More ways to save” (其他保存方式), saves the text in another format, and once there is a translation also these versions: the translation only, both languages with either on top, the original, and the translation before it was proofread. Each choice writes an extra file at once and changes nothing about what “Save” does. “Saved” (已保存) under the file name is only about the file that “Save” writes.
+
 ## Adding a line
 
 The user can add a line that the file misses: with the “＋” on a line, the key I, or, with a video, “Add a subtitle here” (在这里加字幕) in the video window while no subtitle is shown. It is labelled like `#37a`, has its own start and end time, and is written at its place when the file is saved, with all lines numbered anew. ASS files cannot get new lines. `get_lines` reports it with `added` (its label) and `after` (the id of the line it follows). Runs on the whole file leave it alone.

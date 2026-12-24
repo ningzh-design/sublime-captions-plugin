@@ -10,6 +10,7 @@ import { openInBrowser } from './browser';
 import { describeError, UserError } from './errors';
 import { BUILT_IN_QUERY, placeOf, type PickedFile, type Place, type RunControl, type View } from './messages';
 import type { SessionPatch } from './session';
+import { FORMATS, VERSIONS } from './versions';
 import type { Studio } from './studio';
 
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
@@ -64,6 +65,8 @@ const lineRequest = z
     line: z.object({ start: z.string().max(20), end: z.string().max(20), text: z.string().max(2000) }).optional(),
   })
   .refine(({ id, line }) => id !== undefined || line !== undefined);
+
+const saveRequest = z.object({ version: z.enum(VERSIONS).optional(), format: z.enum(FORMATS).optional() });
 
 const formField = z.object({ title: z.string(), description: z.string() });
 const askRequest = z.object({
@@ -231,7 +234,7 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
         return json(response, 200, {});
       }
       case 'POST /api/save':
-        return json(response, 200, await studio.save());
+        return json(response, 200, await studio.save(saveRequest.parse(await readJson(request))));
     }
 
     if (request.method !== 'GET') return json(response, 404, { error: 'Not found' });

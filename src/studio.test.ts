@@ -499,3 +499,80 @@ describe('adding a line in the editor', () => {
     expect(studio.open.session.data.cues.map((cue) => cue.id)).toEqual([1]);
   });
 });
+
+describe('saving versions', () => {
+  const translate = (studio: Studio, text = 'eins') => {
+    studio.startRun({ processingMode: 'translate', targetLanguage: 'de' });
+    studio.submit([{ id: 1, text }]);
+  };
+  const read = (file: string) => readFileSync(file, 'utf8');
+
+  it('writes them as extra files that do not count as saving the work', async () => {
+    const { folder, studio } = await setUp();
+    translate(studio);
+    const messages: ServerMessage[] = [];
+    studio.connect('tab', (message) => message.type === 'saved' && messages.push(message));
+
+    const { path: bilingual } = await studio.save({ version: 'original-first' });
+    expect(bilingual).toBe(path.join(folder, 'a_original-DE.srt'));
+    expect(read(bilingual)).toBe(srt('a\neins'));
+    expect((await studio.save({ format: 'vtt' })).path).toBe(path.join(folder, 'a_DE.vtt'));
+    expect(studio.saveState).toBe('unsaved');
+    expect(studio.open.saved).toBeUndefined();
+    expect(messages).toEqual([]);
+
+    // Named in the menu or not, the current text in the format of the file is the work.
+    expect((await studio.save({ version: 'current', format: 'srt' })).path).toBe(path.join(folder, 'a_DE.srt'));
+    expect(studio.saveState).toBe('saved');
+    await studio.save({ version: 'original' });
+    expect(studio.saveState).toBe('saved');
+    expect(studio.open.saved?.path).toBe(path.join(folder, 'a_DE.srt'));
+    expect(read(path.join(folder, 'a.srt'))).toBe(srt('a'));
+  });
+
+  it('replaces its own file of the same version, and no other', async () => {
+    const { folder, studio } = await setUp();
+    writeFileSync(path.join(folder, 'a_original.srt'), 'of the user');
+    translate(studio);
+    const original = path.join(folder, 'a_original (2).srt');
+    expect((await studio.save({ version: 'original' })).path).toBe(original);
+    expect((await studio.save({ version: 'original' })).path).toBe(original);
+    expect(read(path.join(folder, 'a_original.srt'))).toBe('of the user');
+
+    // The work was saved under the name the bilingual file would get.
+    const taken = path.join(folder, 'a_DE-original.srt');
+    await studio.save({ path: taken });
+    expect((await studio.save({ version: 'translation-first' })).path).toBe(path.join(folder, 'a_DE-original (2).srt'));
+    expect(studio.saveState).toBe('saved');
+    await expect(studio.save({ path: taken, version: 'original' })).rejects.toThrow(/already exists/);
+    // Agreed to, the original takes the place of the work, which is then not saved any more.
+    await studio.save({ path: taken, version: 'original', overwrite: true });
+    expect(studio.saveState).toBe('unsaved');
+  });
+
+  it('keeps the proofread file when the translation is proofread', async () => {
+    const { folder, studio } = await setUp();
+    studio.startRun({ processingMode: 'optimize' });
+    studio.submit([{ id: 1, text: 'one' }]);
+    expect((await studio.save()).path).toBe(path.join(folder, 'a_proofread.srt'));
+    translate(studio);
+    studio.startRun({ processingMode: 'optimize' });
+    studio.submit([{ id: 1, text: 'Eins' }]);
+    expect((await studio.save()).path).toBe(path.join(folder, 'a_DE.srt'));
+    expect(read(path.join(folder, 'a_proofread.srt'))).toBe(srt('one'));
+    expect(read((await studio.save({ version: 'unproofread' })).path)).toBe(srt('eins'));
+  });
+
+  it('keeps .ssa only while the format stays the same', async () => {
+    const { folder, studio } = await setUp();
+    const file = path.join(folder, 'c.ssa');
+    const line = 'Dialogue: 0:00:01.00,0:00:02.00,one';
+    writeFileSync(file, `[Events]\nFormat: Start, End, Text\n${line}\n`);
+    await studio.openFile(file, false);
+    translate(studio);
+    expect((await studio.save({ version: 'translation-first' })).path).toBe(path.join(folder, 'c_DE-original.ssa'));
+    expect((await studio.save({ version: 'original', format: 'srt' })).path).toBe(path.join(folder, 'c_original.srt'));
+    const wrong = path.join(folder, 'mine.ssa');
+    await expect(studio.save({ path: wrong, format: 'vtt' })).rejects.toThrow(/ending in \.vtt/);
+  });
+});

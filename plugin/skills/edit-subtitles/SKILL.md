@@ -33,7 +33,7 @@ Read when needed:
    - More, a linked video, or the user wants to look through the changes: call `open_editor`. With a video, say that “Review by ear” (逐句听) under “Needs review” (待确认) plays the open lines one after another.
    - Follow `next` and `watchHelp` in its result, then end your turn. Do not wait for the editor.
 6. **Pick up again.** When the user writes after the editor was opened, call `get_editor_state` first. It has the selected lines, the user's edits, the open decisions and whether the file is saved.
-7. **Save.** The user saves in the editor, or asks you to: `save_subtitles`. Mention open decisions, `warnings` and `unfinishedLines`.
+7. **Save.** The user saves in the editor, or asks you to: `save_subtitles`. Mention open decisions, `warnings` and `unfinishedLines`. Once there is a translation, `version` writes a bilingual file, the original or the translation before it was proofread; `format` converts to SRT or VTT. Use them only when the user asks: they are extra files beside the saved work.
 
 ## Requests in the chat
 
@@ -43,6 +43,7 @@ Read when needed:
 - “Shorten the lines that are too fast”: `get_lines` with `mark: "fast"`, then `start_run` with those `line_ids`.
 - “Start” (开始): the same as the Start button. Call `start_run` with the `mode`, and for a translation the language, in `panel` of `get_editor_state`.
 - The whole file again with other settings: `start_run` with `redo: true`. Lines the user edited stay.
+- “A bilingual file, Chinese on top” (双语字幕): `save_subtitles` with `version`, `translation-first` or `original-first` by which language is on top. Do not put both languages into the lines yourself.
 - Names, terms or wishes without asking for a run: `set_notes`, and say in a few words that they will be used. Start nothing.
 - Names, terms or wishes during or after a run: `set_notes` at once, then do what it returns.
 

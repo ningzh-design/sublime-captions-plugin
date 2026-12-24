@@ -34513,6 +34513,8 @@ function taskProgress(cues, task) {
     unproofread: task.mode === "translate" && cues.some(isProofread) ? left.filter((cue) => !isProofread(cue)).length : 0
   };
 }
+var hasTranslation = (cue) => stagesOf(cue).some(isTranslated);
+var translationSource = (cue) => switchMode(cue, "translate").revision.input;
 function applyResults(cues, results) {
   const appliedIds = [];
   const next = cues.map((cue) => {
@@ -34533,16 +34535,6 @@ var setStatusWhere = (cues, ids, from, to) => {
   return changed ? next : cues;
 };
 var settleRun = (cues) => setStatusWhere(cues, null, "queued", "idle");
-
-// domain/subtitle/fileName.ts
-function downloadFileName(document, kind, mode2, targetLanguage) {
-  const baseName = (document.fileName || "subtitles").replace(/\.(srt|vtt|ass|ssa)$/i, "");
-  let suffix = "";
-  if (kind === "current") {
-    suffix = mode2 === "translate" && targetLanguage ? `_${targetLanguage.toUpperCase()}` : "_proofread";
-  }
-  return `${baseName}${suffix}.${document.format}`;
-}
 
 // src/files.ts
 var import_node_crypto = require("node:crypto");
@@ -34616,13 +34608,17 @@ function freePath(directory, name, ours) {
     if (ours.has(candidate) || !(0, import_node_fs2.existsSync)(candidate)) return candidate;
   }
 }
-async function checkOutputPath(input2, { source, overwrite, ours }) {
+async function checkOutputPath(input2, {
+  source,
+  extension,
+  overwrite,
+  ours
+}) {
   let file2 = resolvePath(input2);
   requireSubtitleExtension(file2);
-  const [wanted, original] = [import_node_path2.default.extname(file2), import_node_path2.default.extname(source)].map(
-    (ext) => ext.toLowerCase().replace(".ssa", ".ass")
-  );
-  if (wanted !== original) throw new Error(`The output keeps the source format; use a name ending in ${original}`);
+  const [wanted, expected] = [import_node_path2.default.extname(file2), extension].map((ext) => ext.toLowerCase().replace(".ssa", ".ass"));
+  if (wanted !== expected)
+    throw new Error(`The format is that of the source unless you pass format. Use a name ending in ${expected}`);
   if ((0, import_node_fs2.existsSync)(file2)) {
     file2 = await (0, import_promises.realpath)(file2);
     if (file2 === source) throw new Error("The original file is never overwritten. Choose another name.");
@@ -34989,7 +34985,7 @@ var AUDIO_TYPES = {
 };
 var TYPES = { ...VIDEO_TYPES, ...AUDIO_TYPES };
 var extensionOf = (file2) => import_node_path4.default.extname(file2).toLowerCase();
-var SUFFIX = /^[._ -]+(?:[a-z]{2}(?:-[a-z]{2,4})?|proofread|subtitles?|captions?|字幕)$/i;
+var SUFFIX = /^[._ -]+(?:[a-z]{2}(?:-[a-z]{2,4})?|proofread|[a-z]{2}_unproofread|(?:[a-z]{2}-)?original|original-[a-z]{2}|subtitles?|captions?|字幕)$/i;
 var MAX_CANDIDATES = 10;
 var MP4_FAMILY = /* @__PURE__ */ new Set([".mp4", ".m4v", ".mov", ".m4a"]);
 async function findBox(file2, type, start, end) {
@@ -35273,6 +35269,27 @@ function serializeAss(originalContent, cues) {
   return output2.join("\n");
 }
 
+// domain/subtitle/formats/convert.ts
+var ENTITIES = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&nbsp;": "\xA0",
+  "&lrm;": "\u200E",
+  "&rlm;": "\u200F"
+};
+var fromVtt = (text) => text.replace(
+  /<(\/?)([biu])(?:\.[^\s>]*)?(?:\s[^>]*)?>|<\/?(?:[a-z][^>]*|[\d:.]+)>/g,
+  (_, slash, tag) => tag ? `<${slash}${tag}>` : ""
+).replace(/&(?:amp|lt|gt|nbsp|lrm|rlm);/g, (entity) => ENTITIES[entity]);
+var toVtt = (text) => text.replace(/\{\\[^}]*\}/g, "").replace(/<\/?font[^>]*>/gi, "").replace(/&/g, "&amp;").replace(/<(?!\/?[biu]>)/gi, "&lt;").replace(/-->/g, "--&gt;");
+function convertCues(cues, from, to) {
+  return cues.map(({ start, end, text }) => {
+    const plain = from === "vtt" ? fromVtt(text) : text;
+    return { start, end, text: to === "vtt" ? toVtt(plain) : plain };
+  }).sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
+}
+
 // domain/subtitle/formats/srt.ts
 var TIMING = /^\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{1,3})/;
 function parseSrt(content) {
@@ -35363,15 +35380,19 @@ function parseSubtitleFile(fileName, content) {
     cues: parsed.map((cue, index) => createCue(index + 1, cue))
   };
 }
-function serializeSubtitleFile(document, cues, textOf2) {
-  if (document.format === "ass") {
+function serializeSubtitleFile(document, cues, textOf2, format = document.format) {
+  if (format === "ass") {
     return serializeAss(
       document.originalContent,
       cues.map((cue) => ({ text: textOf2(cue), deleted: cue.deleted, format: cue.format }))
     );
   }
   const kept = cues.filter((cue) => !cue.deleted).map((cue) => ({ ...cue, text: textOf2(cue) }));
-  return document.format === "vtt" ? serializeVtt(document.vttHeader, kept) : serializeSrt(kept);
+  if (format !== document.format) {
+    const converted = convertCues(kept, document.format, format);
+    return format === "vtt" ? serializeVtt(void 0, converted) : serializeSrt(converted);
+  }
+  return format === "vtt" ? serializeVtt(document.vttHeader, kept) : serializeSrt(kept);
 }
 
 // domain/subtitle/punctuation.ts
@@ -35394,6 +35415,58 @@ function postProcessPunctuation(items, mode2 = "keep") {
     ...item,
     text: mode2 === "remove-trailing" ? item.text.replace(TRAILING_PUNCTUATION, "") : removeAllPunctuation(item.text)
   }));
+}
+
+// src/versions.ts
+var VERSIONS = ["current", "translation-first", "original-first", "original", "unproofread"];
+var FORMATS = ["srt", "vtt", "ass"];
+var formatsFor = (own2) => [
+  own2,
+  ...FORMATS.filter((format) => format !== own2 && format !== "ass")
+];
+var originalOf = (cue) => translationSource(settleRun([cue])[0]);
+var isTranslated2 = (cue) => hasTranslation(cue) && originalOf(cue).trim() !== "";
+function unproofreadText(cue) {
+  const translation = isPostTranslationProofread(cue) ? cue.history.filter(({ mode: mode2 }) => mode2 === "translate").at(-1) : void 0;
+  return translation ? translation.edited ?? translation.generated ?? translation.input : currentText(cue);
+}
+var WIDE2 = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+function toSingleLine(text) {
+  const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.some((line) => /^[-–—]/.test(line))) return lines.join("\n");
+  return lines.reduce((joined, line) => {
+    const isWide = WIDE2.test(joined.at(-1) ?? "") && WIDE2.test(line[0]);
+    return joined ? joined + (isWide ? "" : " ") + line : line;
+  }, "");
+}
+function versionText(cue, version2) {
+  const text = currentText(cue);
+  if (version2 === "current") return text;
+  if (version2 === "unproofread") return unproofreadText(cue);
+  const original = originalOf(cue) || (cue.source ? "" : text);
+  if (version2 === "original") return original;
+  if (!textChanged(original, text)) return text;
+  const pair = [toSingleLine(text), toSingleLine(original)].filter(Boolean);
+  return (version2 === "translation-first" ? pair : pair.reverse()).join("\n");
+}
+function versionsOf(cues) {
+  const kept = cues.filter((cue) => !cue.deleted);
+  if (!kept.some(isTranslated2)) return ["current"];
+  const isProofread = kept.some((cue) => textChanged(unproofreadText(cue), currentText(cue)));
+  return VERSIONS.filter((version2) => version2 !== "unproofread" || isProofread);
+}
+function versionName(fileName, cues, version2) {
+  const translated = cues.filter((cue) => !cue.deleted && isTranslated2(cue));
+  const target = translated.flatMap((cue) => [cue.revision, ...cue.history]).find(({ mode: mode2, targetLanguage }) => mode2 === "translate" && targetLanguage);
+  const language = (target?.targetLanguage ?? "translation").toUpperCase();
+  const suffix = {
+    current: translated.length > 0 ? language : "proofread",
+    "translation-first": `${language}-original`,
+    "original-first": `original-${language}`,
+    original: "original",
+    unproofread: `${language}_unproofread`
+  }[version2];
+  return `${fileName.replace(/\.(srt|vtt|ass|ssa)$/i, "")}_${suffix}`;
 }
 
 // src/session.ts
@@ -35693,26 +35766,33 @@ var CaptionSession = class {
     return this.data.cues.filter((cue) => changeOf(cue).kind === "check");
   }
   /** The output file, checked by reading it back. */
-  serialize() {
+  serialize(version2 = "current", format = this.data.document.format) {
     const { document, cues } = this.data;
-    const content = serializeSubtitleFile(document, cues, currentText);
+    if (!versionsOf(cues).includes(version2))
+      throw new Error(
+        version2 === "unproofread" ? "Nothing was written: there is no translation that was proofread." : "Nothing was written: nothing is translated yet, so there is only the current text."
+      );
+    if (!formatsFor(document.format).includes(format))
+      throw new Error("Nothing was written: only ASS and SSA files can be saved as ASS.");
+    const textOf2 = (cue) => versionText(cue, version2);
+    const content = serializeSubtitleFile(document, cues, textOf2, format);
     const kept = cues.filter((cue) => !cue.deleted);
-    const written = parseSubtitleFile(`check.${document.format}`, content).cues;
+    if (format !== document.format) kept.sort((a, b) => seconds(a.start) - seconds(b.start));
+    const written = parseSubtitleFile(`check.${format}`, content).cues;
     const sameTiming = written.length === kept.length && written.every((cue, index) => cue.start === kept[index].start && cue.end === kept[index].end);
     if (!sameTiming)
       throw new UserError("timingChanged", "The output does not match the original timing, so nothing was written.");
-    const lineIds2 = this.linesLosingTags();
+    const lineIds2 = format === "ass" ? this.linesLosingTags(textOf2) : [];
     return { content, lines: kept.length, warnings: lineIds2.length > 0 ? [{ code: "styleTagsLost", lineIds: lineIds2 }] : [] };
   }
-  linesLosingTags() {
+  linesLosingTags(textOf2) {
     const { document, cues } = this.data;
-    if (document.format !== "ass") return [];
     const original = document.originalContent.replace(/^\uFEFF/, "").split(/\r\n?|\n/);
     return cues.filter((cue) => {
       const line = original[cue.format?.assLineIndex ?? -1];
-      if (!line || cue.deleted || currentText(cue) === cue.source) return false;
+      if (!line || cue.deleted || textOf2(cue) === cue.source) return false;
       const raw = textColumn(line, cue.source);
-      return tagsIn(replaceAssText(raw, currentText(cue))) !== tagsIn(raw);
+      return tagsIn(replaceAssText(raw, textOf2(cue))) !== tagsIn(raw);
     }).map((cue) => cue.id);
   }
 };
@@ -35835,7 +35915,7 @@ var Studio = class {
       outputDirectory: this.isImported(file2) ? downloadsFolder() : import_node_path5.default.dirname(file2),
       session,
       draft,
-      written: /* @__PURE__ */ new Set(),
+      written: /* @__PURE__ */ new Map(),
       media
     };
     this.closeForm();
@@ -36221,20 +36301,26 @@ var Studio = class {
     if (this.current) this.current.session.selectedIds = [];
   }
   // --- Shared ---
-  async save(output2, overwrite = false) {
+  /** Writes the current text in the format of the file, or another version or format as an extra file. */
+  async save({
+    path: output2,
+    overwrite = false,
+    version: version2 = "current",
+    format
+  } = {}) {
     const { open: open4 } = this;
     const { session, source, outputDirectory, written } = open4;
-    const { content, lines, warnings } = session.serialize();
-    const { document, context, cues } = session.data;
-    const file2 = output2 ? await checkOutputPath(output2, { source, overwrite, ours: written }) : freePath(
-      outputDirectory,
-      // Keeps .ssa for SSA sources; the document only knows "ass".
-      import_node_path5.default.parse(downloadFileName(document, "current", context.processingMode, context.targetLanguage)).name + import_node_path5.default.extname(source),
-      written
-    );
+    const { document, cues } = session.data;
+    const isOwnFormat = !format || format === document.format;
+    const { content, lines, warnings } = session.serialize(version2, format);
+    const extension = isOwnFormat ? import_node_path5.default.extname(source) : `.${format}`;
+    const contents = `${version2} ${format ?? document.format}`;
+    const ours = new Set([...written].filter(([, other]) => other === contents).map(([file3]) => file3));
+    const file2 = output2 ? await checkOutputPath(output2, { source, extension, overwrite, ours }) : freePath(outputDirectory, versionName(document.fileName, cues, version2) + extension, ours);
     await writeAtomically(file2, content);
-    written.add(file2);
-    open4.saved = { path: file2, cues };
+    written.set(file2, contents);
+    if (version2 === "current" && isOwnFormat) open4.saved = { path: file2, cues };
+    else if (open4.saved?.path === file2) open4.saved = void 0;
     this.tellSaved();
     return { path: file2, lines, warnings };
   }
@@ -44877,22 +44963,35 @@ ${currentText(cue)}`.toLowerCase().includes(query))
     "save_subtitles",
     {
       title: "Save subtitles",
-      description: "Write the result as a new file in the original format, next to the source by default. The original is never overwritten.",
+      description: "Write the result as a new file in the original format, next to the source by default. The original is never overwritten. Once something is translated, version writes a bilingual file or the original instead; format converts. Those are extra files: they do not count as saving the work.",
       annotations: REPLACES,
       inputSchema: {
-        path: external_exports.string().optional().describe("Output path. Default: source name plus _proofread or the language code"),
+        path: external_exports.string().optional().describe("Output path. Default: source name plus _proofread, the language code or the version"),
+        version: external_exports.enum(VERSIONS).optional().describe(
+          "Only when the user asks for it. translation-first and original-first: both languages in every line, named by what is on top. original: the text the translation was made from. unproofread: the translation before it was proofread. Default: current"
+        ),
+        format: external_exports.enum(FORMATS).optional().describe(
+          "Only when the user asks for another format. ass only for ASS and SSA files. Default: as the source"
+        ),
         overwrite: external_exports.boolean().optional().describe("Replace an existing file. Only after the user agreed.")
       }
     },
-    async ({ path: path8, overwrite }) => {
+    async (request) => {
       studio2.requireTakenOver();
       const { session } = studio2.open;
       const remaining = session.remaining + session.stoppedIds.length;
-      const result = await studio2.save(path8, overwrite);
+      const result = await studio2.save(request);
       const warnings = result.warnings.map(
         ({ lineIds: lineIds2 }) => `Some inline ASS style tags were removed from changed lines: ${lineIds2.join(", ")}`
       );
-      return reply({ ...result, warnings, ...remaining > 0 && { unfinishedLines: remaining } });
+      return reply({
+        ...result,
+        warnings,
+        ...remaining > 0 && { unfinishedLines: remaining },
+        ...studio2.saveState === "unsaved" && {
+          unsavedChanges: "This is an extra file. The work itself is not saved: call this without version and format for that."
+        }
+      });
     }
   );
   return server;
@@ -44948,6 +45047,7 @@ var lineRequest = external_exports.object({
   id: external_exports.number().int().optional(),
   line: external_exports.object({ start: external_exports.string().max(20), end: external_exports.string().max(20), text: external_exports.string().max(2e3) }).optional()
 }).refine(({ id, line }) => id !== void 0 || line !== void 0);
+var saveRequest = external_exports.object({ version: external_exports.enum(VERSIONS).optional(), format: external_exports.enum(FORMATS).optional() });
 var formField = external_exports.object({ title: external_exports.string(), description: external_exports.string() });
 var askRequest = external_exports.object({
   options: startRequest,
@@ -45089,7 +45189,7 @@ async function startWebServer(studio2, editorDirectory, addressFile) {
         return json2(response, 200, {});
       }
       case "POST /api/save":
-        return json2(response, 200, await studio2.save());
+        return json2(response, 200, await studio2.save(saveRequest.parse(await readJson(request))));
     }
     if (request.method !== "GET") return json2(response, 404, { error: "Not found" });
     const file2 = import_node_path6.default.join(editorDirectory, url2.pathname === "/" ? "index.html" : import_node_path6.default.normalize(url2.pathname));

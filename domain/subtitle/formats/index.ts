@@ -1,5 +1,6 @@
 import { createCue, type Cue, type SubtitleDocument, type SubtitleFormat } from '../model';
 import { parseAss, serializeAss } from './ass';
+import { convertCues } from './convert';
 import { parseSrt, serializeSrt } from './srt';
 import { parseVtt, serializeVtt } from './vtt';
 
@@ -42,14 +43,16 @@ export function parseSubtitleFile(fileName: string, content: string): SubtitleDo
 
 /**
  * Writes the document with the text chosen by `textOf`. Deleted cues are left out;
- * ASS files keep every non-dialogue line of the original.
+ * ASS files keep every non-dialogue line of the original. `format` converts to SRT or VTT,
+ * which drops what the other format cannot say, such as styles.
  */
 export function serializeSubtitleFile(
   document: Pick<SubtitleDocument, 'format' | 'originalContent' | 'vttHeader'>,
   cues: Cue[],
   textOf: (cue: Cue) => string,
+  format: SubtitleFormat = document.format,
 ): string {
-  if (document.format === 'ass') {
+  if (format === 'ass') {
     return serializeAss(
       document.originalContent,
       cues.map((cue) => ({ text: textOf(cue), deleted: cue.deleted, format: cue.format })),
@@ -57,5 +60,9 @@ export function serializeSubtitleFile(
   }
 
   const kept = cues.filter((cue) => !cue.deleted).map((cue) => ({ ...cue, text: textOf(cue) }));
-  return document.format === 'vtt' ? serializeVtt(document.vttHeader, kept) : serializeSrt(kept);
+  if (format !== document.format) {
+    const converted = convertCues(kept, document.format, format);
+    return format === 'vtt' ? serializeVtt(undefined, converted) : serializeSrt(converted);
+  }
+  return format === 'vtt' ? serializeVtt(document.vttHeader, kept) : serializeSrt(kept);
 }

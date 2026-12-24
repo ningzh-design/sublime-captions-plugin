@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -49,6 +49,22 @@ describe('MCP server', () => {
     const result = await call('open_editor', { browser: 'built-in' });
     expect(result.url).toBe('http://127.0.0.1:1/?key=k&in=built-in');
     expect(result.watchHelp).toContain('continue');
+  });
+
+  it('saves a bilingual file or another format when asked, and says that the work is not saved', async () => {
+    const { file, call } = await setUp();
+    await call('open_subtitles', { path: file });
+    await call('start_run', { mode: 'translate', target_language: 'en' });
+    await call('submit_lines', { lines: [{ id: 1, text: 'Hi, I am Wang.' }] });
+    const extra = await call('save_subtitles', { version: 'translation-first', format: 'vtt' });
+    expect(path.basename(extra.path)).toBe('a_EN-original.vtt');
+    expect(readFileSync(extra.path, 'utf8')).toContain('Hi, I am Wang.\n嗯，大家好，我是小王。');
+    expect(extra.unsavedChanges).toBeDefined();
+    expect((await call('get_editor_state')).unsavedChanges).toBe(true);
+
+    const result = await call('save_subtitles');
+    expect(path.basename(result.path)).toBe('a_EN.srt');
+    expect(result.unsavedChanges).toBeUndefined();
   });
 
   it('removes punctuation with a script and keeps line breaks', async () => {

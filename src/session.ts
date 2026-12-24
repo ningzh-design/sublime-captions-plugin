@@ -5,9 +5,10 @@ import { decodeSubtitleBytes } from '../domain/subtitle/encoding';
 import { parseSubtitleFile, serializeSubtitleFile } from '../domain/subtitle/formats';
 import { replaceAssText, stripAssText } from '../domain/subtitle/formats/ass';
 import { postProcessPunctuation } from '../domain/subtitle/punctuation';
-import { createCue, type Cue, type SubtitleDocument } from '../domain/subtitle/model';
+import { createCue, type Cue, type SubtitleDocument, type SubtitleFormat } from '../domain/subtitle/model';
 import type { SaveWarning } from './messages';
 import { UserError } from './errors';
+import { formatsFor, versionsOf, versionText, type Version } from './versions';
 import { changeOf, readableLength, seconds, type Check, type ReviewCue } from './changes';
 import {
   applyResults,
@@ -458,32 +459,46 @@ export class CaptionSession {
   }
 
   /** The output file, checked by reading it back. */
-  serialize(): { content: string; lines: number; warnings: SaveWarning[] } {
+  serialize(
+    version: Version = 'current',
+    format: SubtitleFormat = this.data.document.format,
+  ): { content: string; lines: number; warnings: SaveWarning[] } {
     const { document, cues } = this.data;
-    const content = serializeSubtitleFile(document, cues, currentText);
+    if (!versionsOf(cues).includes(version))
+      throw new Error(
+        version === 'unproofread'
+          ? 'Nothing was written: there is no translation that was proofread.'
+          : 'Nothing was written: nothing is translated yet, so there is only the current text.',
+      );
+    if (!formatsFor(document.format).includes(format))
+      throw new Error('Nothing was written: only ASS and SSA files can be saved as ASS.');
+    const textOf = (cue: Cue) => versionText(cue, version);
+    const content = serializeSubtitleFile(document, cues, textOf, format);
     const kept = cues.filter((cue) => !cue.deleted);
+    // A file keeps the order of its lines. ASS events may be in any order, and other formats get them by time.
+    if (format !== document.format) kept.sort((a, b) => seconds(a.start) - seconds(b.start));
 
-    const written = parseSubtitleFile(`check.${document.format}`, content).cues;
+    const written = parseSubtitleFile(`check.${format}`, content).cues;
     const sameTiming =
       written.length === kept.length &&
       written.every((cue, index) => cue.start === kept[index].start && cue.end === kept[index].end);
     if (!sameTiming)
       throw new UserError('timingChanged', 'The output does not match the original timing, so nothing was written.');
 
-    const lineIds = this.linesLosingTags();
+    // Another format has no styles at all, which the user knows when choosing it.
+    const lineIds = format === 'ass' ? this.linesLosingTags(textOf) : [];
     return { content, lines: kept.length, warnings: lineIds.length > 0 ? [{ code: 'styleTagsLost', lineIds }] : [] };
   }
 
-  private linesLosingTags(): number[] {
+  private linesLosingTags(textOf: (cue: Cue) => string): number[] {
     const { document, cues } = this.data;
-    if (document.format !== 'ass') return [];
     const original = document.originalContent.replace(/^\uFEFF/, '').split(/\r\n?|\n/);
     return cues
       .filter((cue) => {
         const line = original[cue.format?.assLineIndex ?? -1];
-        if (!line || cue.deleted || currentText(cue) === cue.source) return false;
+        if (!line || cue.deleted || textOf(cue) === cue.source) return false;
         const raw = textColumn(line, cue.source);
-        return tagsIn(replaceAssText(raw, currentText(cue))) !== tagsIn(raw);
+        return tagsIn(replaceAssText(raw, textOf(cue))) !== tagsIn(raw);
       })
       .map((cue) => cue.id);
   }

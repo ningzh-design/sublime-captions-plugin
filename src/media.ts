@@ -27,7 +27,8 @@ const TYPES = { ...VIDEO_TYPES, ...AUDIO_TYPES };
 const extensionOf = (file: string) => path.extname(file).toLowerCase();
 
 // What subtitle files add to the name of their video: a language code or the suffix of our own output.
-const SUFFIX = /^[._ -]+(?:[a-z]{2}(?:-[a-z]{2,4})?|proofread|subtitles?|captions?|字幕)$/i;
+const SUFFIX =
+  /^[._ -]+(?:[a-z]{2}(?:-[a-z]{2,4})?|proofread|[a-z]{2}_unproofread|(?:[a-z]{2}-)?original|original-[a-z]{2}|subtitles?|captions?|字幕)$/i;
 
 const MAX_CANDIDATES = 10;
 const MP4_FAMILY = new Set(['.mp4', '.m4v', '.mov', '.m4a']);

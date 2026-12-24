@@ -4,7 +4,7 @@ import { IconButton } from '../components/ui/IconButton';
 import { currentText, taskProgress } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import { defaultTargetLanguage } from '../features/session/initialContext';
-import type { RunOptions } from '../src/messages';
+import type { RunOptions, SaveRequest } from '../src/messages';
 import type { RunContext } from '../src/session';
 import { editorActions, useEditorStore } from './store';
 import { SmartFileName } from '../features/workspace/components/SmartFileName';
@@ -30,7 +30,7 @@ import { ReviewFilters, isView, type Filter } from './ReviewFilters';
 import { PreviewRow } from './PreviewRow';
 import { ReviewRow, type RowSelectionHandlers } from './ReviewRow';
 import { RunProgress, type StartOutcome } from './RunProgress';
-import { SaveIcon } from './icons';
+import { SaveButton } from './SaveButton';
 import { SearchField } from './SearchField';
 import { goTo, handleReviewKey, leaveEdit, startInsert, undoDecision, useReview } from './review';
 import { savedRunOptions } from './preferences';
@@ -404,18 +404,21 @@ export const ReviewEditor: React.FC = () => {
     goTo(id);
   }, []);
 
-  const save = async () => {
+  const save = async (request: SaveRequest = {}) => {
+    if (isSaving) return;
     setIsSaving(true);
     setNotice(null);
     try {
-      const { path, warnings } = await saveFile();
+      const { path, warnings } = await saveFile(request);
       // Saving works at any time, but a file that is not finished should not look finished.
       const { cues: written } = useEditorStore.getState();
       const waiting = written.filter((cue) => cue.revision.status === 'queued').length || stopped.size;
       const open = countChanges(written).check ?? 0;
+      // The original and the earlier translation have nothing that is still to be done.
+      const isResult = request.version !== 'original' && request.version !== 'unproofread';
       const notes = [
-        ...(waiting > 0 ? [text.savedPending.replace('{count}', String(waiting))] : []),
-        ...(open > 0 ? [text.savedOpen.replace('{count}', String(open))] : []),
+        ...(isResult && waiting > 0 ? [text.savedPending.replace('{count}', String(waiting))] : []),
+        ...(isResult && open > 0 ? [text.savedOpen.replace('{count}', String(open))] : []),
         ...warnings.map(({ lineIds }) => text.styleTagsLost.replace('{lines}', lineIds.join(', '))),
       ];
       setNotice({
@@ -569,18 +572,7 @@ export const ReviewEditor: React.FC = () => {
             <div className="ml-1 sm:ml-0 flex-shrink-0 lg:flex-grow">
               <FileMenu />
             </div>
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={isSaving || !online}
-              aria-label={isSaving ? text.saving : text.save}
-              title={saved === 'none' || saved === 'saved' ? text.save : `${text.save} · ${text.isUnsaved}`}
-              className="flex-shrink-0 lg:flex-grow ml-1 sm:ml-0 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm bg-primary-500 hover:bg-primary-600 text-white rounded-full font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none"
-            >
-              <SaveIcon />
-              {/* Narrow windows, such as the browser pane beside the chat, only have room for the icons. */}
-              <span className="max-lg:hidden">{text.saveShort}</span>
-            </button>
+            <SaveButton isSaving={isSaving} onSave={(request) => void save(request)} />
           </div>
         </div>
 

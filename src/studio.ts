@@ -3,7 +3,6 @@ import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { currentText } from '../domain/subtitle/cueOps';
-import { downloadFileName } from '../domain/subtitle/fileName';
 import type { Cue } from '../domain/subtitle/model';
 import {
   Draft,
@@ -31,6 +30,7 @@ import type {
   Place,
   RunControl,
   RunOptions,
+  SaveRequest,
   SaveState,
   ServerMessage,
   StartResult,
@@ -38,6 +38,7 @@ import type {
   View,
 } from './messages';
 import { CaptionSession, type NewLine, type Notes, type Result, type RunRequest, type SessionPatch } from './session';
+import { versionName } from './versions';
 
 const DRAFT_DELAY_MS = 500;
 /** Nobody reads and closes a form faster than this. */
@@ -53,10 +54,11 @@ interface OpenFile {
   outputDirectory: string;
   session: CaptionSession;
   draft: Draft;
-  written: Set<string>;
+  /** The files this session wrote, with the version and format in each. */
+  written: Map<string, string>;
   /** The video or audio the user can check lines against. */
   media?: MediaInfo & { path: string };
-  /** The last save, with the lines as they were then. */
+  /** The last save of the current text in the format of the file, with the lines as they were then. */
   saved?: { path: string; cues: Cue[] };
 }
 
@@ -192,7 +194,7 @@ export class Studio {
       outputDirectory: this.isImported(file) ? downloadsFolder() : path.dirname(file),
       session,
       draft,
-      written: new Set(),
+      written: new Map(),
       media,
     };
     this.closeForm();
@@ -656,23 +658,31 @@ export class Studio {
 
   // --- Shared ---
 
-  async save(output?: string, overwrite = false) {
+  /** Writes the current text in the format of the file, or another version or format as an extra file. */
+  async save({
+    path: output,
+    overwrite = false,
+    version = 'current',
+    format,
+  }: SaveRequest & { path?: string; overwrite?: boolean } = {}) {
     const { open } = this;
     const { session, source, outputDirectory, written } = open;
-    const { content, lines, warnings } = session.serialize();
-    const { document, context, cues } = session.data;
+    const { document, cues } = session.data;
+    const isOwnFormat = !format || format === document.format;
+    const { content, lines, warnings } = session.serialize(version, format);
+    // Keeps .ssa for SSA sources; the document only knows "ass".
+    const extension = isOwnFormat ? path.extname(source) : `.${format}`;
+    // Saving again replaces the file from before, but never one with something else in it.
+    const contents = `${version} ${format ?? document.format}`;
+    const ours = new Set([...written].filter(([, other]) => other === contents).map(([file]) => file));
     const file = output
-      ? await checkOutputPath(output, { source, overwrite, ours: written })
-      : freePath(
-          outputDirectory,
-          // Keeps .ssa for SSA sources; the document only knows "ass".
-          path.parse(downloadFileName(document, 'current', context.processingMode, context.targetLanguage)).name +
-            path.extname(source),
-          written,
-        );
+      ? await checkOutputPath(output, { source, extension, overwrite, ours })
+      : freePath(outputDirectory, versionName(document.fileName, cues, version) + extension, ours);
     await writeAtomically(file, content);
-    written.add(file);
-    open.saved = { path: file, cues };
+    written.set(file, contents);
+    if (version === 'current' && isOwnFormat) open.saved = { path: file, cues };
+    // The saved work is gone when the user let another version take its place.
+    else if (open.saved?.path === file) open.saved = undefined;
     this.tellSaved();
     return { path: file, lines, warnings };
   }

@@ -26,6 +26,8 @@ describe('findMedia', () => {
     expect(await find('talk_EN.srt', 'talk.mov')).toBe('talk.mov');
     expect(await find('talk.zh-Hant.srt')).toBe('talk.mov');
     expect(await find('talk_proofread.srt')).toBe('talk.mov');
+    for (const name of ['talk_original.srt', 'talk_EN-original.srt', 'talk_original-EN.srt', 'talk_EN_unproofread.srt'])
+      expect(await find(name)).toBe('talk.mov');
   });
 
   it('does not guess', async () => {

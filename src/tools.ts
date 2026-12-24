@@ -10,6 +10,7 @@ import { lastEnd } from './length';
 import { BUILT_IN_QUERY, type RunOptions } from './messages';
 import type { Batch, Result, RunContext } from './session';
 import type { Studio } from './studio';
+import { FORMATS, VERSIONS } from './versions';
 
 const MAX_LISTED_LINES = 200;
 /** The user may look things up before they submit the form. */
@@ -605,22 +606,45 @@ export function createMcpServer(
     {
       title: 'Save subtitles',
       description:
-        'Write the result as a new file in the original format, next to the source by default. The original is never overwritten.',
+        'Write the result as a new file in the original format, next to the source by default. The original is never overwritten. Once something is translated, version writes a bilingual file or the original instead; format converts. Those are extra files: they do not count as saving the work.',
       annotations: REPLACES,
       inputSchema: {
-        path: z.string().optional().describe('Output path. Default: source name plus _proofread or the language code'),
+        path: z
+          .string()
+          .optional()
+          .describe('Output path. Default: source name plus _proofread, the language code or the version'),
+        version: z
+          .enum(VERSIONS)
+          .optional()
+          .describe(
+            'Only when the user asks for it. translation-first and original-first: both languages in every line, named by what is on top. original: the text the translation was made from. unproofread: the translation before it was proofread. Default: current',
+          ),
+        format: z
+          .enum(FORMATS)
+          .optional()
+          .describe(
+            'Only when the user asks for another format. ass only for ASS and SSA files. Default: as the source',
+          ),
         overwrite: z.boolean().optional().describe('Replace an existing file. Only after the user agreed.'),
       },
     },
-    async ({ path, overwrite }) => {
+    async (request) => {
       studio.requireTakenOver();
       const { session } = studio.open;
       const remaining = session.remaining + session.stoppedIds.length;
-      const result = await studio.save(path, overwrite);
+      const result = await studio.save(request);
       const warnings = result.warnings.map(
         ({ lineIds }) => `Some inline ASS style tags were removed from changed lines: ${lineIds.join(', ')}`,
       );
-      return reply({ ...result, warnings, ...(remaining > 0 && { unfinishedLines: remaining }) });
+      return reply({
+        ...result,
+        warnings,
+        ...(remaining > 0 && { unfinishedLines: remaining }),
+        ...(studio.saveState === 'unsaved' && {
+          unsavedChanges:
+            'This is an extra file. The work itself is not saved: call this without version and format for that.',
+        }),
+      });
     },
   );
 
