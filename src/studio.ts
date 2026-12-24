@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
@@ -14,10 +14,12 @@ import {
   importSubtitle,
   listSubtitles,
   readSubtitle,
+  resolvePath,
   shortPath,
   subtitleBeside,
   writeAtomically,
 } from './files';
+import { carryOver, type Carried } from './carry';
 import { canPickFolder, pickFolder } from './folder';
 import type { Inbox } from './inbox';
 import { UserError } from './errors';
@@ -65,6 +67,8 @@ interface OpenFile {
   written: Map<string, string>;
   /** The video or audio the user can check lines against. */
   media?: MediaInfo & { path: string };
+  /** Set when the work came from an earlier export. */
+  carried?: Carried;
   /** The last save of the current text in the format of the file, with the lines as they were then. */
   saved?: { path: string; cues: Cue[] };
 }
@@ -99,6 +103,8 @@ export class Studio {
   /** What the tab in use last showed, for the file it belongs to. */
   private view: { session: string; view: View } | null = null;
   private readonly placeFile: string;
+  /** An editor has shown what was carried over. */
+  private hasToldCarried = false;
   /** What editors were last told. */
   private toldSaved: SaveState = 'none';
   /** A file the user opened in the editor: the AI client has not heard of it, or knows it but has not begun. */
@@ -136,13 +142,16 @@ export class Studio {
   }
 
   private sessionMessage(): ServerMessage {
-    const { id = '', session, media } = this.current ?? {};
+    const { id = '', session, media, carried } = this.current ?? {};
+    const isNews = !this.hasToldCarried;
+    if (this.editorOpen) this.hasToldCarried = true;
     return {
       type: 'session',
       session: id,
       data: session?.data ?? null,
       media: media ? describeMedia(media) : null,
       saved: this.saveState,
+      carried: (isNews && carried) || null,
       activity: this.activity,
     };
   }
@@ -182,15 +191,25 @@ export class Studio {
     this.broadcast({ type: 'saved', saved });
   }
 
-  async openFile(input: string, fresh: boolean, isFromEditor = false) {
+  /**
+   * `workFrom`: subtitles with another name that this file is a new export of. The work on an earlier export under the
+   * same name is found without it.
+   */
+  async openFile(input: string, fresh: boolean, isFromEditor = false, workFrom?: string) {
     const { file, bytes } = await readSubtitle(input);
-    const draft = new Draft(this.drafts, file, bytes);
+    const draft = new Draft(this.drafts, file, bytes, this.identityOf(file));
     await this.flushDraft();
     // Otherwise the discarded work would be back the next time the file is opened.
     if (fresh) await draft.discard();
     const restored = await draft.load();
-    const session = new CaptionSession(path.basename(file), bytes, restored);
-    const known = this.current?.source === file ? this.current.media?.path : undefined;
+    let session = new CaptionSession(path.basename(file), bytes, restored);
+    const earlier = restored || fresh ? undefined : await draft.loadEarlier(workFrom && (await this.workOn(workFrom)));
+    const brought = earlier && carryOver(earlier, session.data);
+    if (brought) session = new CaptionSession(path.basename(file), bytes, { ...brought.data, stopped: [] });
+    // Terms and settings alone are nothing to tell the user about.
+    const carried = brought && brought.carried.lines + brought.carried.lost.length > 0 ? brought.carried : undefined;
+    const previous = this.current?.source === file ? this.current : undefined;
+    const known = previous?.media?.path;
     const { media: recording, candidates } = known
       ? { media: known, candidates: [] }
       : await linkMedia(file, lastEnd(session.data.cues));
@@ -201,7 +220,9 @@ export class Studio {
       outputDirectory: this.isImported(file) ? downloadsFolder() : path.dirname(file),
       session,
       draft,
-      written: new Map(),
+      // The next save takes the place of the one before the new export.
+      written: brought && previous ? previous.written : new Map(),
+      carried,
       media,
     };
     this.closeForm();
@@ -211,13 +232,26 @@ export class Studio {
     this.inbox.clear();
     this.inbox.clear('saved');
     this.toldSaved = this.saveState;
+    this.hasToldCarried = false;
     this.broadcast(this.sessionMessage());
+    if (brought) this.scheduleDraft();
     // The lines are there first; the video joins them.
     if (!media && this.isImported(file))
       void this.linkBesideOriginal(this.current).catch((error) =>
         console.error('Could not look for the video:', error),
       );
-    return { file, session, resumed: restored !== undefined, media: media?.path, candidates };
+    return { file, session, resumed: restored !== undefined, carried, media: media?.path, candidates };
+  }
+
+  /** What stays the same when a file is exported again. Copies of files from the browser have a new folder each time. */
+  private identityOf(file: string) {
+    return this.isImported(file) ? `imported\0${path.basename(file)}` : file;
+  }
+
+  /** The same for a file that may be gone by now. */
+  private async workOn(input: string) {
+    const file = resolvePath(input);
+    return this.identityOf(await realpath(file).catch(() => file));
   }
 
   /** Looks for the video of subtitles from the browser: beside the original, as our copy has nothing beside it. */
@@ -632,7 +666,11 @@ export class Studio {
   async subtitleChoices(): Promise<SubtitleChoice[]> {
     if (!this.current || this.isImported(this.current.source)) return [];
     const { source } = this.current;
-    return (await listSubtitles(source)).map((name) => ({ name, isOpen: name === path.basename(source) }));
+    const isChanged = await this.isSourceChanged();
+    return (await listSubtitles(source)).map((name) => {
+      const isOpen = name === path.basename(source);
+      return { name, isOpen, ...(isOpen && isChanged && { isChanged }) };
+    });
   }
 
   /**

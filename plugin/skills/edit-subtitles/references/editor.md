@@ -23,6 +23,10 @@ The user can show one kind and undo or re-apply all of its changes at once; othe
 
 Under “Needs review”, each line shows your reason, the lines around it and, side by side, the current text, your `options` and the original. The user picks one by click or number key, or edits the line, and can undo each decision. So do not repeat the current text or the original in `options`.
 
+## A new export
+
+When the original was exported again while it is open, “Open” (打开) marks it as changed. Choosing it there opens the new version with the earlier work: lines with the same text keep their result, and the times are those of the new file. A message says how many lines are new and which of the user's own lines were not found.
+
 ## Views
 
 The first button above the list chooses what it shows:

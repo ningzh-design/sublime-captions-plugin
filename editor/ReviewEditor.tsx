@@ -92,6 +92,7 @@ export const ReviewEditor: React.FC = () => {
   const saved = useConnection((state) => state.saved);
   const session = useConnection((state) => state.session);
   const openError = useConnection((state) => state.openError);
+  const carried = useConnection((state) => state.carried);
   /** What another browser showed, when the editor has just moved here. */
   const [restored] = useState(arrivingView);
   const [filter, setFilter] = useState<Filter>((restored?.filter as Filter) ?? 'all');
@@ -133,6 +134,24 @@ export const ReviewEditor: React.FC = () => {
   useEffect(() => {
     if (openError) setNotice({ kind: 'error', message: text.openFailed.replace('{error}', openError) });
   }, [openError, text]);
+  useEffect(() => {
+    if (!carried) return;
+    const { lines, left, lost } = carried;
+    const named = lost.slice(0, MAX_NAMED_LINES).map(({ label, text: line }) => `#${label} ${line}`);
+    const message = [
+      text.carried.replace('{count}', String(lines)),
+      ...(left > 0 ? [text.carriedLeft.replace('{count}', String(left))] : []),
+      ...(lost.length > 0
+        ? [
+            text.carriedLost
+              .replace('{count}', String(lost.length))
+              .replace('{lines}', named.join(' / ') + (lost.length > MAX_NAMED_LINES ? '…' : '')),
+          ]
+        : []),
+    ].join(' ');
+    setNotice({ kind: 'note', message });
+    useConnection.setState({ carried: null });
+  }, [carried, text]);
 
   const counts = useMemo(() => countChanges(cues), [cues]);
   const { changedCount, undoneCount } = useMemo(() => {

@@ -72,17 +72,24 @@ export const FileMenu: React.FC = () => {
               {text.videosHere}
             </p>
           )}
-          {choices.map(({ name, isOpen: isCurrent }) => (
+          {choices.map(({ name, isOpen: isCurrent, isChanged }) => (
             <button
               key={name}
               type="button"
               role="menuitemradio"
               aria-checked={isCurrent}
-              onClick={isCurrent ? undefined : () => void openSubtitles(name)}
+              onClick={isCurrent && !isChanged ? undefined : () => void openSubtitles(name)}
               className={itemClasses}
             >
               <span className="w-4 h-4 flex-shrink-0">{isCurrent && <CheckIcon className="w-4 h-4" />}</span>
-              <FileName name={name} />
+              {isChanged ? (
+                <span className="min-w-0 flex-1">
+                  <FileName name={name} />
+                  <span className="block text-l4 text-amber-700 dark:text-amber-300">{text.openChanged}</span>
+                </span>
+              ) : (
+                <FileName name={name} />
+              )}
             </button>
           ))}
         </Menu>

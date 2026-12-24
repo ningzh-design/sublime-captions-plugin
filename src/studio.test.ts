@@ -3,6 +3,7 @@ import type { ReviewCue } from './changes';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { currentText } from '../domain/subtitle/cueOps';
 import { Inbox } from './inbox';
 import * as locating from './locate';
 import { placeOf, type ServerMessage, type View } from './messages';
@@ -637,5 +638,110 @@ describe('saving in the editor', () => {
     await studio.openFromEditor('b.srt');
     await studio.saveFromEditor({});
     expect(messageOf(inbox)).toBe('');
+  });
+});
+
+describe('a file that was exported again', () => {
+  const read = (file: string) => readFileSync(file, 'utf8');
+  /** Lines of two seconds, one after another from `from` on. */
+  const exported = (texts: string[], from = 0) =>
+    texts
+      .map((text, index) => {
+        const time = (second: number) => `00:00:${String(from + second).padStart(2, '0')},000`;
+        return `${index + 1}\n${time(index * 2)} --> ${time(index * 2 + 2)}\n${text}\n`;
+      })
+      .join('\n');
+  const textsOf = (studio: Studio) => studio.open.session.data.cues.map(currentText);
+
+  async function proofread(texts = ['one', 'too', 'three', 'four']) {
+    const { folder, inbox, studio } = await setUp();
+    const file = path.join(folder, 'talk.srt');
+    writeFileSync(file, exported(texts));
+    await studio.openFile(file, false);
+    studio.setNotes({ terms: 'Wang' });
+    studio.startRun({ processingMode: 'optimize' });
+    studio.submit(texts.map((text, index) => ({ id: index + 1, text: text === 'too' ? 'two' : text })));
+    studio.edit([{ id: 4, text: 'FOUR' }]);
+    return { folder, inbox, studio, file };
+  }
+
+  it('keeps the results with the new times, and only the new lines are left', async () => {
+    const { folder, studio, file } = await proofread();
+    const { path: saved } = await studio.save();
+    writeFileSync(file, exported(['one', 'new', 'too', 'three', 'four'], 5));
+    expect((await studio.subtitleChoices()).find(({ name }) => name === 'talk.srt')?.isChanged).toBe(true);
+
+    const { carried, resumed } = await studio.openFile(file, false);
+    expect(resumed).toBe(false);
+    expect(carried).toEqual({ lines: 4, left: 1, lost: [] });
+    expect(textsOf(studio)).toEqual(['one', 'new', 'two', 'three', 'FOUR']);
+    expect(studio.open.session.data.context.userContext).toBe('Wang');
+    expect(studio.open.session.data.cues[4]).toMatchObject({ id: 5, start: '00:00:13,000' });
+
+    // The file from before gives way to the one with the new times.
+    expect((await studio.save()).path).toBe(saved);
+    expect(read(saved)).toBe(exported(['one', 'new', 'two', 'three', 'FOUR'], 5));
+
+    expect(studio.startRun({ processingMode: 'optimize' }).queued).toBe(1);
+    expect(studio.nextBatch()?.lines).toEqual([{ id: 2, text: 'new' }]);
+    expect(studio.open.source).toBe(path.join(folder, 'talk.srt'));
+  });
+
+  it('finds the work after a restart, and again when the new export is opened once more', async () => {
+    const { folder, studio, file } = await proofread();
+    await studio.flushDraft();
+    writeFileSync(file, exported(['one', 'too', 'three', 'four'], 5));
+    const restart = () => new Studio(path.join(folder, 'data'), new Inbox(path.join(folder, 'data', 'inbox')));
+    const next = restart();
+    expect((await next.openFile(file, false)).carried?.lines).toBe(4);
+    await next.flushDraft();
+    const last = restart();
+    expect(await last.openFile(file, false)).toMatchObject({ resumed: true, carried: undefined });
+    expect(textsOf(last)).toEqual(['one', 'two', 'three', 'FOUR']);
+  });
+
+  it('starts over when asked, and stays that way', async () => {
+    const { studio, file } = await proofread();
+    writeFileSync(file, exported(['one', 'too', 'three', 'four'], 5));
+    expect((await studio.openFile(file, true)).carried).toBeUndefined();
+    expect((await studio.openFile(file, false)).carried).toBeUndefined();
+    expect(textsOf(studio)).toEqual(['one', 'too', 'three', 'four']);
+  });
+
+  it('leaves other subtitles with the same name alone', async () => {
+    const { studio, file } = await proofread();
+    writeFileSync(file, exported(['alpha', 'beta', 'gamma', 'delta', 'one'], 5));
+    expect((await studio.openFile(file, false)).carried).toBeUndefined();
+    expect(textsOf(studio)).toEqual(['alpha', 'beta', 'gamma', 'delta', 'one']);
+  });
+
+  it('takes the work from a file with another name when told to', async () => {
+    const { folder, studio, file } = await proofread();
+    const other = path.join(folder, 'talk v2.srt');
+    writeFileSync(other, exported(['one', 'too'], 5));
+    expect((await studio.openFile(other, false)).carried).toBeUndefined();
+    const { carried } = await studio.openFile(other, false, false, file);
+    expect(carried).toMatchObject({ lines: 2, left: 0, lost: [{ label: '4', source: 'four', text: 'FOUR' }] });
+  });
+
+  it('finds the work on a file picked in the browser by its name', async () => {
+    const { studio } = await setUp();
+    const encode = (text: string) => new TextEncoder().encode(text);
+    await studio.openFromEditor('picked.srt', encode(exported(['one', 'too'])));
+    studio.edit([{ id: 2, text: 'two' }]);
+    await studio.openFromEditor('picked.srt', encode(exported(['one', 'too'], 5)));
+    expect(studio.open.carried?.lines).toBe(1);
+    expect(textsOf(studio)).toEqual(['one', 'two']);
+  });
+
+  it('tells an editor once', async () => {
+    const { studio, file } = await proofread();
+    writeFileSync(file, exported(['one', 'too', 'three', 'four'], 5));
+    await studio.openFile(file, false);
+    const told: unknown[] = [];
+    const listen = (message: ServerMessage) => message.type === 'session' && told.push(message.carried?.lines);
+    studio.connect('tab', listen)();
+    studio.connect('tab', listen);
+    expect(told).toEqual([4, undefined]);
   });
 });

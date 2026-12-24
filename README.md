@@ -64,6 +64,7 @@ If your client cannot be woken by a background command, write "continue" in the 
 - Lists the lines the AI could not make out under "Needs review", with suggested readings.
 - Starts, stops and continues a run from the editor or the chat, and shows how far it is.
 - Adds a line that speech recognition missed, with its time taken from the video (SRT and VTT).
+- Carries your work over when the subtitles are exported again with other times: lines with the same text keep their result, and only new or different ones are left to do.
 - Points out lines that are too fast to read, overlap, flash by or have no text, before the file goes into a video.
 - Tells the AI client when you save in the editor, so that it can go on with a step you asked for, such as burning the subtitles in.
 - Saves a translation alone or as bilingual subtitles, with either language on top, under the name and in the folder you choose, and converts between SRT and VTT (ASS to both).
@@ -96,7 +97,7 @@ AI client ──MCP (stdio)── local server ──HTTP (127.0.0.1)── brow
 - The video and the subtitles must come from the same cut; there is no offset setting. Playback depends on the codecs your browser supports.
 - Changes are sorted into kinds by comparing text, tested mainly with Chinese.
 - In ASS files, style tags inside a line are lost when the text around them changes, as in a translation. Saving lists the lines affected. Drawings are left as they are.
-- The times of existing lines cannot be changed. If the original is exported again while it is open, you are told, but the work is not carried over to the new file.
+- The times of existing lines cannot be changed.
 - Results are saved as UTF-8 with LF line endings.
 - Each AI session has one file open at a time.
 

@@ -1,5 +1,6 @@
 import type { Cue, SubtitleFormat } from '../domain/subtitle/model';
 import type { ContextInfo } from '../types';
+import type { Carried } from './carry';
 import type { ProblemKind } from './problems';
 import type { RunContext, SessionData } from './session';
 import type { Version } from './versions';
@@ -66,6 +67,8 @@ export interface SaveWarning {
 export interface SubtitleChoice {
   name: string;
   isOpen: boolean;
+  /** The open file was written again since. Opening it once more brings the work over. */
+  isChanged?: boolean;
 }
 
 /** The lines the AI is working on now, and how long ago it last took or returned some. */
@@ -159,6 +162,8 @@ export type ServerMessage =
       data: SessionData | null;
       media: MediaInfo | null;
       saved: SaveState;
+      /** Work that came from an earlier export of the file. Only told once. */
+      carried: Carried | null;
       activity: Activity;
     }
   | { type: 'activity'; activity: Activity }

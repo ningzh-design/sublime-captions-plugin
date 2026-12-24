@@ -166,7 +166,8 @@ const en = {
   selectedHidden: '{count} of them are not in this list.',
   saveWarnings: {
     styleTagsLost: 'Some style tags inside these changed lines were lost: {lines}.',
-    sourceChanged: 'The original file has changed since you opened it. This file has the earlier lines and times.',
+    sourceChanged:
+      'The original file has changed since you opened it. This file has the earlier lines and times. Choose it again under “Open” to bring your work over.',
     fast: 'Too fast to read: {count} ({lines}).',
     overlap: 'Overlapping an earlier line: {count} ({lines}).',
     short: 'Shown for less than half a second: {count} ({lines}).',
@@ -276,6 +277,10 @@ const en = {
   openShort: 'Open',
   dropFileHint: 'or drop subtitles on this page',
   openWhileRunning: 'The AI is still working on this file. Opening another one stops that; finished lines are kept.',
+  openChanged: 'Exported again. Open it to go on with the new times.',
+  carried: 'The file was exported again. Lines that keep the earlier work: {count}.',
+  carriedLeft: 'New or different, still to be processed: {count}.',
+  carriedLost: 'Written by you, but not in the new file: {count} ({lines}).',
   openFailed: 'Could not open the file: {error}',
   follow: 'Follow',
   actionDeselect: 'None',
@@ -471,7 +476,8 @@ export const editorText: Record<Lang, EditorText> = {
     selectedHidden: '其中 {count} 行不在当前列表里。',
     saveWarnings: {
       styleTagsLost: '这些改过的行丢了一部分行内样式：{lines}。',
-      sourceChanged: '打开之后，原文件有变动。保存的仍是之前的字幕和时间。',
+      sourceChanged:
+        '打开之后，原文件有变动。保存的仍是之前的字幕和时间。在“打开”里再选一次这个文件，可以接上已有的修改。',
       fast: '{count} 行字数过多（{lines}）。',
       overlap: '{count} 行和前面的字幕时间重叠（{lines}）。',
       short: '{count} 行显示不到半秒（{lines}）。',
@@ -579,6 +585,10 @@ export const editorText: Record<Lang, EditorText> = {
     openShort: '打开',
     dropFileHint: '也可以把字幕拖到页面上',
     openWhileRunning: 'AI 还在处理当前字幕。换文件会中断，已处理的行会保留。',
+    openChanged: '文件已重新导出。点这里打开新版，已有的修改会保留。',
+    carried: '文件重新导出过，{count} 行沿用了之前的结果。',
+    carriedLeft: '{count} 行是新的或文字有变化，还没处理。',
+    carriedLost: '你改过的 {count} 行在新文件里找不到：{lines}。',
     openFailed: '打不开这个文件：{error}',
     follow: '跟随进度',
     actionDeselect: '全不选',
@@ -769,7 +779,8 @@ export const editorText: Record<Lang, EditorText> = {
     selectedHidden: '其中 {count} 行不在目前的清單裡。',
     saveWarnings: {
       styleTagsLost: '這些改過的行遺失了部分行內樣式：{lines}。',
-      sourceChanged: '開啟之後，原檔案有變動。儲存的仍是之前的字幕和時間。',
+      sourceChanged:
+        '開啟之後，原檔案有變動。儲存的仍是之前的字幕和時間。在「開啟」裡再選一次這個檔案，可以接上已有的修改。',
       fast: '{count} 行字數過多（{lines}）。',
       overlap: '{count} 行和前面的字幕時間重疊（{lines}）。',
       short: '{count} 行顯示不到半秒（{lines}）。',
@@ -877,6 +888,10 @@ export const editorText: Record<Lang, EditorText> = {
     openShort: '開啟',
     dropFileHint: '也可以把字幕拖到頁面上',
     openWhileRunning: 'AI 還在處理目前的字幕。換檔案會中斷，已處理的行會保留。',
+    openChanged: '檔案已重新匯出。點這裡開啟新版，已有的修改會保留。',
+    carried: '檔案重新匯出過，{count} 行沿用了之前的結果。',
+    carriedLeft: '{count} 行是新的或文字有變化，還沒處理。',
+    carriedLost: '你改過的 {count} 行在新檔案裡找不到：{lines}。',
     openFailed: '打不開這個檔案：{error}',
     follow: '跟隨進度',
     actionDeselect: '全部取消',
@@ -1075,7 +1090,7 @@ export const editorText: Record<Lang, EditorText> = {
     saveWarnings: {
       styleTagsLost: 'Des balises de style ont été perdues dans ces lignes modifiées : {lines}.',
       sourceChanged:
-        'Le fichier d’origine a changé depuis son ouverture. Ce fichier garde les lignes et les temps d’avant.',
+        'Le fichier d’origine a changé depuis son ouverture. Ce fichier garde les lignes et les temps d’avant. Choisissez-le de nouveau dans « Ouvrir » pour reprendre votre travail.',
       fast: 'Trop rapides à lire : {count} ({lines}).',
       overlap: 'Chevauchent une ligne précédente : {count} ({lines}).',
       short: 'Affichées moins d’une demi-seconde : {count} ({lines}).',
@@ -1187,6 +1202,10 @@ export const editorText: Record<Lang, EditorText> = {
     dropFileHint: 'ou déposez des sous-titres sur la page',
     openWhileRunning:
       'L’IA travaille encore sur ce fichier. En ouvrir un autre l’interrompt ; les lignes terminées sont conservées.',
+    openChanged: 'Exporté à nouveau. Ouvrez-le pour continuer avec les nouveaux temps.',
+    carried: 'Le fichier a été exporté à nouveau. {count} ligne(s) gardent le travail précédent.',
+    carriedLeft: '{count} ligne(s) nouvelles ou différentes restent à traiter.',
+    carriedLost: '{count} ligne(s) que vous aviez écrites ne sont plus dans le fichier : {lines}.',
     openFailed: 'Impossible d’ouvrir le fichier : {error}',
     follow: 'Suivre',
     actionDeselect: 'Aucun',

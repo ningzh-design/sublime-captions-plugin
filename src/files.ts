@@ -134,16 +134,54 @@ export async function writeAtomically(file: string, content: string) {
 
 /** Unsaved work, kept so that closing the AI client does not lose it. Tied to the exact source content. */
 export class Draft {
-  private readonly file: string;
+  private readonly name: string;
+  /** Says which draft was the last one for these subtitles, whatever was in the file then. */
+  private readonly latest: string;
+  private isLatest = false;
 
-  constructor(directory: string, source: string, bytes: Uint8Array) {
+  /** `identity`: what stays the same when the file is exported again. */
+  constructor(
+    private readonly directory: string,
+    source: string,
+    bytes: Uint8Array,
+    identity = source,
+  ) {
     const key = createHash('sha256').update(source).update('\0').update(bytes).digest('hex').slice(0, 32);
-    this.file = path.join(directory, `${key}.json`);
+    this.name = `${key}.json`;
+    this.latest = Draft.latestFile(directory, identity);
+  }
+
+  private static latestFile(directory: string, identity: string) {
+    const key = createHash('sha256').update('latest\0').update(identity).digest('hex').slice(0, 32);
+    return path.join(directory, `${key}.latest`);
+  }
+
+  private get file() {
+    return path.join(this.directory, this.name);
+  }
+
+  /** The last work on an export of these subtitles, or on those with another `identity`. */
+  async loadEarlier(identity?: string): Promise<SavedSession | undefined> {
+    const latest = identity === undefined ? this.latest : Draft.latestFile(this.directory, identity);
+    const name = (await readFile(latest, 'utf8').catch(() => '')).trim();
+    return /^[0-9a-f]{32}\.json$/.test(name) ? Draft.read(path.join(this.directory, name)) : undefined;
+  }
+
+  private async markLatest() {
+    if (this.isLatest) return;
+    await writeAtomically(this.latest, this.name);
+    this.isLatest = true;
   }
 
   async load(): Promise<SavedSession | undefined> {
+    const saved = await Draft.read(this.file);
+    if (saved) await this.markLatest();
+    return saved;
+  }
+
+  private static async read(file: string): Promise<SavedSession | undefined> {
     try {
-      const { version, data } = JSON.parse(await readFile(this.file, 'utf8'));
+      const { version, data } = JSON.parse(await readFile(file, 'utf8'));
       return version === DRAFT_VERSION ? data : undefined;
     } catch {
       return undefined;
@@ -153,9 +191,12 @@ export class Draft {
   async save(data: SavedSession) {
     await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
     await writeAtomically(this.file, JSON.stringify({ version: DRAFT_VERSION, data }));
+    await this.markLatest();
   }
 
   async discard() {
     await rm(this.file, { force: true });
+    await rm(this.latest, { force: true });
+    this.isLatest = false;
   }
 }

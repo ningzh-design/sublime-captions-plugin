@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { isTyped, useEditorStore } from './store';
 import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
+import type { Carried } from '../src/carry';
 import type { ErrorCode } from '../src/errors';
 import { BUILT_IN_QUERY, placeOf } from '../src/messages';
 import type {
@@ -45,6 +46,8 @@ interface ConnectionState {
   /** The open file; changes with it. */
   session: string;
   openError: string | null;
+  /** Work that the file got from an earlier export of it, until a message has said so. */
+  carried: Carried | null;
   /** The lines the AI is working on now. */
   working: ReadonlySet<number>;
   /** Lines still wait, but no result has come for a while. */
@@ -65,6 +68,7 @@ export const useConnection = create<ConnectionState>()(() => ({
   saved: 'none',
   session: '',
   openError: null,
+  carried: null,
   working: new Set(),
   isPaused: false,
   stopped: new Set(),
@@ -209,6 +213,9 @@ export async function moveEditor(to: Place) {
   }
 }
 
+const isSameLine = (cue: Cue, other?: Cue) =>
+  cue.source === other?.source && cue.start === other.start && cue.end === other.end;
+
 function receive(message: ServerMessage) {
   const store = useEditorStore;
   if (message.type === 'media') {
@@ -245,8 +252,9 @@ function receive(message: ServerMessage) {
       const previous = store.getState();
       const isSameFile = previous.document?.fileName === message.data.document.fileName;
       if (isSameFile) previous.saveEdit();
-      const sources = new Map(message.data.cues.map((cue) => [cue.id, cue.source]));
-      const unsent = isSameFile ? unsentCues().filter((cue) => sources.get(cue.id) === cue.source) : [];
+      // The file may have been exported again, with other lines or times under the same numbers.
+      const sent = new Map(message.data.cues.map((cue) => [cue.id, cue]));
+      const unsent = isSameFile ? unsentCues().filter((cue) => isSameLine(cue, sent.get(cue.id))) : [];
       sessionId = message.session;
       setMedia(null);
       syncedMedia = undefined;
@@ -258,8 +266,8 @@ function receive(message: ServerMessage) {
     finishTyping();
     receiveActivity(message.activity);
     receiveMedia(message.media);
-    const { saved, session } = message;
-    useConnection.setState({ ready: true, online: true, saved, session });
+    const { saved, session, carried } = message;
+    useConnection.setState({ ready: true, online: true, saved, session, ...(carried && { carried }) });
     return;
   }
 

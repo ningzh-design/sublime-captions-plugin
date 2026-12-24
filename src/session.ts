@@ -109,7 +109,7 @@ const letters = (index: number): string =>
   (index >= 26 ? letters(Math.floor(index / 26) - 1) : '') + String.fromCharCode(97 + (index % 26));
 
 /** Names the added lines after the line of the file they follow: `37a`, `37b`. */
-function withLabels(cues: ReviewCue[]): ReviewCue[] {
+export function withLabels(cues: ReviewCue[]): ReviewCue[] {
   let after = 0;
   let count = 0;
   return cues.map((cue) => {
@@ -136,7 +136,7 @@ function untouched({ cues, context }: SessionData): LeftOver[] {
 }
 
 /** Older drafts have the drawings of ASS files as lines, and spaces written as `\h`. */
-function withoutDrawings(saved: SavedSession): SavedSession {
+export function withoutDrawings(saved: SavedSession): SavedSession {
   if (saved.document.format !== 'ass') return saved;
   const readable = new Set(parseAss(saved.document.originalContent).map(({ format }) => format?.assLineIndex));
   const isText = (cue: Cue) => readable.has(cue.format?.assLineIndex);
@@ -531,7 +531,7 @@ export class CaptionSession {
 }
 
 /** Puts a line after those that start no later than it does. */
-function placed(cues: Cue[], cue: Cue): Cue[] {
+export function placed(cues: Cue[], cue: Cue): Cue[] {
   const index = cues.findIndex((item) => seconds(item.start) > seconds(cue.start));
   const at = index === -1 ? cues.length : index;
   return [...cues.slice(0, at), cue, ...cues.slice(at)];

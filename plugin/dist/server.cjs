@@ -34656,15 +34656,45 @@ async function writeAtomically(file2, content) {
     throw error62;
   }
 }
-var Draft = class {
-  file;
-  constructor(directory, source, bytes) {
+var Draft = class _Draft {
+  /** `identity`: what stays the same when the file is exported again. */
+  constructor(directory, source, bytes, identity = source) {
+    this.directory = directory;
     const key = (0, import_node_crypto.createHash)("sha256").update(source).update("\0").update(bytes).digest("hex").slice(0, 32);
-    this.file = import_node_path2.default.join(directory, `${key}.json`);
+    this.name = `${key}.json`;
+    this.latest = _Draft.latestFile(directory, identity);
+  }
+  directory;
+  name;
+  /** Says which draft was the last one for these subtitles, whatever was in the file then. */
+  latest;
+  isLatest = false;
+  static latestFile(directory, identity) {
+    const key = (0, import_node_crypto.createHash)("sha256").update("latest\0").update(identity).digest("hex").slice(0, 32);
+    return import_node_path2.default.join(directory, `${key}.latest`);
+  }
+  get file() {
+    return import_node_path2.default.join(this.directory, this.name);
+  }
+  /** The last work on an export of these subtitles, or on those with another `identity`. */
+  async loadEarlier(identity) {
+    const latest = identity === void 0 ? this.latest : _Draft.latestFile(this.directory, identity);
+    const name = (await (0, import_promises.readFile)(latest, "utf8").catch(() => "")).trim();
+    return /^[0-9a-f]{32}\.json$/.test(name) ? _Draft.read(import_node_path2.default.join(this.directory, name)) : void 0;
+  }
+  async markLatest() {
+    if (this.isLatest) return;
+    await writeAtomically(this.latest, this.name);
+    this.isLatest = true;
   }
   async load() {
+    const saved = await _Draft.read(this.file);
+    if (saved) await this.markLatest();
+    return saved;
+  }
+  static async read(file2) {
     try {
-      const { version: version2, data } = JSON.parse(await (0, import_promises.readFile)(this.file, "utf8"));
+      const { version: version2, data } = JSON.parse(await (0, import_promises.readFile)(file2, "utf8"));
       return version2 === DRAFT_VERSION ? data : void 0;
     } catch {
       return void 0;
@@ -34673,28 +34703,17 @@ var Draft = class {
   async save(data) {
     await (0, import_promises.mkdir)(import_node_path2.default.dirname(this.file), { recursive: true, mode: 448 });
     await writeAtomically(this.file, JSON.stringify({ version: DRAFT_VERSION, data }));
+    await this.markLatest();
   }
   async discard() {
     await (0, import_promises.rm)(this.file, { force: true });
+    await (0, import_promises.rm)(this.latest, { force: true });
+    this.isLatest = false;
   }
 };
 
-// src/folder.ts
-var import_node_child_process = require("node:child_process");
-var canPickFolder = process.platform === "darwin";
-var SCRIPT = `on run argv
-  activate
-  POSIX path of (choose folder with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))
-end run`;
-var pickFolder = (prompt, start, signal) => new Promise((resolve, reject) => {
-  (0, import_node_child_process.execFile)("osascript", ["-e", SCRIPT, prompt, start], { signal }, (error62, stdout, stderr) => {
-    if (!error62) resolve(stdout.trimEnd());
-    else if (signal.aborted || stderr.includes("-128")) resolve(null);
-    else reject(new Error(stderr.trim() || error62.message));
-  });
-});
-
 // src/changes.ts
+var labelOf = (cue) => cue.added?.label ?? String(cue.id);
 var CHANGE_KINDS = [
   "check",
   "deleted",
@@ -34906,238 +34925,83 @@ function countChanges(cues) {
   return counts;
 }
 
-// src/length.ts
-var TOLERANCE = 2;
-var ENDING = 30;
-var ENDING_SHARE = 0.1;
-var lastEnd = (cues) => cues.reduce((latest, cue) => Math.max(latest, seconds(cue.end)), 0);
-function compareLength(subtitles, recording) {
-  if (subtitles > recording + TOLERANCE) return "short";
-  return recording > subtitles + Math.max(ENDING, subtitles * ENDING_SHARE) ? "long" : "fits";
+// src/match.ts
+var MAX_CELLS = 4e6;
+var LEAST_MOVED = 4;
+function once(lines, from, to) {
+  const places = /* @__PURE__ */ new Map();
+  for (let i = from; i < to; i++) if (lines[i]) places.set(lines[i], places.has(lines[i]) ? -1 : i);
+  places.forEach((place, line) => place === -1 && places.delete(line));
+  return places;
 }
-
-// src/locate.ts
-var import_node_child_process2 = require("node:child_process");
-var import_node_crypto2 = require("node:crypto");
-var import_promises2 = require("node:fs/promises");
-var import_node_os2 = require("node:os");
-var import_node_path3 = __toESM(require("node:path"));
-var import_node_util = require("node:util");
-
-// src/sample.ts
-var SAMPLE_BYTES = 64 * 1024;
-var sampleRanges = (size) => [0, Math.floor((size - SAMPLE_BYTES) / 2), size - SAMPLE_BYTES].map((at) => {
-  const start = Math.max(0, at);
-  return [start, Math.min(size, start + SAMPLE_BYTES)];
-});
-
-// src/locate.ts
-var SEARCH_MS = 5e3;
-var FOLDERS = ["Downloads", "Movies", "Videos", "Desktop", "Documents"];
-var MAX_DEPTH = 3;
-async function sampleOf(file2, size) {
-  const handle = await (0, import_promises2.open)(file2);
-  try {
-    const hash2 = (0, import_node_crypto2.createHash)("sha256");
-    for (const [start, end] of sampleRanges(size)) {
-      const { buffer, bytesRead } = await handle.read(Buffer.alloc(end - start), 0, end - start, start);
-      hash2.update(buffer.subarray(0, bytesRead));
+function rising(pairs) {
+  const tails = [];
+  const previous = [];
+  pairs.forEach(([a], index) => {
+    let low = 0;
+    let high = tails.length;
+    while (low < high) {
+      const middle = low + high >> 1;
+      if (pairs[tails[middle]][0] < a) low = middle + 1;
+      else high = middle;
     }
-    return hash2.digest("hex");
-  } finally {
-    await handle.close();
-  }
+    previous[index] = low > 0 ? tails[low - 1] : -1;
+    tails[low] = index;
+  });
+  const found = [];
+  for (let at = tails.at(-1) ?? -1; at !== -1; at = previous[at]) found.push(pairs[at]);
+  return found.reverse();
 }
-async function isPicked(file2, { size, sample }) {
-  try {
-    const found = await (0, import_promises2.stat)(file2);
-    return found.isFile() && found.size === size && await sampleOf(file2, size) === sample;
-  } catch {
-    return false;
-  }
-}
-async function searchIndex(size) {
-  if (process.platform !== "darwin") return [];
-  const { stdout } = await (0, import_node_util.promisify)(import_node_child_process2.execFile)("mdfind", ["-0", `kMDItemFSSize == ${size}`], {
-    timeout: SEARCH_MS
-  }).catch(() => ({ stdout: "" }));
-  return stdout.split("\0").filter(Boolean);
-}
-async function* searchFolder(folder, name, until, depth = MAX_DEPTH) {
-  if (Date.now() > until) return;
-  const entries = await (0, import_promises2.readdir)(folder, { withFileTypes: true }).catch(() => []);
-  for (const entry of entries)
-    if (entry.isFile() && entry.name.normalize() === name) yield import_node_path3.default.join(folder, entry.name);
-  if (depth === 0) return;
-  for (const entry of entries)
-    if (entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules")
-      yield* searchFolder(import_node_path3.default.join(folder, entry.name), name, until, depth - 1);
-}
-async function describeFile(file2) {
-  const { size } = await (0, import_promises2.stat)(file2);
-  return { name: import_node_path3.default.basename(file2), size, sample: await sampleOf(file2, size) };
-}
-async function* findPlaces(picked, { folders = FOLDERS.map((name) => import_node_path3.default.join((0, import_node_os2.homedir)(), name)), skip } = {}) {
-  if (!Number.isSafeInteger(picked.size) || picked.size <= 0) return;
-  const extension = import_node_path3.default.extname(picked.name).toLowerCase();
-  const isWanted = async (file2) => import_node_path3.default.extname(file2).toLowerCase() === extension && !(skip && file2.startsWith(skip + import_node_path3.default.sep)) && await isPicked(file2, picked);
-  let isIndexed = false;
-  for (const file2 of await searchIndex(picked.size))
-    if (await isWanted(file2)) {
-      isIndexed = true;
-      yield file2;
+function matchLines(before, after) {
+  const matches = /* @__PURE__ */ new Map();
+  const pair = (a, b) => before[a] && matches.set(b, a);
+  const compare2 = (fromA, toA, fromB, toB) => {
+    while (fromA < toA && fromB < toB && before[fromA] === after[fromB]) pair(fromA++, fromB++);
+    while (fromA < toA && fromB < toB && before[toA - 1] === after[toB - 1]) pair(--toA, --toB);
+    const [height, width] = [toA - fromA, toB - fromB];
+    if (height === 0 || width === 0) return;
+    if (height * width > MAX_CELLS) {
+      const places = once(before, fromA, toA);
+      const common = [...once(after, fromB, toB)].flatMap(
+        ([line, b2]) => places.has(line) ? [[places.get(line), b2]] : []
+      );
+      let [a, b] = [fromA, fromB];
+      const anchors = rising(common);
+      for (const [nextA, nextB] of anchors) {
+        compare2(a, nextA, b, nextB);
+        pair(nextA, nextB);
+        [a, b] = [nextA + 1, nextB + 1];
+      }
+      if (anchors.length > 0) compare2(a, toA, b, toB);
+      return;
     }
-  if (isIndexed) return;
-  const until = Date.now() + SEARCH_MS;
-  for (const folder of folders)
-    for await (const file2 of searchFolder(folder, picked.name.normalize(), until)) if (await isWanted(file2)) yield file2;
-}
-async function locate(picked, folders) {
-  for await (const file2 of findPlaces(picked, { folders })) return file2;
-  return void 0;
-}
-
-// src/media.ts
-var import_node_fs3 = require("node:fs");
-var import_promises3 = require("node:fs/promises");
-var import_node_path4 = __toESM(require("node:path"));
-var import_promises4 = require("node:stream/promises");
-var VIDEO_TYPES = {
-  ".mp4": "video/mp4",
-  ".m4v": "video/mp4",
-  ".mov": "video/mp4",
-  ".webm": "video/webm",
-  ".mkv": "video/x-matroska"
-};
-var AUDIO_TYPES = {
-  ".m4a": "audio/mp4",
-  ".mp3": "audio/mpeg",
-  ".wav": "audio/wav",
-  ".aac": "audio/aac",
-  ".flac": "audio/flac",
-  ".ogg": "audio/ogg"
-};
-var TYPES = { ...VIDEO_TYPES, ...AUDIO_TYPES };
-var extensionOf = (file2) => import_node_path4.default.extname(file2).toLowerCase();
-var SUFFIX = /^[._ -]+(?:[a-z]{2}(?:-[a-z]{2,4})?|proofread|[a-z]{2}_unproofread|(?:[a-z]{2}-)?original|original-[a-z]{2}|subtitles?|captions?|字幕)$/i;
-var MAX_CANDIDATES = 10;
-var MP4_FAMILY = /* @__PURE__ */ new Set([".mp4", ".m4v", ".mov", ".m4a"]);
-async function findBox(file2, type, start, end) {
-  const header = Buffer.alloc(16);
-  for (let at = start; at + 8 <= end; ) {
-    const { bytesRead } = await file2.read(header, 0, 16, at);
-    if (bytesRead < 8) return null;
-    const short = header.readUInt32BE(0);
-    const size = short === 1 && bytesRead === 16 ? Number(header.readBigUInt64BE(8)) : short || end - at;
-    if (size < 8) return null;
-    if (header.toString("latin1", 4, 8) === type) return [at + (short === 1 ? 16 : 8), Math.min(at + size, end)];
-    at += size;
-  }
-  return null;
-}
-async function mediaDuration(path8) {
-  if (!MP4_FAMILY.has(extensionOf(path8))) return void 0;
-  const file2 = await (0, import_promises3.open)(path8).catch(() => null);
-  if (!file2) return void 0;
-  try {
-    const movie = await findBox(file2, "moov", 0, (await file2.stat()).size);
-    const header = movie && await findBox(file2, "mvhd", ...movie);
-    if (!header) return void 0;
-    const data = Buffer.alloc(32);
-    await file2.read(data, 0, 32, header[0]);
-    const isLong = data[0] === 1;
-    const timescale = data.readUInt32BE(isLong ? 20 : 12);
-    const duration3 = isLong ? Number(data.readBigUInt64BE(24)) : data.readUInt32BE(16);
-    return timescale > 0 && duration3 > 0 ? duration3 / timescale : void 0;
-  } catch {
-    return void 0;
-  } finally {
-    await file2.close();
-  }
-}
-async function describeRecording(path8, subtitlesEnd) {
-  const duration3 = await mediaDuration(path8);
-  return { path: path8, duration: duration3, length: duration3 === void 0 ? "unknown" : compareLength(subtitlesEnd, duration3) };
-}
-async function listMedia(subtitleFile, subtitlesEnd) {
-  const directory = import_node_path4.default.dirname(subtitleFile);
-  const names = (await (0, import_promises3.readdir)(directory).catch(() => [])).filter(
-    (name) => extensionOf(name) in TYPES && !name.startsWith(".")
-  );
-  const found = await Promise.all(names.map((name) => describeRecording(import_node_path4.default.join(directory, name), subtitlesEnd)));
-  const wanted = import_node_path4.default.parse(subtitleFile).name.normalize();
-  const shared = (file2) => {
-    const stem = import_node_path4.default.parse(file2).name.normalize();
-    let count = 0;
-    while (count < stem.length && stem[count] === wanted[count]) count++;
-    return count;
+    const row = width + 1;
+    const lengths = new Uint16Array((height + 1) * row);
+    for (let i = height - 1; i >= 0; i--)
+      for (let j = width - 1; j >= 0; j--)
+        lengths[i * row + j] = before[fromA + i] === after[fromB + j] ? lengths[(i + 1) * row + j + 1] + 1 : Math.max(lengths[(i + 1) * row + j], lengths[i * row + j + 1]);
+    for (let i = 0, j = 0; i < height && j < width; ) {
+      if (before[fromA + i] === after[fromB + j]) pair(fromA + i++, fromB + j++);
+      else if (lengths[(i + 1) * row + j] >= lengths[i * row + j + 1]) i++;
+      else j++;
+    }
   };
-  const order = ["fits", "unknown", "long", "short"];
-  found.sort(
-    (a, b) => order.indexOf(a.length) - order.indexOf(b.length) || shared(b.path) - shared(a.path) || a.path.localeCompare(b.path)
+  compare2(0, before.length, 0, after.length);
+  const used = new Set(matches.values());
+  const restA = once(
+    before.map((line, index) => used.has(index) ? "" : line),
+    0,
+    before.length
   );
-  return found.slice(0, MAX_CANDIDATES);
-}
-async function mediaBeside(subtitleFile, name, size) {
-  if (import_node_path4.default.basename(name) !== name) return void 0;
-  const directory = import_node_path4.default.dirname(subtitleFile);
-  const found = (await (0, import_promises3.readdir)(directory).catch(() => [])).find((item) => item.normalize() === name.normalize());
-  if (!found || !(extensionOf(found) in TYPES)) return void 0;
-  const file2 = import_node_path4.default.join(directory, found);
-  return size === void 0 || (await (0, import_promises3.stat)(file2)).size === size ? file2 : void 0;
-}
-async function linkMedia(subtitleFile, subtitlesEnd) {
-  const named = await findMedia(subtitleFile);
-  if (named) {
-    const { length } = await describeRecording(named, subtitlesEnd);
-    if (length === "fits" || length === "unknown") return { media: named, candidates: [] };
-  }
-  return { media: void 0, candidates: await listMedia(subtitleFile, subtitlesEnd) };
-}
-async function findMedia(subtitleFile) {
-  const directory = import_node_path4.default.dirname(subtitleFile);
-  const wanted = import_node_path4.default.parse(subtitleFile).name.normalize();
-  const rank = (name) => {
-    const stem = import_node_path4.default.parse(name).name.normalize();
-    const isMatch = stem === wanted || wanted.startsWith(stem) && SUFFIX.test(wanted.slice(stem.length));
-    if (!isMatch || !(extensionOf(name) in TYPES)) return 0;
-    return (stem === wanted ? 2 : 0) + (extensionOf(name) in VIDEO_TYPES ? 2 : 1);
-  };
-  const names = await (0, import_promises3.readdir)(directory).catch(() => []);
-  const [best] = names.filter((name) => rank(name) > 0).sort((a, b) => rank(b) - rank(a) || a.localeCompare(b));
-  return best && checkMedia(import_node_path4.default.join(directory, best)).catch(() => void 0);
-}
-async function checkMedia(input2) {
-  const file2 = await (0, import_promises3.realpath)(resolvePath(input2));
-  if (!(extensionOf(file2) in TYPES))
-    throw new Error(`${import_node_path4.default.basename(file2)} is not a supported video or audio file: ${Object.keys(TYPES).join(", ")}`);
-  if (!(await (0, import_promises3.stat)(file2)).isFile()) throw new Error(`${file2} is not a file.`);
-  return file2;
-}
-function parseRange(header, size) {
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? "");
-  if (!match || !match[1] && !match[2]) return void 0;
-  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
-  const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
-  return start <= end ? [start, end] : null;
-}
-async function sendMedia(request, response, file2) {
-  const { size } = await (0, import_promises3.stat)(file2);
-  const range = parseRange(request.headers.range, size);
-  if (range === null) {
-    response.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
-    return;
-  }
-  const [start, end] = range ?? [0, size - 1];
-  response.writeHead(range ? 206 : 200, {
-    "Content-Type": TYPES[extensionOf(file2)],
-    "Content-Length": end - start + 1,
-    "Accept-Ranges": "bytes",
-    "Cache-Control": "no-store",
-    ...range && { "Content-Range": `bytes ${start}-${end}/${size}` }
+  const restB = once(
+    after.map((line, index) => matches.has(index) ? "" : line),
+    0,
+    after.length
+  );
+  restB.forEach((b, line) => {
+    if (line.length >= LEAST_MOVED && restA.has(line)) matches.set(b, restA.get(line));
   });
-  await (0, import_promises4.pipeline)((0, import_node_fs3.createReadStream)(file2, { start, end: Math.max(start, end) }), response).catch(() => {
-  });
+  return matches;
 }
 
 // features/session/initialContext.ts
@@ -35552,7 +35416,7 @@ function versionName(fileName, cues, version2) {
 // src/problems.ts
 var PROBLEM_KINDS = ["fast", "overlap", "short", "empty"];
 var SHORTEST = 0.5;
-var TOLERANCE2 = 0.05;
+var TOLERANCE = 0.05;
 function findProblems(cues, format) {
   const problems = {};
   const add = (kind, cue) => (problems[kind] ??= []).push(cue.id);
@@ -35567,7 +35431,7 @@ function findProblems(cues, format) {
     if (seconds(cue.end) - seconds(cue.start) < SHORTEST) add("short", cue);
     if (format === "ass") continue;
     const isPair = longest?.start === cue.start && longest.end === cue.end;
-    if (longest && !isPair && seconds(cue.start) < seconds(longest.end) - TOLERANCE2) add("overlap", cue);
+    if (longest && !isPair && seconds(cue.start) < seconds(longest.end) - TOLERANCE) add("overlap", cue);
     if (!longest || seconds(cue.end) > seconds(longest.end)) longest = cue;
   }
   return problems;
@@ -35936,6 +35800,338 @@ function textColumn(line, text) {
   return "";
 }
 
+// src/carry.ts
+var LEAST_SHARE = 1 / 3;
+var keyOf = (text) => text.replace(/\s+/g, " ").trim();
+var stagesOf2 = (cue) => [...cue.history, cue.revision];
+var isWorkedOn = (cue) => cue.deleted || cue.check !== void 0 || stagesOf2(cue).some(({ generated, edited }) => generated !== void 0 || edited !== void 0);
+var isUsersWork = (cue) => !cue.deleted && currentText(cue) !== cue.source && stagesOf2(cue).some(({ edited }) => edited !== void 0);
+var timeOf = (value) => {
+  const total = Math.max(0, Math.round(value * 1e3));
+  const pad = (part, length = 2) => String(part).padStart(length, "0");
+  const minutes = Math.floor(total / 6e4);
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:${pad(Math.floor(total / 1e3) % 60)},${pad(total % 1e3, 3)}`;
+};
+function carryOver(draft, fresh) {
+  const earlier = withoutDrawings(draft);
+  const before = settleRun(earlier.cues);
+  const fromFile = before.filter((cue) => !cue.added);
+  const wanted = fresh.cues.map((cue) => keyOf(cue.source));
+  let matches = matchLines(
+    fromFile.map((cue) => keyOf(cue.source)),
+    wanted
+  );
+  let isResult = false;
+  if (!fromFile.some(hasTranslation)) {
+    const results = matchLines(
+      fromFile.map((cue) => cue.deleted ? "" : keyOf(currentText(cue))),
+      wanted
+    );
+    if (results.size > matches.size) [matches, isResult] = [results, true];
+  }
+  const withText = (keys) => keys.filter(Boolean).length;
+  const shorter = Math.min(withText(wanted), withText(fromFile.map((cue) => keyOf(cue.source))));
+  if (matches.size === 0 || matches.size < shorter * LEAST_SHARE) return null;
+  const newByOld = /* @__PURE__ */ new Map();
+  const taken = /* @__PURE__ */ new Set();
+  let lines = 0;
+  let left = 0;
+  let cues = fresh.cues.map((cue, index) => {
+    const at = matches.get(index);
+    if (at === void 0) {
+      if (wanted[index]) left++;
+      return cue;
+    }
+    const old = fromFile[at];
+    newByOld.set(old.id, cue);
+    taken.add(old.id);
+    if (!isWorkedOn(old)) return cue;
+    lines++;
+    if (!isResult) {
+      const { deleted, revision: revision2, history, check: check3 } = old;
+      return { ...cue, deleted, revision: revision2, history, ...check3 && { check: check3 } };
+    }
+    const revision = { ...cue.revision, mode: "optimize", generated: cue.source, status: "done" };
+    return { ...cue, revision, ...old.check && { check: old.check } };
+  });
+  const lost = fromFile.filter((cue) => !taken.has(cue.id) && isUsersWork(cue));
+  let nextId = cues.reduce((max, cue) => Math.max(max, cue.id), 0) + 1;
+  before.forEach((cue, index) => {
+    if (!cue.added || cue.deleted) return;
+    const isAnchor = (item) => newByOld.has(item.id);
+    const neighbour = before.slice(0, index).reverse().find(isAnchor) ?? before.slice(index + 1).find(isAnchor);
+    const shift = neighbour ? seconds(newByOld.get(neighbour.id).start) - seconds(neighbour.start) : 0;
+    const [start, end] = [seconds(cue.start) + shift, seconds(cue.end) + shift];
+    const isThere = fresh.cues.some(
+      (item) => keyOf(item.source) === keyOf(currentText(cue)) && seconds(item.start) < end + 1 && seconds(item.end) > start - 1
+    );
+    if (isThere) return;
+    if (!neighbour || start < 0 || fresh.document.format === "ass") lost.push(cue);
+    else {
+      cues = placed(cues, { ...cue, id: nextId++, start: timeOf(start), end: timeOf(end) });
+      lines++;
+    }
+  });
+  const { lineCount: _count, lineWishes: _wishes, ...context } = earlier.context;
+  return {
+    data: { document: fresh.document, cues: withLabels(cues), context },
+    carried: {
+      lines,
+      left,
+      lost: lost.map((cue) => ({ label: labelOf(cue), source: cue.source, text: currentText(cue) }))
+    }
+  };
+}
+
+// src/folder.ts
+var import_node_child_process = require("node:child_process");
+var canPickFolder = process.platform === "darwin";
+var SCRIPT = `on run argv
+  activate
+  POSIX path of (choose folder with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))
+end run`;
+var pickFolder = (prompt, start, signal) => new Promise((resolve, reject) => {
+  (0, import_node_child_process.execFile)("osascript", ["-e", SCRIPT, prompt, start], { signal }, (error62, stdout, stderr) => {
+    if (!error62) resolve(stdout.trimEnd());
+    else if (signal.aborted || stderr.includes("-128")) resolve(null);
+    else reject(new Error(stderr.trim() || error62.message));
+  });
+});
+
+// src/length.ts
+var TOLERANCE2 = 2;
+var ENDING = 30;
+var ENDING_SHARE = 0.1;
+var lastEnd = (cues) => cues.reduce((latest, cue) => Math.max(latest, seconds(cue.end)), 0);
+function compareLength(subtitles, recording) {
+  if (subtitles > recording + TOLERANCE2) return "short";
+  return recording > subtitles + Math.max(ENDING, subtitles * ENDING_SHARE) ? "long" : "fits";
+}
+
+// src/locate.ts
+var import_node_child_process2 = require("node:child_process");
+var import_node_crypto2 = require("node:crypto");
+var import_promises2 = require("node:fs/promises");
+var import_node_os2 = require("node:os");
+var import_node_path3 = __toESM(require("node:path"));
+var import_node_util = require("node:util");
+
+// src/sample.ts
+var SAMPLE_BYTES = 64 * 1024;
+var sampleRanges = (size) => [0, Math.floor((size - SAMPLE_BYTES) / 2), size - SAMPLE_BYTES].map((at) => {
+  const start = Math.max(0, at);
+  return [start, Math.min(size, start + SAMPLE_BYTES)];
+});
+
+// src/locate.ts
+var SEARCH_MS = 5e3;
+var FOLDERS = ["Downloads", "Movies", "Videos", "Desktop", "Documents"];
+var MAX_DEPTH = 3;
+async function sampleOf(file2, size) {
+  const handle = await (0, import_promises2.open)(file2);
+  try {
+    const hash2 = (0, import_node_crypto2.createHash)("sha256");
+    for (const [start, end] of sampleRanges(size)) {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(end - start), 0, end - start, start);
+      hash2.update(buffer.subarray(0, bytesRead));
+    }
+    return hash2.digest("hex");
+  } finally {
+    await handle.close();
+  }
+}
+async function isPicked(file2, { size, sample }) {
+  try {
+    const found = await (0, import_promises2.stat)(file2);
+    return found.isFile() && found.size === size && await sampleOf(file2, size) === sample;
+  } catch {
+    return false;
+  }
+}
+async function searchIndex(size) {
+  if (process.platform !== "darwin") return [];
+  const { stdout } = await (0, import_node_util.promisify)(import_node_child_process2.execFile)("mdfind", ["-0", `kMDItemFSSize == ${size}`], {
+    timeout: SEARCH_MS
+  }).catch(() => ({ stdout: "" }));
+  return stdout.split("\0").filter(Boolean);
+}
+async function* searchFolder(folder, name, until, depth = MAX_DEPTH) {
+  if (Date.now() > until) return;
+  const entries = await (0, import_promises2.readdir)(folder, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries)
+    if (entry.isFile() && entry.name.normalize() === name) yield import_node_path3.default.join(folder, entry.name);
+  if (depth === 0) return;
+  for (const entry of entries)
+    if (entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules")
+      yield* searchFolder(import_node_path3.default.join(folder, entry.name), name, until, depth - 1);
+}
+async function describeFile(file2) {
+  const { size } = await (0, import_promises2.stat)(file2);
+  return { name: import_node_path3.default.basename(file2), size, sample: await sampleOf(file2, size) };
+}
+async function* findPlaces(picked, { folders = FOLDERS.map((name) => import_node_path3.default.join((0, import_node_os2.homedir)(), name)), skip } = {}) {
+  if (!Number.isSafeInteger(picked.size) || picked.size <= 0) return;
+  const extension = import_node_path3.default.extname(picked.name).toLowerCase();
+  const isWanted = async (file2) => import_node_path3.default.extname(file2).toLowerCase() === extension && !(skip && file2.startsWith(skip + import_node_path3.default.sep)) && await isPicked(file2, picked);
+  let isIndexed = false;
+  for (const file2 of await searchIndex(picked.size))
+    if (await isWanted(file2)) {
+      isIndexed = true;
+      yield file2;
+    }
+  if (isIndexed) return;
+  const until = Date.now() + SEARCH_MS;
+  for (const folder of folders)
+    for await (const file2 of searchFolder(folder, picked.name.normalize(), until)) if (await isWanted(file2)) yield file2;
+}
+async function locate(picked, folders) {
+  for await (const file2 of findPlaces(picked, { folders })) return file2;
+  return void 0;
+}
+
+// src/media.ts
+var import_node_fs3 = require("node:fs");
+var import_promises3 = require("node:fs/promises");
+var import_node_path4 = __toESM(require("node:path"));
+var import_promises4 = require("node:stream/promises");
+var VIDEO_TYPES = {
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".mov": "video/mp4",
+  ".webm": "video/webm",
+  ".mkv": "video/x-matroska"
+};
+var AUDIO_TYPES = {
+  ".m4a": "audio/mp4",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".aac": "audio/aac",
+  ".flac": "audio/flac",
+  ".ogg": "audio/ogg"
+};
+var TYPES = { ...VIDEO_TYPES, ...AUDIO_TYPES };
+var extensionOf = (file2) => import_node_path4.default.extname(file2).toLowerCase();
+var SUFFIX = /^[._ -]+(?:[a-z]{2}(?:-[a-z]{2,4})?|proofread|[a-z]{2}_unproofread|(?:[a-z]{2}-)?original|original-[a-z]{2}|subtitles?|captions?|字幕)$/i;
+var MAX_CANDIDATES = 10;
+var MP4_FAMILY = /* @__PURE__ */ new Set([".mp4", ".m4v", ".mov", ".m4a"]);
+async function findBox(file2, type, start, end) {
+  const header = Buffer.alloc(16);
+  for (let at = start; at + 8 <= end; ) {
+    const { bytesRead } = await file2.read(header, 0, 16, at);
+    if (bytesRead < 8) return null;
+    const short = header.readUInt32BE(0);
+    const size = short === 1 && bytesRead === 16 ? Number(header.readBigUInt64BE(8)) : short || end - at;
+    if (size < 8) return null;
+    if (header.toString("latin1", 4, 8) === type) return [at + (short === 1 ? 16 : 8), Math.min(at + size, end)];
+    at += size;
+  }
+  return null;
+}
+async function mediaDuration(path8) {
+  if (!MP4_FAMILY.has(extensionOf(path8))) return void 0;
+  const file2 = await (0, import_promises3.open)(path8).catch(() => null);
+  if (!file2) return void 0;
+  try {
+    const movie = await findBox(file2, "moov", 0, (await file2.stat()).size);
+    const header = movie && await findBox(file2, "mvhd", ...movie);
+    if (!header) return void 0;
+    const data = Buffer.alloc(32);
+    await file2.read(data, 0, 32, header[0]);
+    const isLong = data[0] === 1;
+    const timescale = data.readUInt32BE(isLong ? 20 : 12);
+    const duration3 = isLong ? Number(data.readBigUInt64BE(24)) : data.readUInt32BE(16);
+    return timescale > 0 && duration3 > 0 ? duration3 / timescale : void 0;
+  } catch {
+    return void 0;
+  } finally {
+    await file2.close();
+  }
+}
+async function describeRecording(path8, subtitlesEnd) {
+  const duration3 = await mediaDuration(path8);
+  return { path: path8, duration: duration3, length: duration3 === void 0 ? "unknown" : compareLength(subtitlesEnd, duration3) };
+}
+async function listMedia(subtitleFile, subtitlesEnd) {
+  const directory = import_node_path4.default.dirname(subtitleFile);
+  const names = (await (0, import_promises3.readdir)(directory).catch(() => [])).filter(
+    (name) => extensionOf(name) in TYPES && !name.startsWith(".")
+  );
+  const found = await Promise.all(names.map((name) => describeRecording(import_node_path4.default.join(directory, name), subtitlesEnd)));
+  const wanted = import_node_path4.default.parse(subtitleFile).name.normalize();
+  const shared = (file2) => {
+    const stem = import_node_path4.default.parse(file2).name.normalize();
+    let count = 0;
+    while (count < stem.length && stem[count] === wanted[count]) count++;
+    return count;
+  };
+  const order = ["fits", "unknown", "long", "short"];
+  found.sort(
+    (a, b) => order.indexOf(a.length) - order.indexOf(b.length) || shared(b.path) - shared(a.path) || a.path.localeCompare(b.path)
+  );
+  return found.slice(0, MAX_CANDIDATES);
+}
+async function mediaBeside(subtitleFile, name, size) {
+  if (import_node_path4.default.basename(name) !== name) return void 0;
+  const directory = import_node_path4.default.dirname(subtitleFile);
+  const found = (await (0, import_promises3.readdir)(directory).catch(() => [])).find((item) => item.normalize() === name.normalize());
+  if (!found || !(extensionOf(found) in TYPES)) return void 0;
+  const file2 = import_node_path4.default.join(directory, found);
+  return size === void 0 || (await (0, import_promises3.stat)(file2)).size === size ? file2 : void 0;
+}
+async function linkMedia(subtitleFile, subtitlesEnd) {
+  const named = await findMedia(subtitleFile);
+  if (named) {
+    const { length } = await describeRecording(named, subtitlesEnd);
+    if (length === "fits" || length === "unknown") return { media: named, candidates: [] };
+  }
+  return { media: void 0, candidates: await listMedia(subtitleFile, subtitlesEnd) };
+}
+async function findMedia(subtitleFile) {
+  const directory = import_node_path4.default.dirname(subtitleFile);
+  const wanted = import_node_path4.default.parse(subtitleFile).name.normalize();
+  const rank = (name) => {
+    const stem = import_node_path4.default.parse(name).name.normalize();
+    const isMatch = stem === wanted || wanted.startsWith(stem) && SUFFIX.test(wanted.slice(stem.length));
+    if (!isMatch || !(extensionOf(name) in TYPES)) return 0;
+    return (stem === wanted ? 2 : 0) + (extensionOf(name) in VIDEO_TYPES ? 2 : 1);
+  };
+  const names = await (0, import_promises3.readdir)(directory).catch(() => []);
+  const [best] = names.filter((name) => rank(name) > 0).sort((a, b) => rank(b) - rank(a) || a.localeCompare(b));
+  return best && checkMedia(import_node_path4.default.join(directory, best)).catch(() => void 0);
+}
+async function checkMedia(input2) {
+  const file2 = await (0, import_promises3.realpath)(resolvePath(input2));
+  if (!(extensionOf(file2) in TYPES))
+    throw new Error(`${import_node_path4.default.basename(file2)} is not a supported video or audio file: ${Object.keys(TYPES).join(", ")}`);
+  if (!(await (0, import_promises3.stat)(file2)).isFile()) throw new Error(`${file2} is not a file.`);
+  return file2;
+}
+function parseRange(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? "");
+  if (!match || !match[1] && !match[2]) return void 0;
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  return start <= end ? [start, end] : null;
+}
+async function sendMedia(request, response, file2) {
+  const { size } = await (0, import_promises3.stat)(file2);
+  const range = parseRange(request.headers.range, size);
+  if (range === null) {
+    response.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+    return;
+  }
+  const [start, end] = range ?? [0, size - 1];
+  response.writeHead(range ? 206 : 200, {
+    "Content-Type": TYPES[extensionOf(file2)],
+    "Content-Length": end - start + 1,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "no-store",
+    ...range && { "Content-Range": `bytes ${start}-${end}/${size}` }
+  });
+  await (0, import_promises4.pipeline)((0, import_node_fs3.createReadStream)(file2, { start, end: Math.max(start, end) }), response).catch(() => {
+  });
+}
+
 // src/studio.ts
 var DRAFT_DELAY_MS = 500;
 var UNSEEN_MS = 400;
@@ -35959,6 +36155,8 @@ var Studio = class {
   /** What the tab in use last showed, for the file it belongs to. */
   view = null;
   placeFile;
+  /** An editor has shown what was carried over. */
+  hasToldCarried = false;
   /** What editors were last told. */
   toldSaved = "none";
   /** A file the user opened in the editor: the AI client has not heard of it, or knows it but has not begun. */
@@ -35984,13 +36182,16 @@ var Studio = class {
     return this.current;
   }
   sessionMessage() {
-    const { id = "", session, media } = this.current ?? {};
+    const { id = "", session, media, carried } = this.current ?? {};
+    const isNews = !this.hasToldCarried;
+    if (this.editorOpen) this.hasToldCarried = true;
     return {
       type: "session",
       session: id,
       data: session?.data ?? null,
       media: media ? describeMedia(media) : null,
       saved: this.saveState,
+      carried: isNews && carried || null,
       activity: this.activity
     };
   }
@@ -36023,14 +36224,23 @@ var Studio = class {
     this.toldSaved = saved;
     this.broadcast({ type: "saved", saved });
   }
-  async openFile(input2, fresh, isFromEditor = false) {
+  /**
+   * `workFrom`: subtitles with another name that this file is a new export of. The work on an earlier export under the
+   * same name is found without it.
+   */
+  async openFile(input2, fresh, isFromEditor = false, workFrom) {
     const { file: file2, bytes } = await readSubtitle(input2);
-    const draft = new Draft(this.drafts, file2, bytes);
+    const draft = new Draft(this.drafts, file2, bytes, this.identityOf(file2));
     await this.flushDraft();
     if (fresh) await draft.discard();
     const restored = await draft.load();
-    const session = new CaptionSession(import_node_path5.default.basename(file2), bytes, restored);
-    const known = this.current?.source === file2 ? this.current.media?.path : void 0;
+    let session = new CaptionSession(import_node_path5.default.basename(file2), bytes, restored);
+    const earlier = restored || fresh ? void 0 : await draft.loadEarlier(workFrom && await this.workOn(workFrom));
+    const brought = earlier && carryOver(earlier, session.data);
+    if (brought) session = new CaptionSession(import_node_path5.default.basename(file2), bytes, { ...brought.data, stopped: [] });
+    const carried = brought && brought.carried.lines + brought.carried.lost.length > 0 ? brought.carried : void 0;
+    const previous = this.current?.source === file2 ? this.current : void 0;
+    const known = previous?.media?.path;
     const { media: recording, candidates } = known ? { media: known, candidates: [] } : await linkMedia(file2, lastEnd(session.data.cues));
     const media = recording ? asMedia(recording) : void 0;
     this.current = {
@@ -36039,7 +36249,9 @@ var Studio = class {
       outputDirectory: this.isImported(file2) ? downloadsFolder() : import_node_path5.default.dirname(file2),
       session,
       draft,
-      written: /* @__PURE__ */ new Map(),
+      // The next save takes the place of the one before the new export.
+      written: brought && previous ? previous.written : /* @__PURE__ */ new Map(),
+      carried,
       media
     };
     this.closeForm();
@@ -36049,12 +36261,23 @@ var Studio = class {
     this.inbox.clear();
     this.inbox.clear("saved");
     this.toldSaved = this.saveState;
+    this.hasToldCarried = false;
     this.broadcast(this.sessionMessage());
+    if (brought) this.scheduleDraft();
     if (!media && this.isImported(file2))
       void this.linkBesideOriginal(this.current).catch(
         (error62) => console.error("Could not look for the video:", error62)
       );
-    return { file: file2, session, resumed: restored !== void 0, media: media?.path, candidates };
+    return { file: file2, session, resumed: restored !== void 0, carried, media: media?.path, candidates };
+  }
+  /** What stays the same when a file is exported again. Copies of files from the browser have a new folder each time. */
+  identityOf(file2) {
+    return this.isImported(file2) ? `imported\0${import_node_path5.default.basename(file2)}` : file2;
+  }
+  /** The same for a file that may be gone by now. */
+  async workOn(input2) {
+    const file2 = resolvePath(input2);
+    return this.identityOf(await (0, import_promises5.realpath)(file2).catch(() => file2));
   }
   /** Looks for the video of subtitles from the browser: beside the original, as our copy has nothing beside it. */
   async linkBesideOriginal(open4) {
@@ -36399,7 +36622,11 @@ var Studio = class {
   async subtitleChoices() {
     if (!this.current || this.isImported(this.current.source)) return [];
     const { source } = this.current;
-    return (await listSubtitles(source)).map((name) => ({ name, isOpen: name === import_node_path5.default.basename(source) }));
+    const isChanged = await this.isSourceChanged();
+    return (await listSubtitles(source)).map((name) => {
+      const isOpen = name === import_node_path5.default.basename(source);
+      return { name, isOpen, ...isOpen && isChanged && { isChanged } };
+    });
   }
   /**
    * Opens a file for the user. The AI client hears of it when they start a run, or when it submits lines of the previous
@@ -44754,7 +44981,17 @@ var WATCH_HELP = "If you can run a command in the background and are woken when 
 var CHANGES = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 var REPLACES = { ...CHANGES, destructiveHint: true };
 var reply = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
-var SOURCE_CHANGED = "The original file was written again after it was opened, probably by a new export. The work here still has the lines and times from before. Tell the user before you go on. open_subtitles reads the new file, but starts without the changes made here, so save them first if they are still needed.";
+var SOURCE_CHANGED = "The original file was written again after it was opened, probably by a new export. The work here still has the lines and times from before. Tell the user before you go on. open_subtitles with the same path reads the new file and brings the work over to it: every line with the same text keeps its result, with the new times.";
+var CARRIED_HELP = "The file is a new export of subtitles that were worked on before. lines keep their earlier result, with the times of the new file; left have new or different text and wait for a run. Tell the user both numbers. start_run with the same mode as before does only those that are left; start it if they already asked for that. lost is what the user had written in lines the new file does not have: name them, and put the wording into the new lines with edit_lines where it clearly belongs. fresh starts without the earlier work.";
+var MAX_LOST = 50;
+var describeCarried = ({ lines, left, lost }) => ({
+  carriedOver: {
+    lines,
+    left,
+    ...lost.length > 0 && { lostCount: lost.length, lost: lost.slice(0, MAX_LOST) }
+  },
+  carriedOverHelp: CARRIED_HELP
+});
 var PROBLEMS_HELP = "Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times.";
 var MAX_PROBLEM_IDS = 50;
 var describeProblems = (problems) => {
@@ -44835,15 +45072,19 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
     "open_subtitles",
     {
       title: "Open subtitles",
-      description: "Open a local SRT, VTT, ASS or SSA file. Unsaved work on the same file is restored unless fresh is true. A video or audio file with the same name in the same folder is linked if its length fits. Otherwise videoCandidates lists the recordings in the folder. Returns a summary and the first lines.",
+      description: "Open a local SRT, VTT, ASS or SSA file. Unsaved work on the same file is restored unless fresh is true. When the file was exported again, the earlier work is brought over to the lines with the same text (carriedOver). A video or audio file with the same name in the same folder is linked if its length fits. Otherwise videoCandidates lists the recordings in the folder. Returns a summary and the first lines.",
       annotations: REPLACES,
       inputSchema: {
         path: external_exports.string().describe("Absolute path of the subtitle file"),
-        fresh: external_exports.boolean().optional().describe("Discard unsaved work from an earlier session. Ask the user first.")
+        fresh: external_exports.boolean().optional().describe("Discard unsaved work from an earlier session. Ask the user first."),
+        work_from: external_exports.string().optional().describe(
+          "When this file is a new export under another name: absolute path of the subtitles that were worked on before. Not the path of a saved result."
+        )
       }
     },
-    async ({ path: path8, fresh = false }) => {
-      const { file: file2, session, resumed, media, candidates } = await studio2.openFile(path8, fresh);
+    async ({ path: path8, fresh = false, work_from }) => {
+      const opened = await studio2.openFile(path8, fresh, false, work_from);
+      const { file: file2, session, resumed, carried, media, candidates } = opened;
       const { cues, document } = session.data;
       return reply({
         file: file2,
@@ -44851,6 +45092,10 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         lines: cues.length,
         characters: cues.reduce((sum, cue) => sum + cue.source.length, 0),
         resumedUnsavedWork: resumed,
+        ...carried && describeCarried(carried),
+        ...work_from && !carried && {
+          workFromNote: resumed ? "work_from was not used: there is work on this very file already." : "Nothing was brought over: there is no earlier work on that file, or its lines say something else."
+        },
         ...session.stoppedIds.length > 0 && { stopped: stoppedNote(session.stoppedIds.length) },
         changedLines: session.changedCount,
         video: media ?? null,
@@ -45169,6 +45414,7 @@ ${currentText(cue)}`.toLowerCase().includes(query))
           openedByUser: "The user opened this file in the editor and has not said yet what to do with it.",
           ask: ASK,
           changedLines: session.changedCount,
+          ...studio2.open.carried && describeCarried(studio2.open.carried),
           sample: cues.slice(0, 20).map(describeLine)
         },
         ...session.stoppedIds.length > 0 && { stoppedByUser: stoppedNote(session.stoppedIds.length) },

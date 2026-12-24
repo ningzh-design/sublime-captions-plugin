@@ -8,6 +8,7 @@ import { openInBrowser } from './browser';
 import { CHANGE_KINDS, changeOf, countChanges, type ReviewCue } from './changes';
 import { lastEnd } from './length';
 import { BUILT_IN_QUERY, type RunOptions } from './messages';
+import type { Carried } from './carry';
 import { PROBLEM_KINDS, type Problems } from './problems';
 import type { Batch, Result, RunContext } from './session';
 import type { Studio } from './studio';
@@ -112,7 +113,22 @@ const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: JS
 
 const SOURCE_CHANGED =
   'The original file was written again after it was opened, probably by a new export. The work here still has the lines and times from before. ' +
-  'Tell the user before you go on. open_subtitles reads the new file, but starts without the changes made here, so save them first if they are still needed.';
+  'Tell the user before you go on. open_subtitles with the same path reads the new file and brings the work over to it: every line with the same text keeps its result, with the new times.';
+
+const CARRIED_HELP =
+  'The file is a new export of subtitles that were worked on before. lines keep their earlier result, with the times of the new file; left have new or different text and wait for a run. ' +
+  'Tell the user both numbers. start_run with the same mode as before does only those that are left; start it if they already asked for that. ' +
+  'lost is what the user had written in lines the new file does not have: name them, and put the wording into the new lines with edit_lines where it clearly belongs. fresh starts without the earlier work.';
+const MAX_LOST = 50;
+
+const describeCarried = ({ lines, left, lost }: Carried) => ({
+  carriedOver: {
+    lines,
+    left,
+    ...(lost.length > 0 && { lostCount: lost.length, lost: lost.slice(0, MAX_LOST) }),
+  },
+  carriedOverHelp: CARRIED_HELP,
+});
 
 const PROBLEMS_HELP =
   'Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. ' +
@@ -218,15 +234,22 @@ export function createMcpServer(
     {
       title: 'Open subtitles',
       description:
-        'Open a local SRT, VTT, ASS or SSA file. Unsaved work on the same file is restored unless fresh is true. A video or audio file with the same name in the same folder is linked if its length fits. Otherwise videoCandidates lists the recordings in the folder. Returns a summary and the first lines.',
+        'Open a local SRT, VTT, ASS or SSA file. Unsaved work on the same file is restored unless fresh is true. When the file was exported again, the earlier work is brought over to the lines with the same text (carriedOver). A video or audio file with the same name in the same folder is linked if its length fits. Otherwise videoCandidates lists the recordings in the folder. Returns a summary and the first lines.',
       annotations: REPLACES,
       inputSchema: {
         path: z.string().describe('Absolute path of the subtitle file'),
         fresh: z.boolean().optional().describe('Discard unsaved work from an earlier session. Ask the user first.'),
+        work_from: z
+          .string()
+          .optional()
+          .describe(
+            'When this file is a new export under another name: absolute path of the subtitles that were worked on before. Not the path of a saved result.',
+          ),
       },
     },
-    async ({ path, fresh = false }) => {
-      const { file, session, resumed, media, candidates } = await studio.openFile(path, fresh);
+    async ({ path, fresh = false, work_from }) => {
+      const opened = await studio.openFile(path, fresh, false, work_from);
+      const { file, session, resumed, carried, media, candidates } = opened;
       const { cues, document } = session.data;
       return reply({
         file,
@@ -234,6 +257,13 @@ export function createMcpServer(
         lines: cues.length,
         characters: cues.reduce((sum, cue) => sum + cue.source.length, 0),
         resumedUnsavedWork: resumed,
+        ...(carried && describeCarried(carried)),
+        ...(work_from &&
+          !carried && {
+            workFromNote: resumed
+              ? 'work_from was not used: there is work on this very file already.'
+              : 'Nothing was brought over: there is no earlier work on that file, or its lines say something else.',
+          }),
         ...(session.stoppedIds.length > 0 && { stopped: stoppedNote(session.stoppedIds.length) }),
         changedLines: session.changedCount,
         video: media ?? null,
@@ -625,6 +655,7 @@ export function createMcpServer(
             openedByUser: 'The user opened this file in the editor and has not said yet what to do with it.',
             ask: ASK,
             changedLines: session.changedCount,
+            ...(studio.open.carried && describeCarried(studio.open.carried)),
             sample: cues.slice(0, 20).map(describeLine),
           }),
         ...(session.stoppedIds.length > 0 && { stoppedByUser: stoppedNote(session.stoppedIds.length) }),

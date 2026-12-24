@@ -18,6 +18,8 @@ Read when needed:
 
 1. **Open.** Call `open_subtitles` with the absolute path.
    - `resumedUnsavedWork`: tell the user and continue from it. Use `fresh` only if they want to discard it.
+   - `carriedOver`: the file was exported again, and lines with the same text kept their earlier result. Say how many were kept and how many are left. If the user wants the work finished, `start_run` with the same mode does only those that are left. Put the wording in `lost` into new lines only where it clearly belongs.
+   - A new export under another name: pass the subtitles worked on before as `work_from`.
    - `videoCandidates`: ask which one is the finished video these subtitles belong to, naming the ones whose length fits first, then call `link_video`. Go on without a video if the user does not care. If the `length` does not fit, tell them before they review.
 2. **Settle the brief.** Take the task, target language, topic and names from the user's message. For a translation, ask only if the target language is missing. Do not ask about names, and do not read the file through first: you pick names up as you work.
 3. **Run.** Call `start_run` with what the user named and nothing else; the rest comes from the editor's menu or the defaults. Names go in `terms`, one per line; topic and wishes in `notes`. If the user only wants to edit by hand, skip to step 5.
@@ -63,7 +65,7 @@ What was said last counts, in the chat or in the editor. `set_notes`, `continue_
 - You cannot hear or see the linked video. Never say or suggest that you checked a line against it.
 - Lines play at the times in the subtitle file, and there is no offset setting. With another cut of the video they do not match: the user needs the video these subtitles were made for, or subtitles exported again from the final cut.
 - You cannot add lines or change their times. The user can add lines in the editor and set the times of those; the times of the other lines come from the tool that made the subtitles.
-- `sourceChanged`: the original was exported again while it was open. Opening the new file starts without the changes made so far.
+- `sourceChanged`: the original was exported again while it was open. Open it again with the same path to bring the work over; the times are then those of the new file.
 - Profanity is kept unless the user asks to soften it (`keep_profanity: false`).
 - The original file is never overwritten. The result is a new UTF-8 file beside it, or in the Downloads folder when the user picked the file in the browser.
 - In ASS files, tags stay where the text around them is the same. In a line that says something else, such as a translation, only those at the start of each text line stay, and karaoke times go. Drawings are not listed as lines and stay in the file. In bilingual files, keep the line break between the two languages.
