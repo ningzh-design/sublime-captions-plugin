@@ -62,7 +62,7 @@ const EmptyEditor: React.FC = () => {
       </div>
       <div className="flex-1 min-h-0 overflow-hidden rounded-t-[24px] bg-white dark:bg-slate-950 divide-y divide-slate-200 dark:divide-slate-800">
         {ROWS.map((width, index) => (
-          <div key={index} className="h-[63px] flex items-center gap-2 sm:gap-3 pl-5 pr-4 sm:px-6">
+          <div key={index} className="h-[63px] flex items-center gap-3 min-[480px]:gap-4 px-4 sm:px-6">
             <span className="flex-shrink-0 w-4 h-4 rounded border border-slate-300 dark:border-slate-600" />
             <span className="flex-1 min-w-0 max-w-[72rem] flex flex-col gap-3">
               <span className={`${bar} h-1.5 w-36`} />
