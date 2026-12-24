@@ -162,7 +162,7 @@ const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoos
         data-choice
         disabled={disabled}
         onClick={onChoose}
-        className={`${choiceClasses} self-start flex items-baseline gap-2 px-4 py-1 border border-slate-500 enabled:hover:border-amber-500 dark:enabled:hover:border-amber-400 text-sm font-medium`}
+        className={`${choiceClasses} self-start flex items-baseline gap-1 px-4 py-1 border border-slate-500 enabled:hover:border-amber-500 dark:enabled:hover:border-amber-400 text-sm font-medium`}
       >
         {number !== undefined && (
           <kbd
