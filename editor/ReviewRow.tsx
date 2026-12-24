@@ -1,30 +1,42 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { CheckIcon, PauseIcon, PencilIcon, PlayIcon, RestoreIcon, TrashIcon, UndoIcon } from '../components/ui/Icons';
+import {
+  CheckIcon,
+  ExclamationCircleIcon,
+  PauseIcon,
+  PencilIcon,
+  PlayIcon,
+  PlusIcon,
+  RestoreIcon,
+  TrashIcon,
+  UndoIcon,
+} from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
 import { TypewriterText } from '../features/workspace/components/TypewriterText';
 import { currentText } from '../domain/subtitle/cueOps';
-import { editorActions, useEditorStore } from './store';
+import { useEditorStore } from './store';
+import { LineEditor } from './LineEditor';
 import {
   changeOf,
   compare,
   fitsOneLine,
+  isEditKind,
+  isUnprocessed,
+  labelOf,
+  markWords,
   reapplyCue,
   revertCue,
   type ChangeKind,
+  type EditKind,
   type ReviewCue,
   type Segment,
 } from '../src/changes';
 import { MARKS } from './marks';
-import { playLine, toggleLine, usePlayer } from './player';
-import { choicesOf, choose, leaveEdit, setCurrent, settle } from './review';
-import { updateCues, useConnection } from './sync';
+import { toggleLine, usePlayer } from './player';
+import { choicesOf, choose, leaveEdit, setCurrent } from './review';
+import { removeLine, updateCues, useConnection } from './sync';
 import { useText } from './text';
 import { typed, useTyping } from './typing';
-
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
-const REPLAY_KEYS = IS_MAC ? '⌥↵' : 'Alt+Enter';
-const SAVE_KEYS = IS_MAC ? '⌘↵' : 'Ctrl+Enter';
 
 export interface RowSelectionHandlers {
   onDragEnter: (id: number) => void;
@@ -34,15 +46,9 @@ export interface RowSelectionHandlers {
   onPointerUp: (event: React.PointerEvent) => void;
 }
 
+// The icons at the right are 12px with a margin of 2px, so the button they are in stays 28px.
 const actionClasses =
   'p-1.5 rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-slate-100 transition-colors';
-
-/** A shortcut on its button. Where buttons are cramped there is rarely a keyboard. */
-const Keys: React.FC<{ children: string }> = ({ children }) => (
-  <kbd aria-hidden="true" className="hidden md:inline ml-1.5 font-sans text-l4 font-normal opacity-80">
-    {children}
-  </kbd>
-);
 
 const undoneClasses = 'border border-dashed border-slate-400 dark:border-slate-500 text-slate-600 dark:text-slate-300';
 
@@ -50,19 +56,24 @@ interface BadgeProps {
   kind: ChangeKind;
   detail?: string;
   isUndone?: boolean;
-  /** Only the icon on phone widths, where several labels do not fit. */
-  isShort?: boolean;
+  /** Only the icon up to this width, where the labels beside it leave no room. */
+  shortUntil?: 'sm' | 'lg';
 }
 
-const Badge: React.FC<BadgeProps> = ({ kind, detail, isUndone = false, isShort = false }) => {
+const shortClasses = {
+  sm: 'sr-only sm:not-sr-only sm:whitespace-nowrap',
+  lg: 'sr-only lg:not-sr-only lg:whitespace-nowrap',
+};
+
+export const Badge: React.FC<BadgeProps> = ({ kind, detail, isUndone = false, shortUntil }) => {
   const text = useText();
   const { Icon, tint } = MARKS[kind];
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-l4 font-medium whitespace-nowrap ${isUndone ? undoneClasses : tint}`}
+      className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-l7 font-medium whitespace-nowrap ${isUndone ? undoneClasses : tint}`}
     >
-      <Icon className="w-3 h-3 flex-shrink-0" />
-      <span className={isShort ? 'sr-only sm:not-sr-only' : undefined}>
+      <Icon className="w-2.5 h-2.5 flex-shrink-0" />
+      <span className={shortUntil && shortClasses[shortUntil]}>
         {[text.kinds[kind].label, detail].filter(Boolean).join(' · ')}
       </span>
     </span>
@@ -77,33 +88,41 @@ const Removed: React.FC<{ children: string; className: string }> = ({ children, 
     <del className={`no-underline ${className}`}>{children.replace(/\n/g, '↵').replace(/\s/g, '␣')}</del>
   );
 
-/** Text with the changed characters marked: struck through on the left, highlighted on the right. */
-const MarkedText: React.FC<{ segments: Segment[]; side: 'before' | 'after' }> = ({ segments, side }) =>
+/** One look for all kinds of changes, so that the result stays easy to read. The label on the row names the kind. */
+const removedClasses = 'text-slate-500 dark:text-slate-400';
+const addedClasses = 'underline decoration-2 underline-offset-4 decoration-blue-500 dark:decoration-blue-400';
+
+interface MarksProps {
+  segments: Segment[];
+  /** The list shows one kind of change: the others are there, but not marked. */
+  only?: EditKind | null;
+}
+
+/** Text with the changed characters marked: struck through on the left, underlined on the right. */
+const MarkedText: React.FC<MarksProps & { side: 'before' | 'after' }> = ({ segments, side, only }) =>
   segments.map((segment, index) => {
     // Where a change was undone, both sides have the original again.
     if (segment.undone) return <React.Fragment key={index}>{segment.before}</React.Fragment>;
-    if (!segment.kind || !segment[side]) return <React.Fragment key={index}>{segment[side]}</React.Fragment>;
-    const className = `rounded-[4px] px-0.5 -mx-px ${MARKS[segment.kind].tint}`;
+    if (!segment.kind || !segment[side] || (only && segment.kind !== only))
+      return <React.Fragment key={index}>{segment[side]}</React.Fragment>;
     return side === 'before' ? (
-      <Removed key={index} className={className}>
+      <Removed key={index} className={removedClasses}>
         {segment.before}
       </Removed>
     ) : (
-      <ins key={index} className={`no-underline ${className}`}>
+      <ins key={index} className={addedClasses}>
         {segment.after}
       </ins>
     );
   });
 
-/** Both versions in one line: removed characters fade, new ones follow them highlighted. */
-const MergedText: React.FC<{ segments: Segment[] }> = ({ segments }) =>
+/** Both versions in one line: removed characters fade, new ones follow them underlined. */
+const MergedText: React.FC<MarksProps> = ({ segments, only }) =>
   segments.map(({ before, after, kind, undone }, index) =>
-    kind && !undone ? (
+    kind && !undone && (!only || kind === only) ? (
       <React.Fragment key={index}>
-        {before && (
-          <Removed className="mx-px font-normal text-slate-500 dark:text-slate-400 select-none">{before}</Removed>
-        )}
-        {after && <ins className={`rounded-[4px] px-0.5 no-underline ${MARKS[kind].tint}`}>{after}</ins>}
+        {before && <Removed className={`mx-px font-normal select-none ${removedClasses}`}>{before}</Removed>}
+        {after && <ins className={addedClasses}>{after}</ins>}
       </React.Fragment>
     ) : (
       <React.Fragment key={index}>{undone ? before : after}</React.Fragment>
@@ -126,9 +145,19 @@ interface ReviewRowProps {
   /** What is said before and after it, when the lines beside it are not in the list. */
   before?: string;
   after?: string;
+  /** Nothing has run yet, so the task is unknown: a bar stands in for the result. */
+  isUntouched: boolean;
+  /** The kind of change the list is narrowed to. */
+  only: EditKind | null;
+  /** Opens the form for a line below this one, where lines can be added. The same function for every row. */
+  onInsert?: (cue: ReviewCue) => void;
 }
 
-export const ReviewRow = React.memo<ReviewRowProps>(({ cue, selection, isCurrent, isListed, before, after }) => {
+export const ReviewRow = React.memo<ReviewRowProps>((props) => {
+  const { cue, selection, isCurrent, isListed, before, after, isUntouched, only, onInsert } = props;
+  const label = labelOf(cue);
+  // The file has no such line: there is no original, and nothing to go back to.
+  const isAdded = cue.added !== undefined;
   const text = useText();
   const { isSelected, editText } = useEditorStore(
     useShallow((state) => ({
@@ -143,21 +172,58 @@ export const ReviewRow = React.memo<ReviewRowProps>(({ cue, selection, isCurrent
   /** Its new text is here: being typed, or behind the lines above it. */
   const typing = useTyping(({ ids }) => (ids[0] === cue.id ? 'now' : ids.includes(cue.id) ? 'next' : null));
   const speed = useTyping((state) => (state.ids[0] === cue.id ? state.speed : 0));
-  const actions = editorActions();
-  const { kind, kinds, undone, base, segments, reverted, speed: readingSpeed, maxSpeed } = changeOf(cue);
+  const { kind, kinds, undone, base, segments: parts, reverted, speed: readingSpeed, maxSpeed } = changeOf(cue);
+  const segments = React.useMemo(() => markWords(parts), [parts]);
   const now = currentText(cue);
   const isWaiting = cue.revision.status === 'queued';
   const isTranslation = cue.revision.mode === 'translate';
-  const isEmptyTranslation = isTranslation && cue.revision.generated === undefined && cue.revision.edited === undefined;
+  // The original on both sides would look like a finished line without changes.
+  const isEmpty = isUnprocessed(cue);
+  // The row's own label says that it is being worked on.
+  const isBar = typing === 'next' || (isEmpty && (isUntouched || (isWaiting && isWorkedOn)));
   const needsCheck = kind === 'check' && !!cue.check;
   const hasMarks = segments.length > 0 && !reverted;
   // Where two columns do not fit, a small change is shown inside the line instead of repeating the whole line.
   const isMerged = hasMarks && now !== base && editText === null && fitsOneLine(segments);
+  // The same text twice says nothing. While the line is edited, the original is there to compare with.
+  const isRepeated = now === base && !cue.deleted && !isEmpty && !isBar && !needsCheck && !typing && editText === null;
   // A line that waits has the original among its choices.
-  const canRevert = cue.deleted || (now !== base && !isEmptyTranslation && !needsCheck);
+  const canRevert = !isAdded && (cue.deleted || (now !== base && !(isTranslation && isEmpty) && !needsCheck));
+  // The text stays under its time, and the right column is for results that differ. A translation that equals its source
+  // is still worth seeing beside it.
+  const isKept = isRepeated && !isTranslation;
+  const isUndone = (item: ChangeKind) => (undone as ChangeKind[]).includes(item);
+  const speedText = text.speed.replace('{speed}', String(readingSpeed)).replace('{max}', String(maxSpeed));
+  const quietKinds = kinds.filter((item) => (isEditKind(item) || item === 'manual') && !isUndone(item));
+  /** What the text does not say itself. A question has its reason and its choices. */
+  const status = !typing && (
+    <>
+      {reverted && (
+        <span className={`rounded-full px-1.5 py-px text-l7 font-medium whitespace-nowrap ${undoneClasses}`}>
+          {text.undone}
+        </span>
+      )}
+      {!reverted &&
+        kinds
+          // A line that was added has no marks in its text, so its label always shows.
+          .filter((item) => isUndone(item) || item === 'deleted' || item === 'fast' || item === 'added')
+          .map((item) => (
+            <Badge
+              key={item}
+              kind={item}
+              detail={isUndone(item) ? text.undone : item === 'fast' ? speedText : undefined}
+              isUndone={isUndone(item)}
+            />
+          ))}
+      {isWaiting && isWorkedOn && (
+        <span className="inline-flex items-center gap-1.5 text-l4 font-medium text-primary-700 dark:text-primary-400 whitespace-nowrap">
+          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-primary-500 animate-glow-pulse" />
+          {isTranslation ? text.translatingNow : text.proofreadingNow}
+        </span>
+      )}
+    </>
+  );
   const startEdit = () => editText === null && useConnection.getState().online && leaveEdit(cue.id);
-  const saveEdit = () => settle(cue.id, actions.saveEdit);
-  const cancelEdit = () => settle(cue.id, actions.cancelEdit);
 
   return (
     <div
@@ -166,19 +232,15 @@ export const ReviewRow = React.memo<ReviewRowProps>(({ cue, selection, isCurrent
       onPointerDown={() => isListed && setCurrent(cue.id)}
       onFocus={() => isListed && setCurrent(cue.id)}
       // Rows out of view are not laid out, which keeps thousands of lines quick. The browser can still find their text.
-      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_63px] flex gap-3 pl-5 pr-4 sm:pl-6 sm:pr-6 py-2 transition-colors ${
-        needsCheck && (isCurrent || !isListed)
-          ? 'bg-amber-50 dark:bg-amber-400/10 shadow-[inset_4px_0_0_#f59e0b]'
-          : isActive
-            ? 'bg-slate-100 dark:bg-slate-800'
-            : 'hover:bg-slate-50 dark:hover:bg-slate-900'
-      }`}
+      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-2 sm:gap-3 pl-5 pr-4 sm:pl-6 sm:pr-6 py-1.5 transition-colors ${
+        isActive ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900'
+      } ${needsCheck && (isCurrent || !isListed) ? 'shadow-[inset_4px_0_0_#f59e0b]' : ''}`}
     >
       <button
         type="button"
         aria-pressed={isSelected}
-        aria-label={(isSelected ? text.deselectLine : text.selectLine).replace('{id}', String(cue.id))}
-        className="self-start p-2 -m-2 mt-[-4px] cursor-pointer select-none touch-none"
+        aria-label={(isSelected ? text.deselectLine : text.selectLine).replace('{id}', label)}
+        className="self-center p-2 -m-2 cursor-pointer select-none touch-none"
         onPointerDown={(event) => selection.onPointerDown(event, cue.id, isSelected)}
         onPointerMove={selection.onPointerMove}
         onPointerUp={selection.onPointerUp}
@@ -200,167 +262,65 @@ export const ReviewRow = React.memo<ReviewRowProps>(({ cue, selection, isCurrent
       </button>
 
       {/* On a wide screen the two versions stay close enough to compare. */}
-      <div className="flex-1 min-w-0 max-w-[72rem]">
-        <div className="flex items-center gap-x-2 min-h-[28px] -mt-1.5">
-          {hasMedia && (
-            <IconButton
-              label={(isPlaying ? text.pauseLine : text.playLine).replace('{id}', String(cue.id))}
-              data-play
-              onClick={() => toggleLine(cue)}
-              className={`-ml-1.5 -mr-1 ${actionClasses} ${isPlaying ? 'bg-slate-200 dark:bg-slate-700' : ''}`}
-            >
-              {isPlaying ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
-            </IconButton>
-          )}
-          <span className="text-l4 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-            #{cue.id}
-            <span className="hidden sm:inline">
-              {' '}
-              · {cue.start} → {cue.end}
+      <div
+        // The placeholder says to double-click a line, so all of it reacts. With a result, only the result does.
+        onDoubleClick={({ target }) => isEmpty && !(target as Element).closest('button, textarea') && startEdit()}
+        className="flex-1 min-w-0 max-w-[72rem]"
+      >
+        {/* As on the website: the number and the exact time above the text. Kinds of changes show when pointed at,
+            above the result: the columns are those of the text, once the time fits into one. */}
+        <div className="flex sm:grid sm:grid-cols-2 items-center gap-x-2 sm:gap-x-4 md:gap-x-6 min-h-[26px] text-l7 whitespace-nowrap">
+          <div className="flex-shrink-0 flex items-center gap-2">
+            <span className="text-slate-600 dark:text-slate-300">#{label}</span>
+            <span className="text-slate-500 dark:text-slate-400">
+              {cue.start} → {cue.end}
             </span>
-          </span>
-          {isWaiting && isWorkedOn && (
-            <span className="inline-flex items-center gap-1.5 text-l4 font-medium text-green-700 dark:text-green-400 whitespace-nowrap">
-              <span aria-hidden="true" className="w-2 h-2 rounded-full bg-green-500 animate-glow-pulse" />
-              {isTranslation ? text.translatingNow : text.proofreadingNow}
-            </span>
-          )}
-          {!typing &&
-            !reverted &&
-            kinds.map((item) => {
-              const isUndone = (undone as ChangeKind[]).includes(item);
-              const speedText =
-                item === 'fast'
-                  ? text.speed.replace('{speed}', String(readingSpeed)).replace('{max}', String(maxSpeed))
-                  : undefined;
-              return (
+            {hasMedia && (
+              <IconButton
+                label={(isPlaying ? text.pauseLine : text.playLine).replace('{id}', label)}
+                data-play
+                onClick={() => toggleLine(cue)}
+                className={`flex-shrink-0 -ml-2 ${actionClasses} ${isPlaying ? 'bg-slate-200 dark:bg-slate-700' : ''}`}
+              >
+                {isPlaying ? <PauseIcon className="w-3 h-3" /> : <PlayIcon className="w-3 h-3" />}
+              </IconButton>
+            )}
+          </div>
+          {editText === null && !typing && !reverted && quietKinds.length > 0 && (
+            <span className="min-w-0 flex items-center gap-1.5 overflow-hidden opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 transition-opacity">
+              {quietKinds.map((item) => (
                 <Badge
                   key={item}
                   kind={item}
-                  detail={isUndone ? text.undone : speedText}
-                  isUndone={isUndone}
-                  isShort={kinds.length > 1}
+                  shortUntil={quietKinds.length > 2 ? 'lg' : quietKinds.length > 1 ? 'sm' : undefined}
                 />
-              );
-            })}
-          {reverted && (
-            <span className={`rounded-full px-2 py-0.5 text-l4 font-medium ${undoneClasses}`}>{text.undone}</span>
+              ))}
+            </span>
           )}
-          <div
-            className={`ml-auto flex items-center gap-1 transition-opacity sm:[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`}
-          >
-            {canRevert && (
-              <IconButton
-                label={cue.deleted ? text.actionRestore : text.undo}
-                onClick={() => updateCues([cue.id], revertCue)}
-                className={actionClasses}
-              >
-                <UndoIcon className="w-4 h-4" />
-              </IconButton>
-            )}
-            {undone.length > 0 && (
-              <IconButton
-                label={text.actionRestore}
-                onClick={() => updateCues([cue.id], reapplyCue)}
-                className={actionClasses}
-              >
-                <RestoreIcon className="w-4 h-4" />
-              </IconButton>
-            )}
-            {!cue.deleted && (
-              <IconButton
-                label={text.actionEdit}
-                title={`${text.actionEdit} (E)`}
-                onClick={() => startEdit()}
-                className={actionClasses}
-              >
-                <PencilIcon className="w-4 h-4" />
-              </IconButton>
-            )}
-          </div>
         </div>
-
         <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-x-4 md:gap-x-6 gap-y-0.5 leading-normal whitespace-pre-line break-words">
           {/* Side by side, except on phone widths: there the original shows only when it cannot be merged. */}
           <div
-            className={`text-sm sm:text-base ${needsCheck ? 'text-slate-700 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'} ${!needsCheck && (isMerged || (now === base && !cue.deleted)) ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
+            onDoubleClick={() => isKept && startEdit()}
+            className={`text-sm sm:text-base ${isKept ? 'font-medium text-slate-900 dark:text-slate-100' : needsCheck ? 'text-slate-700 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
           >
-            <span className="sr-only">{text.original}: </span>
+            {!isKept && !isAdded && <span className="sr-only">{text.original}: </span>}
             {before && needsCheck && <p className={contextClasses}>{before}</p>}
-            {hasMarks && !needsCheck && !typing ? <MarkedText segments={segments} side="before" /> : base}
+            {hasMarks && !needsCheck && !typing ? <MarkedText segments={segments} side="before" only={only} /> : base}
             {after && needsCheck && <p className={contextClasses}>{after}</p>}
-            {needsCheck && <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">{cue.check!.reason}</p>}
+            {needsCheck && (
+              <p className="mt-1 flex gap-1.5 text-sm text-slate-600 dark:text-slate-300">
+                <ExclamationCircleIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  <span className="sr-only">{text.kinds.check.label}: </span>
+                  {cue.check!.reason}
+                </span>
+              </p>
+            )}
           </div>
 
           {editText !== null ? (
-            <div>
-              <textarea
-                className="w-full bg-white dark:bg-slate-950 border-2 border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-slate-100 text-sm sm:text-base leading-relaxed"
-                value={editText}
-                aria-label={`${text.actionEdit} #${cue.id}`}
-                onChange={(event) => actions.changeEditText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    event.preventDefault();
-                    cancelEdit();
-                  } else if (event.key === 'Enter' && event.altKey && hasMedia) {
-                    event.preventDefault();
-                    playLine(cue);
-                  } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                    event.preventDefault();
-                    saveEdit();
-                  }
-                }}
-                // Focus follows the user's explicit "edit" action.
-                // eslint-disable-next-line jsx-a11y/no-autofocus
-                autoFocus
-                onFocus={({ target }) => {
-                  target.setSelectionRange(editText.length, editText.length);
-                  // The row has just grown, and its buttons should show too.
-                  target.closest('[data-cue-id]')?.scrollIntoView({ block: 'nearest' });
-                }}
-                rows={2}
-              />
-              <div className="flex items-center gap-2 pb-1">
-                <button
-                  type="button"
-                  onClick={saveEdit}
-                  className="text-l5 px-3 py-1.5 rounded-lg font-medium bg-slate-700 hover:bg-slate-800 dark:bg-slate-200 dark:hover:bg-white text-white dark:text-slate-900 transition-colors"
-                >
-                  {text.saveBtn}
-                  <Keys>{SAVE_KEYS}</Keys>
-                </button>
-                <button
-                  type="button"
-                  onClick={cancelEdit}
-                  className="text-l5 px-3 py-1.5 rounded-lg font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
-                >
-                  {text.cancelBtn}
-                  <Keys>Esc</Keys>
-                </button>
-                {hasMedia && (
-                  <button
-                    type="button"
-                    // Keeps the cursor in the text.
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => playLine(cue)}
-                    title={`${text.replay} (${REPLAY_KEYS})`}
-                    className="inline-flex items-center gap-1 text-l5 px-2 py-1.5 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                  >
-                    <PlayIcon className="w-4 h-4" />
-                    {text.replay}
-                    <Keys>{REPLAY_KEYS}</Keys>
-                  </button>
-                )}
-                <IconButton
-                  label={text.deleteLine}
-                  onClick={() => settle(cue.id, () => actions.remove(cue.id))}
-                  className="ml-auto p-2 rounded-full text-slate-500 dark:text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                >
-                  <TrashIcon className="w-4 h-4" />
-                </IconButton>
-              </div>
-            </div>
+            <LineEditor cue={cue} value={editText} />
           ) : needsCheck ? (
             <div role="group" aria-label={text.kinds.check.label} className="flex flex-col gap-1">
               {choicesOf(cue).map((choice, index) => (
@@ -369,7 +329,7 @@ export const ReviewRow = React.memo<ReviewRowProps>(({ cue, selection, isCurrent
                   type="button"
                   data-choice
                   onClick={() => choose(cue, choice)}
-                  className="w-full flex items-baseline gap-2.5 rounded-[10px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1 text-left text-slate-900 dark:text-slate-100 hover:border-amber-500 hover:bg-amber-100 dark:hover:border-amber-400 dark:hover:bg-amber-400/20 transition-colors"
+                  className="w-full flex items-baseline gap-2.5 rounded-[10px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1 text-left text-slate-900 dark:text-slate-100 hover:border-amber-500 hover:bg-slate-50 dark:hover:border-amber-400 dark:hover:bg-slate-800 transition-colors"
                 >
                   {isListed && (
                     <kbd
@@ -380,7 +340,7 @@ export const ReviewRow = React.memo<ReviewRowProps>(({ cue, selection, isCurrent
                     </kbd>
                   )}
                   <span className="flex-1 min-w-0 text-sm sm:text-base font-medium">
-                    {hasMarks ? <ChoiceText segments={compare(base, choice.text)} /> : choice.text}
+                    {hasMarks ? <ChoiceText segments={markWords(compare(base, choice.text))} /> : choice.text}
                   </span>
                   <span className="flex-shrink-0 text-l4 text-slate-500 dark:text-slate-400">
                     {text.choices[choice.source]}
@@ -392,10 +352,10 @@ export const ReviewRow = React.memo<ReviewRowProps>(({ cue, selection, isCurrent
             <div className="min-w-0 flex flex-col items-start gap-1">
               {/* Double-click is a shortcut; the pencil button does the same for keyboard and touch. */}
               <div
-                onDoubleClick={() => !cue.deleted && startEdit()}
-                className={`text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100 ${isWaiting && !isEmptyTranslation ? 'opacity-50' : ''}`}
+                onDoubleClick={() => !cue.deleted && !isEmpty && startEdit()}
+                className={`self-stretch text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100 ${isWaiting && !isEmpty ? 'opacity-50' : ''}`}
               >
-                {cue.deleted ? null : typing === 'now' ? (
+                {cue.deleted || isKept ? null : typing === 'now' ? (
                   // The whole text keeps the place, so the lines below do not jump.
                   <span className="relative block">
                     <span className="opacity-0">{now}</span>
@@ -403,30 +363,97 @@ export const ReviewRow = React.memo<ReviewRowProps>(({ cue, selection, isCurrent
                       <TypewriterText text={now} speed={speed} onComplete={() => typed(cue.id)} />
                     </span>
                   </span>
-                ) : typing === 'next' && !isTranslation ? (
-                  base
-                ) : isEmptyTranslation || typing === 'next' ? (
+                ) : isBar && isWaiting && isWorkedOn ? null : isBar ? (
+                  <>
+                    <span className="sr-only">{text.unprocessed}</span>
+                    <span
+                      aria-hidden="true"
+                      className="hidden min-[480px]:block my-2 h-2 w-24 rounded-full bg-slate-200 dark:bg-slate-800"
+                    />
+                  </>
+                ) : isEmpty ? (
                   <span className="font-normal text-slate-600 dark:text-slate-400">
-                    {isWaiting || typing ? text.waiting : text.untranslated}
+                    {isWaiting
+                      ? isTranslation
+                        ? text.waiting
+                        : text.waitingProofread
+                      : isTranslation
+                        ? text.untranslated
+                        : text.unproofread}
                   </span>
                 ) : hasMarks ? (
                   <>
                     <span className={isMerged ? 'hidden min-[480px]:inline' : undefined}>
-                      <MarkedText segments={segments} side="after" />
+                      <MarkedText segments={segments} side="after" only={only} />
                     </span>
                     {isMerged && (
                       <span className="min-[480px]:hidden">
-                        <MergedText segments={segments} />
+                        <MergedText segments={segments} only={only} />
                       </span>
                     )}
                   </>
                 ) : (
                   now
                 )}
+                <span className="[&>*]:mr-2 [&>*]:align-middle">
+                  {now && !cue.deleted && !isKept && !isBar && ' '}
+                  {status}
+                </span>
               </div>
             </div>
           )}
         </div>
+      </div>
+
+      <div className="flex-shrink-0 self-start -my-0.5 min-w-[60px] flex items-center justify-end gap-1 transition-opacity sm:[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+        {canRevert && (
+          <IconButton
+            label={cue.deleted ? text.actionRestore : text.undo}
+            onClick={() => updateCues([cue.id], revertCue)}
+            className={actionClasses}
+          >
+            <UndoIcon className="w-3 h-3 m-0.5" />
+          </IconButton>
+        )}
+        {isAdded && (
+          <IconButton
+            label={text.removeAdded}
+            // If the server refuses, the line stays in the list, which says so.
+            onClick={() => void removeLine(cue.id).catch(() => {})}
+            className={actionClasses}
+          >
+            <TrashIcon className="w-3 h-3 m-0.5" />
+          </IconButton>
+        )}
+        {undone.length > 0 && (
+          <IconButton
+            label={text.actionRestore}
+            onClick={() => updateCues([cue.id], reapplyCue)}
+            className={actionClasses}
+          >
+            <RestoreIcon className="w-3 h-3 m-0.5" />
+          </IconButton>
+        )}
+        {!cue.deleted && (
+          <IconButton
+            label={text.actionEdit}
+            title={`${text.actionEdit} (E)`}
+            onClick={() => startEdit()}
+            className={actionClasses}
+          >
+            <PencilIcon className="w-3 h-3 m-0.5" />
+          </IconButton>
+        )}
+        {onInsert && (
+          <IconButton
+            label={text.insertBelow}
+            title={`${text.insertBelow} (I)`}
+            onClick={() => onInsert(cue)}
+            className={actionClasses}
+          >
+            <PlusIcon className="w-3 h-3 m-0.5" />
+          </IconButton>
+        )}
       </div>
     </div>
   );

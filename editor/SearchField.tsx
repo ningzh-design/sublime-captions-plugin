@@ -11,7 +11,7 @@ interface SearchFieldProps {
 /** Search field that expands from an icon button. Escape or the close button clears it. */
 export const SearchField: React.FC<SearchFieldProps> = ({ searchQuery, setSearchQuery }) => {
   const text = useText();
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(searchQuery !== '');
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -30,7 +30,9 @@ export const SearchField: React.FC<SearchFieldProps> = ({ searchQuery, setSearch
 
   return (
     <div
-      className={`flex items-center transition-[width] duration-300 ease-in-out ${
+      // In a narrow window the filters give way to the open field at once, so a width that still moves would make
+      // the two add up for a moment.
+      className={`flex items-center transition-[width] max-md:transition-none duration-300 ease-in-out ${
         isExpanded ? 'w-48 sm:w-64' : 'w-8'
       } overflow-x-clip`}
     >
@@ -46,7 +48,7 @@ export const SearchField: React.FC<SearchFieldProps> = ({ searchQuery, setSearch
         // The negative offset keeps the keyboard outline inside the clipped container.
         className={`w-8 h-8 flex items-center justify-center rounded-full bg-transparent transition-all duration-200 flex-shrink-0 focus-visible:outline-offset-[-2px] ${
           !isExpanded
-            ? 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-100 cursor-pointer'
+            ? 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-600 cursor-pointer'
             : 'text-slate-400 cursor-default'
         }`}
       >
@@ -71,7 +73,7 @@ export const SearchField: React.FC<SearchFieldProps> = ({ searchQuery, setSearch
             className="bg-transparent border-none text-sm w-full text-slate-700 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-400 [&::-webkit-search-cancel-button]:hidden"
           />
           <IconButton
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-100 transition-all duration-200 flex-shrink-0 focus-visible:outline-offset-[-2px]"
+            className="w-8 h-8 rounded-full flex items-center justify-center bg-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 transition-all duration-200 flex-shrink-0 focus-visible:outline-offset-[-2px]"
             onMouseDown={(event) => event.preventDefault()}
             onClick={close}
             label={text.titleClose}

@@ -119,4 +119,8 @@ export class Draft {
     await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
     await writeAtomically(this.file, JSON.stringify({ version: DRAFT_VERSION, data }));
   }
+
+  async discard() {
+    await rm(this.file, { force: true });
+  }
 }

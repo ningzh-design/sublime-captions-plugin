@@ -1,12 +1,28 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import type { ReviewCue } from './changes';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Inbox } from './inbox';
-import type { ServerMessage } from './messages';
+import * as locating from './locate';
+import { placeOf, type ServerMessage, type View } from './messages';
 import { Studio } from './studio';
 
 const srt = (text: string) => `1\n00:00:01,000 --> 00:00:02,000\n${text}\n`;
+
+const options = {
+  processingMode: 'optimize',
+  punctuationMode: 'keep',
+  keepFillers: false,
+  keepStutters: false,
+  keepProfanity: true,
+  targetLanguage: 'en',
+  uiLanguage: 'zh',
+  translationStyleLevel: 2,
+  redo: false,
+} as const;
+
+const { redo: _, ...runOptions } = options;
 
 async function setUp() {
   const folder = mkdtempSync(path.join(tmpdir(), 'captions-'));
@@ -18,6 +34,7 @@ async function setUp() {
   return { folder: path.dirname(studio.open.source), inbox, studio };
 }
 
+vi.mock('./locate', { spy: true });
 afterEach(() => vi.restoreAllMocks());
 
 describe('opening a file in the editor', () => {
@@ -32,29 +49,157 @@ describe('opening a file in the editor', () => {
     await expect(studio.openFromEditor('../a.srt')).rejects.toThrow();
   });
 
-  it('leaves a message for the AI client and keeps its old work out of the new file', async () => {
+  it('keeps the AI client’s old work out of the new file and does not wake it', async () => {
     const { inbox, studio } = await setUp();
     studio.startRun({ processingMode: 'optimize' });
     await studio.openFromEditor('b.srt');
-    expect(studio.handover).toBe('unheard');
-    expect(readFileSync(inbox.file, 'utf8')).toContain('b.srt');
+    expect(existsSync(inbox.file)).toBe(false);
     expect(() => studio.requireTakenOver()).toThrow(/b\.srt/);
 
     studio.takeOver();
-    expect(readFileSync(inbox.file, 'utf8')).toBe('');
     expect(() => studio.requireTakenOver()).not.toThrow();
     expect(studio.handover).toBe('seen');
     studio.startRun({ processingMode: 'optimize' });
     expect(studio.handover).toBe('none');
   });
 
-  it('knows whether anything tells the AI client', async () => {
+  it('starts or only saves as the form in the chat says, and does neither when it is closed or no longer needed', async () => {
+    const { studio } = await setUp();
+    const { id } = studio.open;
+    const form = {
+      language: '简体中文',
+      message: '',
+      instructions: { title: '', description: '' },
+      then: { title: '', start: 'Save and start', save: 'Save only' },
+    };
+    expect(await studio.askThenStart(id, options, form)).toEqual({ unavailable: true });
+
+    const ask = vi.fn<NonNullable<typeof studio.chatForm>['ask']>();
+    studio.chatForm = { isAvailable: () => true, ask };
+    // Closed before anyone could have seen it.
+    ask.mockResolvedValueOnce(null);
+    expect(await studio.askThenStart(id, options, form)).toEqual({ unavailable: true });
+    expect(studio.open.session.remaining).toBe(0);
+
+    ask.mockResolvedValueOnce({ wishes: 'casual', start: false });
+    expect(await studio.askThenStart(id, options, form)).toEqual({ saved: true });
+    expect(studio.open.session.data.context.wishes).toBe('casual');
+    expect(studio.open.session.remaining).toBe(0);
+
+    let submit = (_: { terms: string; start: boolean }) => {};
+    ask.mockImplementation(() => new Promise((resolve) => (submit = resolve)));
+    const first = studio.askThenStart(id, options, form);
+    const second = studio.askThenStart(id, options, form);
+    expect(ask.mock.calls[2][2].aborted).toBe(true);
+    submit({ terms: 'Li', start: true });
+    expect(await second).toEqual({ queued: 1 });
+    expect(studio.open.session.data.context.userContext).toBe('Li');
+    expect(ask.mock.calls[3][2].aborted).toBe(false);
+    void first;
+  });
+
+  it('has the AI client ask in the chat when it listens, and starts with its answers or only keeps them', async () => {
+    const { inbox, studio } = await setUp();
+    const { id } = studio.open;
+    const form = {
+      language: '简体中文',
+      message: '',
+      instructions: { title: '', description: '' },
+      then: { title: '', start: 'Save and start', save: 'Save only' },
+    };
+    const ask = vi.fn<NonNullable<typeof studio.chatForm>['ask']>();
+    studio.chatForm = { isAvailable: () => true, ask };
+    mkdirSync(path.dirname(inbox.file), { recursive: true });
+    writeFileSync(`${inbox.file}.watch`, String(process.pid));
+
+    expect(await studio.askThenStart(id, options, form)).toEqual({ asked: true });
+    expect(ask).not.toHaveBeenCalled();
+    expect(readFileSync(inbox.file, 'utf8')).toContain('"Save and start" and "Save only"');
+    expect(readFileSync(inbox.file, 'utf8')).toContain('in 简体中文');
+    expect(studio.open.session.remaining).toBe(0);
+    expect(studio.startAsked).toBe(true);
+    // Once the AI client has heard, it can listen again, also when the user never answers.
+    studio.startAskHeard();
+    expect(readFileSync(inbox.file, 'utf8')).toBe('');
+    expect(studio.startAsked).toBe(true);
+
+    studio.continueRun({ terms: 'Li' });
+    expect(studio.startAsked).toBe(false);
+    expect(studio.isStarting).toBe(true);
+    expect(studio.open.session.remaining).toBe(1);
+    expect(studio.open.session.data.context.userContext).toBe('Li');
+
+    // The arrow in the editor starts without the answers.
+    studio.controlRun(id, 'stop');
+    studio.nextBatch();
+    // "Save only": the answers are kept, and nothing waits to start any more.
+    expect(await studio.askThenStart(id, { ...options, redo: true }, form)).toEqual({ asked: true });
+    studio.setNotes({ wishes: 'casual' });
+    expect(studio.startAsked).toBe(false);
+    expect(studio.open.session.data.context.wishes).toBe('casual');
+    expect(studio.open.session.remaining).toBe(0);
+    expect(await studio.askThenStart(id, { ...options, redo: true }, form)).toEqual({ asked: true });
+    studio.startFromEditor(id, { ...options, redo: true });
+    expect(studio.startAsked).toBe(false);
+  });
+
+  it('restores unsaved work, and forgets it for good after a fresh open', async () => {
+    const { studio } = await setUp();
+    const { source } = studio.open;
+    studio.edit([{ id: 1, text: 'changed' }]);
+    expect((await studio.openFile(source, false)).resumed).toBe(true);
+    expect((await studio.openFile(source, true)).resumed).toBe(false);
+    expect((await studio.openFile(source, false)).resumed).toBe(false);
+  });
+
+  it('lets the user start a run, which the AI client takes with continue_run', async () => {
     const { inbox, studio } = await setUp();
     vi.spyOn(inbox, 'isWatched', 'get').mockReturnValue(true);
-    const messages: ServerMessage[] = [];
-    studio.connect('tab', (message) => messages.push(message));
     await studio.openFromEditor('b.srt');
-    expect(messages.at(-1)).toMatchObject({ type: 'session', handover: 'told' });
+    const { id } = studio.open;
+    expect(studio.startFromEditor(id, { ...options, punctuationMode: 'remove-all' })).toEqual({ queued: 1 });
+    expect(studio.resuming).toBe('told');
+    expect(readFileSync(inbox.file, 'utf8')).toMatch(/b\.srt.*continue_run/);
+    expect(() => studio.startFromEditor(id, options)).toThrow(/in progress/);
+    // Work on the previous file.
+    expect(() => studio.submit([{ id: 1, text: 'late' }])).toThrow(/continue_run/);
+
+    studio.continueRun();
+    expect(studio.nextBatch()?.lines).toEqual([{ id: 1, text: 'b' }]);
+    expect(readFileSync(inbox.file, 'utf8')).toBe('');
+    expect(studio.open.session.data.context.punctuationMode).toBe('remove-all');
+    expect(studio.submit([{ id: 1, text: 'B' }])).toEqual([1]);
+  });
+
+  it('fills in from the start menu what the user did not say in the chat', async () => {
+    const { studio } = await setUp();
+    studio.connect('tab', () => {});
+    const chosen = { ...runOptions, punctuationMode: 'remove-all' } as const;
+    studio.setView('tab', studio.open.id, { runOptions: chosen } as unknown as View);
+    studio.setNotes({ terms: 'SubLime', wishes: 'formal' });
+    studio.startRun({ processingMode: 'optimize', keepFillers: true, userContext: '林晓雨', wishes: 'casual' });
+    expect(studio.open.session.data.context).toMatchObject({
+      punctuationMode: 'remove-all',
+      keepFillers: true,
+      userContext: 'SubLime\n林晓雨',
+      wishes: 'casual',
+    });
+    // Wishes for a few lines must not drop the rest of the run.
+    expect(() => studio.startRun({ processingMode: 'optimize', lineIds: [1] })).toThrow(/edit_lines/);
+    expect(studio.open.session.remaining).toBe(1);
+
+    await studio.openFromEditor('b.srt');
+    expect(studio.panel).toBeNull();
+  });
+
+  it('takes a start back when the user presses Stop before the AI client has begun', async () => {
+    const { inbox, studio } = await setUp();
+    const { id } = studio.open;
+    studio.startFromEditor(id, options);
+    studio.controlRun(id, 'stop');
+    expect(readFileSync(inbox.file, 'utf8')).toBe('');
+    expect(studio.resuming).toBeNull();
+    expect(studio.submit([{ id: 1, text: 'late' }])).toEqual([]);
   });
 
   it('tells editors which lines the AI client has now', async () => {
@@ -96,5 +241,256 @@ describe('opening a file in the editor', () => {
     expect(readFileSync(path.join(folder, 'b.srt'), 'utf8')).toBe(srt('b'));
     await expect(studio.openFromEditor('../evil.srt', bytes('x'))).rejects.toThrow();
     expect(existsSync(path.join(folder, 'evil.srt'))).toBe(false);
+  });
+
+  it('links the video beside the original of a file from the browser', async () => {
+    const { folder, studio } = await setUp();
+    const [without, beside] = ['without', 'beside'].map((name) => path.join(folder, name));
+    for (const place of [without, beside]) mkdirSync(place);
+    writeFileSync(path.join(beside, 'talk.webm'), 'x');
+    writeFileSync(path.join(beside, 'other.webm'), 'x');
+    vi.spyOn(locating, 'findPlaces').mockImplementation(async function* () {
+      yield path.join(without, 'talk.srt');
+      yield path.join(beside, 'talk.srt');
+    });
+    const messages: ServerMessage[] = [];
+    studio.connect('tab', (message) => messages.push(message));
+    await studio.openFromEditor('talk.srt', new TextEncoder().encode(srt('talk')));
+    await vi.waitFor(() => expect(messages.at(-1)).toMatchObject({ type: 'media', media: { name: 'talk.webm' } }));
+    expect((await studio.mediaChoices()).map(({ name }) => name).sort()).toEqual(['other.webm', 'talk.webm']);
+  });
+
+  it('leaves a video alone that the user linked during the search', async () => {
+    const { folder, studio } = await setUp();
+    writeFileSync(path.join(folder, 'talk.webm'), 'x');
+    writeFileSync(path.join(folder, 'mine.webm'), 'x');
+    let goOn = () => {};
+    const search = new Promise<void>((resolve) => (goOn = resolve));
+    const ended = vi.fn();
+    vi.spyOn(locating, 'findPlaces').mockImplementation(async function* () {
+      try {
+        await search;
+        yield path.join(folder, 'talk.srt');
+      } finally {
+        ended();
+      }
+    });
+    await studio.openFromEditor('talk.srt', new TextEncoder().encode(srt('talk')));
+    await studio.attachMedia(path.join(folder, 'mine.webm'));
+    goOn();
+    await vi.waitFor(() => expect(ended).toHaveBeenCalled());
+    expect(studio.open.media?.name).toBe('mine.webm');
+  });
+});
+
+describe('moving the editor to another browser', () => {
+  const view: View = {
+    filter: 'changed',
+    query: '',
+    isFollowing: false,
+    selectedIds: [1],
+    editing: { id: 1, text: 'half' },
+    top: { id: 1, offset: 4 },
+    decisions: [],
+    currentId: null,
+    runOptions,
+    video: null,
+  };
+  const tab = (studio: Studio, id: string, place: 'built-in' | 'external') => {
+    const messages: ServerMessage[] = [];
+    studio.connect(id, (message) => messages.push(message), place);
+    return messages;
+  };
+
+  it('recognises the Claude app', () => {
+    expect(placeOf('Mozilla/5.0 Claude/19.3 Chrome/156 Safari/537.36')).toBe('built-in');
+    expect(placeOf('Mozilla/5.0 Chrome/156 Safari/537.36')).toBe('external');
+  });
+
+  it('gives the new tab what the old one showed, and keeps the run', async () => {
+    const { studio } = await setUp();
+    studio.startRun({ processingMode: 'optimize' });
+    studio.nextBatch();
+    const inside = tab(studio, 'in', 'built-in');
+    studio.setView('in', studio.open.id, view);
+    expect(await studio.move('in', 'external')).toBe('opening');
+    expect(inside.at(-1)).not.toMatchObject({ type: 'place' });
+
+    const outside = tab(studio, 'out', 'external');
+    expect(outside[0]).toEqual({ type: 'place', isActive: true, view });
+    expect(outside[1]).toMatchObject({ type: 'session', activity: { lineIds: [1] } });
+    expect(inside.at(-1)).toEqual({ type: 'place', isActive: false, view: null });
+    expect(studio.submit([{ id: 1, text: 'done' }])).toEqual([1]);
+
+    // The pane is still there, so nobody has to open it.
+    expect(await studio.move('in', 'built-in')).toBe('moved');
+    expect(inside.at(-1)).toMatchObject({ type: 'place', isActive: true });
+    expect(studio.places.browser).toBe('built-in');
+    expect(await studio.preferredPlace()).toBe('built-in');
+  });
+
+  it('asks the AI client to open its own browser, beside other messages', async () => {
+    const { inbox, studio } = await setUp();
+    tab(studio, 'out', 'external');
+    await studio.openFromEditor('b.srt');
+    expect(await studio.move('out', 'built-in')).toBe('unheard');
+    expect(studio.places.wanted).toBe('built-in');
+    studio.takeOver();
+    expect(readFileSync(inbox.file, 'utf8')).toContain('open_editor');
+    expect(await studio.expectIn('built-in', true)).toBe(false);
+    expect(readFileSync(inbox.file, 'utf8')).toBe('');
+  });
+
+  it('takes along a video the user picked in another folder', async () => {
+    const { folder, studio } = await setUp();
+    const video = path.join(folder, 'elsewhere.mp4');
+    writeFileSync(video, 'x');
+    const picked = { name: 'talk.mp4', size: 1, sample: 'abc' };
+    const search = vi.spyOn(locating, 'locate').mockResolvedValue(video);
+    tab(studio, 'in', 'built-in');
+    expect(await studio.chooseMedia('talk.mp4', picked)).toBe(true);
+    expect(search).toHaveBeenCalledWith(picked);
+
+    await studio.move('in', 'external');
+    expect(tab(studio, 'out', 'external')[1]).toMatchObject({ type: 'session', media: { name: 'elsewhere.mp4' } });
+
+    search.mockResolvedValue(undefined);
+    expect(await studio.chooseMedia('talk.mp4', picked)).toBe(false);
+  });
+
+  it('does not show one file with the view of another', async () => {
+    const { studio } = await setUp();
+    tab(studio, 'in', 'built-in');
+    studio.setView('in', studio.open.id, view);
+    await studio.openFromEditor('b.srt');
+    await studio.move('in', 'external');
+    expect(tab(studio, 'out', 'external')[0]).toEqual({ type: 'place', isActive: true, view: null });
+  });
+});
+
+describe('adding a line in the editor', () => {
+  const line = (start: number, text = 'mine') => ({ start: `00:00:0${start},000`, end: `00:00:0${start},500`, text });
+  const listen = (studio: Studio) => {
+    const messages: ServerMessage[] = [];
+    studio.connect('tab', (message) => messages.push(message));
+    messages.length = 0;
+    return messages;
+  };
+  const labelsOf = (cues: ReviewCue[]) => cues.map((cue) => cue.added?.label);
+
+  it('tells editors the new line and the order of all lines, and that the file is not saved', async () => {
+    const { studio } = await setUp();
+    const messages = listen(studio);
+    expect(studio.saveState).toBe('none');
+    expect(studio.editAdded(studio.open.id, { line: line(3) })).toEqual({ id: 2 });
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatchObject({
+      type: 'update',
+      cues: [{ id: 2, start: '00:00:03,000', end: '00:00:03,500', added: { after: 1, label: '1a' } }],
+      order: [1, 2],
+    });
+    expect(messages[0]).toHaveProperty('context');
+    expect(messages[1]).toEqual({ type: 'saved', saved: 'unsaved' });
+    expect(studio.saveState).toBe('unsaved');
+  });
+
+  it('sends along the lines that got another label', async () => {
+    const { studio } = await setUp();
+    const { id } = studio.open;
+    studio.editAdded(id, { line: line(5, 'later') });
+    const messages = listen(studio);
+
+    expect(studio.editAdded(id, { line: line(3, 'sooner') })).toEqual({ id: 3 });
+    const added = messages.find((message) => message.type === 'update');
+    expect(added).toMatchObject({ order: [1, 3, 2] });
+    expect(added?.type === 'update' && added.cues.map((cue) => cue.id)).toEqual([3, 2]);
+    expect(added?.type === 'update' && labelsOf(added.cues)).toEqual(['1a', '1b']);
+
+    messages.length = 0;
+    expect(studio.editAdded(id, { id: 3, line: { ...line(3, 'sooner'), start: '00:00:00,100' } })).toEqual({ id: 3 });
+    expect(messages[0]).toMatchObject({ type: 'update', order: [3, 1, 2] });
+    expect(messages[0].type === 'update' && labelsOf(messages[0].cues)).toEqual(['0a', '1a']);
+
+    messages.length = 0;
+    expect(studio.editAdded(id, { id: 3 })).toEqual({ id: 3 });
+    expect(messages).toEqual([{ type: 'update', cues: [], context: studio.open.session.data.context, order: [1, 2] }]);
+  });
+
+  it('counts the file as saved once the added line is written, and not after the next change', async () => {
+    const { studio } = await setUp();
+    const { id } = studio.open;
+    studio.editAdded(id, { line: line(3) });
+    const messages = listen(studio);
+
+    const { path: file, lines } = await studio.save();
+    expect(lines).toBe(2);
+    expect(readFileSync(file, 'utf8')).toBe(
+      '1\n00:00:01,000 --> 00:00:02,000\na\n\n2\n00:00:03,000 --> 00:00:03,500\nmine\n',
+    );
+    expect(studio.saveState).toBe('saved');
+    expect(messages).toEqual([{ type: 'saved', saved: 'saved' }]);
+
+    studio.editAdded(id, { id: 2, line: { ...line(3), end: '00:00:04,000' } });
+    expect(studio.saveState).toBe('unsaved');
+    studio.editAdded(id, { id: 2, line: line(3) });
+    expect(studio.saveState).toBe('saved');
+    studio.editAdded(id, { id: 2, line: line(3, 'other') });
+    expect(studio.saveState).toBe('unsaved');
+    studio.editAdded(id, { id: 2, line: line(3) });
+    expect(studio.saveState).toBe('saved');
+
+    studio.editAdded(id, { id: 2 });
+    expect(studio.saveState).toBe('unsaved');
+    // The same line again, but the file on disk was written with the one before.
+    studio.editAdded(id, { line: line(3) });
+    expect(studio.saveState).toBe('saved');
+    studio.editAdded(id, { line: line(4) });
+    expect(studio.saveState).toBe('unsaved');
+    expect(messages.filter((message) => message.type === 'saved').at(-1)).toEqual({ type: 'saved', saved: 'unsaved' });
+  });
+
+  it('is unsaved again when a line is added to a saved file', async () => {
+    const { studio } = await setUp();
+    studio.edit([{ id: 1, text: 'changed' }]);
+    await studio.save();
+    expect(studio.saveState).toBe('saved');
+    studio.editAdded(studio.open.id, { line: line(3) });
+    expect(studio.saveState).toBe('unsaved');
+    studio.editAdded(studio.open.id, { id: 2 });
+    expect(studio.saveState).toBe('saved');
+  });
+
+  it('refuses a line for another file or a bad line, and tells nobody', async () => {
+    const { studio } = await setUp();
+    const messages = listen(studio);
+    expect(() => studio.editAdded('other', { line: line(3) })).toThrow(/Another file/);
+    expect(() => studio.editAdded(studio.open.id, { line: { ...line(3), end: '00:00:03,000' } })).toThrow(/end after/);
+    expect(() => studio.editAdded(studio.open.id, { id: 1 })).toThrow(/not a line that was added/);
+    expect(() => studio.editAdded(studio.open.id, { id: 1, line: line(3) })).toThrow(/not a line that was added/);
+    expect(messages).toEqual([]);
+    expect(studio.open.session.data.cues).toHaveLength(1);
+    expect(studio.saveState).toBe('none');
+  });
+
+  it('keeps added lines in the draft, with their place and label', async () => {
+    const { studio } = await setUp();
+    const { source } = studio.open;
+    studio.editAdded(studio.open.id, { line: line(3) });
+    studio.editAdded(studio.open.id, { line: { ...line(0), text: 'first' } });
+    const before = studio.open.session.data.cues;
+
+    expect((await studio.openFile(source, false)).resumed).toBe(true);
+    const { session } = studio.open;
+    expect(session.data.cues).toEqual(before);
+    expect(session.data.cues.map((cue) => cue.id)).toEqual([3, 1, 2]);
+    expect(labelsOf(session.data.cues)).toEqual(['0a', undefined, '1a']);
+    // A restored line can still be changed and taken out, and a new one gets the next id.
+    studio.editAdded(studio.open.id, { id: 2, line: line(3, 'better') });
+    expect(studio.editAdded(studio.open.id, { line: line(5) })).toEqual({ id: 4 });
+    studio.editAdded(studio.open.id, { id: 3 });
+    expect(session.serialize().content).toContain('2\n00:00:03,000 --> 00:00:03,500\nbetter\n\n3\n00:00:05,000');
+
+    expect((await studio.openFile(source, true)).resumed).toBe(false);
+    expect(studio.open.session.data.cues.map((cue) => cue.id)).toEqual([1]);
   });
 });

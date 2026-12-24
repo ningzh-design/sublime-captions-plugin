@@ -3,8 +3,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { z } from 'zod';
+import { TRANSLATION_LANGUAGES } from '../shared/languages';
 import { sendMedia } from './media';
-import type { RunControl } from './messages';
+import { openInBrowser } from './browser';
+import { placeOf, type PickedFile, type Place, type RunControl, type View } from './messages';
 import type { SessionPatch } from './session';
 import type { Studio } from './studio';
 
@@ -28,6 +31,18 @@ const CSP = [
   "form-action 'none'",
 ].join('; ');
 
+const startRequest = z.object({
+  processingMode: z.enum(['optimize', 'translate']),
+  punctuationMode: z.enum(['keep', 'remove-trailing', 'remove-all']),
+  keepFillers: z.boolean(),
+  keepStutters: z.boolean(),
+  keepProfanity: z.boolean(),
+  targetLanguage: z.enum(TRANSLATION_LANGUAGES.map(({ code }) => code)),
+  uiLanguage: z.enum(['zh', 'tw']),
+  translationStyleLevel: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  redo: z.boolean(),
+});
+
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 async function readJson<T>(request: IncomingMessage): Promise<T> {
@@ -40,6 +55,25 @@ async function readJson<T>(request: IncomingMessage): Promise<T> {
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
+
+/** Without `id` a line is added; with `id` and `line` an added line is changed, with `id` alone it is taken out. */
+const lineRequest = z
+  .object({
+    id: z.number().int().optional(),
+    line: z.object({ start: z.string().max(20), end: z.string().max(20), text: z.string().max(2000) }).optional(),
+  })
+  .refine(({ id, line }) => id !== undefined || line !== undefined);
+
+const formField = z.object({ title: z.string(), description: z.string() });
+const askRequest = z.object({
+  options: startRequest,
+  form: z.object({
+    language: z.string().max(40),
+    message: z.string(),
+    instructions: formField,
+    then: z.object({ title: z.string(), start: z.string(), save: z.string() }),
+  }),
+});
 
 const json = (response: ServerResponse, status: number, body: unknown) => {
   response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
@@ -121,12 +155,26 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
       case 'GET /api/events': {
         let disconnect = () => {};
         const send = eventStream(response, () => disconnect());
-        disconnect = studio.connect(clientId, (message) => send(`data: ${JSON.stringify(message)}\n\n`));
+        disconnect = studio.connect(
+          clientId,
+          (message) => send(`data: ${JSON.stringify(message)}\n\n`),
+          placeOf(request.headers['user-agent']),
+        );
         return;
       }
       case 'POST /api/patch':
         studio.patch(clientId, url.searchParams.get('session') ?? '', await readJson<SessionPatch>(request));
         return json(response, 200, {});
+      case 'POST /api/view':
+        studio.setView(clientId, url.searchParams.get('session') ?? '', await readJson<View>(request));
+        return json(response, 200, {});
+      case 'POST /api/move': {
+        const { to } = await readJson<{ to: Place }>(request);
+        if (to !== 'built-in' && to !== 'external') throw new Error('Unknown browser.');
+        const move = await studio.move(clientId, to);
+        if (move === 'opening') openInBrowser(`${origin}/?key=${secret}`);
+        return json(response, 200, { move });
+      }
       case 'GET /api/media': {
         const { media } = studio.open;
         if (!media || media.id !== url.searchParams.get('id')) return json(response, 404, { error: 'Not found' });
@@ -135,8 +183,9 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
       case 'GET /api/media/choices':
         return json(response, 200, await studio.mediaChoices());
       case 'POST /api/media': {
-        const { name, size } = await readJson<{ name: string; size?: number }>(request);
-        return json(response, 200, { linked: await studio.chooseMedia(String(name), size) });
+        const { name, size, sample } = await readJson<Pick<PickedFile, 'name'> & Partial<PickedFile>>(request);
+        const picked = size === undefined ? undefined : { name: String(name), size, sample: String(sample) };
+        return json(response, 200, { linked: await studio.chooseMedia(String(name), picked) });
       }
       case 'GET /api/subtitles':
         return json(response, 200, await studio.subtitleChoices());
@@ -152,6 +201,29 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
       case 'POST /api/run': {
         const { action } = await readJson<{ action: RunControl }>(request);
         studio.controlRun(url.searchParams.get('session') ?? '', action);
+        return json(response, 200, {});
+      }
+      case 'POST /api/start': {
+        const options = startRequest.parse(await readJson(request));
+        return json(response, 200, studio.startFromEditor(url.searchParams.get('session') ?? '', options));
+      }
+      case 'POST /api/ask': {
+        const { options, form } = askRequest.parse(await readJson(request));
+        // The answer takes as long as the user does, and browsers give up on a response that does not begin.
+        response.writeHead(200, { 'Content-Type': 'application/json' }).flushHeaders();
+        const result = await studio
+          .askThenStart(url.searchParams.get('session') ?? '', options, form)
+          .catch((error) => ({ error: error instanceof Error ? error.message : String(error) }));
+        return response.end(JSON.stringify(result));
+      }
+      case 'POST /api/line': {
+        const edit = lineRequest.parse(await readJson(request));
+        return json(response, 200, studio.editAdded(url.searchParams.get('session') ?? '', edit));
+      }
+      case 'POST /api/drop-notes': {
+        const { drop } = z.object({ drop: z.enum(['terms', 'wishes']) }).parse(await readJson(request));
+        if (url.searchParams.get('session') !== studio.open.id) throw new Error('Another file has been opened.');
+        studio.setNotes({ [drop]: '' });
         return json(response, 200, {});
       }
       case 'POST /api/save':

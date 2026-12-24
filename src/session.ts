@@ -5,9 +5,9 @@ import { decodeSubtitleBytes } from '../domain/subtitle/encoding';
 import { parseSubtitleFile, serializeSubtitleFile } from '../domain/subtitle/formats';
 import { replaceAssText, stripAssText } from '../domain/subtitle/formats/ass';
 import { postProcessPunctuation } from '../domain/subtitle/punctuation';
-import type { Cue, SubtitleDocument } from '../domain/subtitle/model';
+import { createCue, type Cue, type SubtitleDocument } from '../domain/subtitle/model';
 import type { SaveWarning } from './messages';
-import { changeOf, type Check, type ReviewCue } from './changes';
+import { changeOf, readableLength, seconds, type Check, type ReviewCue } from './changes';
 import {
   applyResults,
   currentText,
@@ -34,7 +34,8 @@ export interface Result extends Line {
 }
 
 export interface Batch {
-  lines: Line[];
+  /** `max`: for translations, how many characters can be read in the time. */
+  lines: (Line & { max?: number })[];
   /** Neighbouring lines: finished text before the batch, source text after it. */
   before: string[];
   after: string[];
@@ -43,12 +44,31 @@ export interface Batch {
 export interface RunRequest extends Partial<Omit<ContextInfo, 'processingMode'>> {
   processingMode: ContextInfo['processingMode'];
   lineIds?: number[];
+  wishes?: string;
+  /** Also lines that have a result, again from the text they had before it. Lines the user edited are kept. */
+  redo?: boolean;
 }
+
+export interface Notes {
+  terms?: string;
+  wishes?: string;
+}
+
+const linesOf = (text = '') =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+const addTerms = (known: string, added?: string) => [...new Set([...linesOf(known), ...linesOf(added)])].join('\n');
 
 /** Settings of the last run, as the editor shows them. */
 export interface RunContext extends ContextInfo {
   /** Set when the run was limited to some lines. */
   lineCount?: number;
+  /** What the user asked for in the chat, for the whole file. Names and terms are in `userContext`. */
+  wishes?: string;
+  /** Wishes for the lines of this run only. */
+  lineWishes?: string;
 }
 
 /** The open file and the work on it: what drafts keep and editors show. */
@@ -56,6 +76,34 @@ export interface SessionData {
   document: Omit<SubtitleDocument, 'cues'>;
   cues: Cue[];
   context: RunContext;
+}
+
+/** A line to add, or what an added line becomes. */
+export interface NewLine {
+  start: string;
+  end: string;
+  text: string;
+}
+
+const TIME = /^\d{2,}:[0-5]\d:[0-5]\d,\d{3}$/;
+
+/** `a` to `z`, then `aa`, `ab` and so on. */
+const letters = (index: number): string =>
+  (index >= 26 ? letters(Math.floor(index / 26) - 1) : '') + String.fromCharCode(97 + (index % 26));
+
+/** Names the added lines after the line of the file they follow: `37a`, `37b`. */
+function withLabels(cues: ReviewCue[]): ReviewCue[] {
+  let after = 0;
+  let count = 0;
+  return cues.map((cue) => {
+    if (!cue.added) {
+      after = cue.id;
+      count = 0;
+      return cue;
+    }
+    const label = `${after}${letters(count++)}`;
+    return cue.added.after === after && cue.added.label === label ? cue : { ...cue, added: { after, label } };
+  });
 }
 
 /** Changes made in the editor since its last sync. */
@@ -147,13 +195,40 @@ export class CaptionSession {
     this.stopped.clear();
   }
 
-  startRun({ lineIds, processingMode, ...options }: RunRequest) {
+  /** Names, terms and wishes the user gave in the chat. They hold for this file until they are changed or dropped. */
+  setNotes({ terms, wishes }: Notes) {
+    this.data = {
+      ...this.data,
+      context: {
+        ...this.data.context,
+        ...(terms !== undefined && { userContext: terms.trim() }),
+        ...(wishes !== undefined && { wishes: wishes.trim() }),
+      },
+    };
+  }
+
+  startRun({ lineIds, redo = false, processingMode, userContext, wishes, ...options }: RunRequest) {
     const unknown = lineIds?.filter((id) => !this.data.cues.some((cue) => cue.id === id)) ?? [];
     if (unknown.length > 0) throw new Error(`Unknown line ids: ${unknown.join(', ')}`);
 
-    const context: RunContext = { ...this.data.context, ...options, processingMode, lineCount: lineIds?.length };
+    const previous = this.data.context;
+    const context: RunContext = {
+      ...previous,
+      ...options,
+      userContext: addTerms(previous.userContext, userContext),
+      wishes: lineIds?.length ? previous.wishes : (wishes ?? previous.wishes),
+      lineWishes: lineIds?.length ? wishes : undefined,
+      processingMode,
+      lineCount: lineIds?.length,
+    };
     const prepared = prepareRun(
-      this.data.cues.map((cue) => switchMode(cue, processingMode)),
+      this.data.cues.map((cue) => {
+        // A line the user added is theirs. Another task on the whole file would otherwise take it as a line of the file.
+        if ((cue as ReviewCue).added && !lineIds?.length) return cue;
+        const { mode, input, status, edited } = cue.revision;
+        const isRedone = redo && mode === processingMode && status === 'done' && edited === undefined && !cue.deleted;
+        return isRedone ? { ...cue, revision: { mode, input, status: 'idle' } } : switchMode(cue, processingMode);
+      }),
       { mode: processingMode, targetLanguage: context.targetLanguage, selectedIds: new Set(lineIds) },
     );
 
@@ -183,7 +258,8 @@ export class CaptionSession {
     this.batchIds = [];
     if (start === -1) return null;
 
-    const lines: Line[] = [];
+    const { processingMode, targetLanguage } = this.data.context;
+    const lines: Batch['lines'] = [];
     let chars = 0;
     let end = start;
     for (; end < cues.length && lines.length < BATCH_LINES; end++) {
@@ -191,7 +267,8 @@ export class CaptionSession {
       if (!this.pending.has(cue.id)) continue;
       chars += cue.revision.input.length;
       if (lines.length > 0 && chars > BATCH_CHARS) break;
-      lines.push({ id: cue.id, text: cue.revision.input });
+      const max = processingMode === 'translate' ? readableLength(cue, targetLanguage) : null;
+      lines.push({ id: cue.id, text: cue.revision.input, ...(max && { max }) });
     }
     this.batchIds = lines.map((line) => line.id);
     return {
@@ -219,6 +296,30 @@ export class CaptionSession {
     return [...results.keys()];
   }
 
+  /**
+   * Replaces results the AI gave earlier, during a run or after it. Lines without a result, and lines the user edited,
+   * deleted or decided on, are left alone.
+   */
+  correct(lines: Result[]) {
+    const isOpen = ({ revision, deleted, check }: ReviewCue) =>
+      revision.status === 'done' && revision.edited === undefined && !deleted && !check?.done;
+    const open = new Set(this.data.cues.filter(isOpen).map((cue) => cue.id));
+    const accepted = lines.filter((line) => open.has(line.id));
+    const texts = new Map(
+      postProcessPunctuation(accepted, this.data.context.punctuationMode).map((line) => [line.id, line.text]),
+    );
+    const checks = new Map(accepted.map((line) => [line.id, line.check]));
+    this.data = {
+      ...this.data,
+      cues: this.data.cues.map((cue) =>
+        texts.has(cue.id)
+          ? withCheck({ ...cue, revision: { ...cue.revision, generated: texts.get(cue.id) } }, checks.get(cue.id))
+          : cue,
+      ),
+    };
+    return [...texts.keys()];
+  }
+
   /** Direct edits, outside a run. */
   edit(edits: { id: number; text?: string; deleted?: boolean; check?: Check }[]) {
     const byId = new Map(edits.map((edit) => [edit.id, edit]));
@@ -235,6 +336,60 @@ export class CaptionSession {
         return edit.deleted === undefined ? checked : setDeleted(checked, edit.deleted);
       }),
     };
+  }
+
+  /**
+   * Adds a line that the file misses, where its start puts it among the others. It counts as the user's text: a run on
+   * the whole file leaves it alone. Returns its id.
+   */
+  addLine(line: NewLine): number {
+    const { start, end, text } = this.checked(line);
+    const { cues } = this.data;
+    const id = cues.reduce((max, cue) => Math.max(max, cue.id), 0) + 1;
+    const { mode } = cues[0].revision;
+    const cue: ReviewCue = {
+      ...createCue(id, { start, end, text: '' }, mode),
+      revision: { mode, input: '', edited: text, status: 'done' },
+      added: { after: 0, label: '' },
+    };
+    this.data = { ...this.data, cues: withLabels(placed(cues, cue)) };
+    return id;
+  }
+
+  /** Changes the text and the time of an added line. The lines of the file keep their time. */
+  changeLine(id: number, line: NewLine) {
+    const { start, end, text } = this.checked(line);
+    const cue = this.added(id);
+    const changed: ReviewCue = { ...editCue(cue, text), start, end, deleted: false };
+    const others = this.data.cues.filter((item) => item.id !== id);
+    // A line that keeps its start keeps its place.
+    const cues =
+      start === cue.start ? this.data.cues.map((item) => (item.id === id ? changed : item)) : placed(others, changed);
+    this.data = { ...this.data, cues: withLabels(cues) };
+  }
+
+  /** Takes an added line out again. A line of the file can only be marked as deleted. */
+  removeLine(id: number) {
+    this.added(id);
+    this.pending.delete(id);
+    this.stopped.delete(id);
+    this.selectedIds = this.selectedIds.filter((item) => item !== id);
+    this.data = { ...this.data, cues: withLabels(this.data.cues.filter((cue) => cue.id !== id)) };
+  }
+
+  private added(id: number): ReviewCue {
+    const cue: ReviewCue | undefined = this.data.cues.find((item) => item.id === id);
+    if (!cue?.added) throw new Error(`Line ${id} is not a line that was added.`);
+    return cue;
+  }
+
+  private checked({ start, end, text }: NewLine): NewLine {
+    // A Dialogue line of an ASS file has a style and a layer, which a new line would have to take from somewhere.
+    if (this.data.document.format === 'ass') throw new Error('Lines cannot be added to ASS files yet.');
+    if (!TIME.test(start) || !TIME.test(end)) throw new Error('Times are written like 00:01:02,500.');
+    if (seconds(end) <= seconds(start)) throw new Error('The line has to end after it starts.');
+    if (!text.trim()) throw new Error('The line has no text.');
+    return { start, end, text: text.trim() };
   }
 
   cuesById(ids: Iterable<number>): Cue[] {
@@ -280,6 +435,13 @@ export class CaptionSession {
       })
       .map((cue) => cue.id);
   }
+}
+
+/** Puts a line after those that start no later than it does. */
+function placed(cues: Cue[], cue: Cue): Cue[] {
+  const index = cues.findIndex((item) => seconds(item.start) > seconds(cue.start));
+  const at = index === -1 ? cues.length : index;
+  return [...cues.slice(0, at), cue, ...cues.slice(at)];
 }
 
 /** A new result replaces what was asked about the previous one. */

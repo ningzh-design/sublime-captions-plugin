@@ -13,3 +13,15 @@ export function createInitialContext(): ContextInfo {
     translationStyleLevel: 2,
   };
 }
+
+const UI_LANGUAGE_TO_TARGET: Record<string, string> = {
+  zh: 'zh',
+  tw: 'zh',
+  en: 'en',
+  fr: 'fr',
+};
+
+/** Default translation target for a UI language. */
+export function defaultTargetLanguage(uiLanguage: string): string {
+  return UI_LANGUAGE_TO_TARGET[uiLanguage] || 'en';
+}

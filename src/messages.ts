@@ -1,4 +1,5 @@
 import type { Cue } from '../domain/subtitle/model';
+import type { ContextInfo } from '../types';
 import type { RunContext, SessionData } from './session';
 
 /** The recording that belongs to the subtitles. `id` changes with the file. */
@@ -16,6 +17,14 @@ export interface MediaChoice {
   isLinked: boolean;
 }
 
+/** What a page knows about a file the user picked in it. */
+export interface PickedFile {
+  name: string;
+  size: number;
+  /** Hash of the parts in `sampleRanges`. */
+  sample: string;
+}
+
 /** Whether the file on disk has what the editor shows. `none`: nothing was changed or saved yet. */
 export type SaveState = 'none' | 'unsaved' | 'saved';
 
@@ -31,21 +40,80 @@ export interface SubtitleChoice {
   isOpen: boolean;
 }
 
-/**
- * A file the user opened in the editor, on its way to the AI client. `unheard`: nothing tells the client, so the user
- * has to write in the chat. `none`: opened from the chat, or work on it has begun.
- */
-export type Handover = 'none' | 'unheard' | 'told' | 'seen';
-
 /** The lines the AI is working on now, and how long ago it last took or returned some. */
 export interface Activity {
   lineIds: number[];
   quietMs: number;
   /** Lines without a result when the user pressed Stop. Continue goes on with them. */
   stoppedIds: number[];
-  /** The user pressed Continue and the AI has not taken lines yet. `unheard`: nothing tells it. */
+  /** The user pressed Start or Continue and the AI has not taken lines yet. `unheard`: nothing tells it. */
   resuming: 'told' | 'unheard' | null;
+  /** The user can be asked in the chat: in a form of the AI client, or by the AI itself. */
+  canAsk: boolean;
 }
+
+/** A form for the chat, in the language of the editor. */
+export interface NotesForm {
+  /** The language of the editor in its own words, for a client that words the questions itself. */
+  language: string;
+  /** Says what can be asked for, and that nothing has to be. */
+  message: string;
+  /** The one field: any instruction for the run. */
+  instructions: { title: string; description: string };
+  /** What follows the answer: the run starts, or the instructions are only kept. */
+  then: { title: string; start: string; save: string };
+}
+
+/**
+ * How a start went. `cancelled`: the user closed the form in the chat, or started in another way. `saved`: they chose
+ * to keep the instructions without starting. `asked`: the chat showed no form, so the AI asks there itself.
+ */
+export type StartResult =
+  { queued: number } | { saved: true } | { cancelled: true } | { asked: true } | { unavailable: true };
+
+/** Where the editor is shown: in the AI client's own browser pane, or in the default browser of the computer. */
+export type Place = 'built-in' | 'external';
+
+/** The Claude app names itself; everything else counts as the user's own browser. */
+export const placeOf = (userAgent = ''): Place => (/\bClaude\//.test(userAgent) ? 'built-in' : 'external');
+
+/** What only a tab knows. It goes along when the editor moves to another browser. */
+export interface View {
+  filter: string;
+  query: string;
+  isFollowing: boolean;
+  selectedIds: number[];
+  /** Text that is still being typed. */
+  editing: { id: number; text: string } | null;
+  /** The first line in view, and how far it is scrolled past the top. */
+  top: { id: number; offset: number } | null;
+  /** Decisions that can still be undone. */
+  decisions: { before: Cue; after: Cue }[];
+  currentId: number | null;
+  /** The choices in the start menu. A run asked for in the chat uses them for what the user did not say there. */
+  runOptions: RunOptions;
+  /**
+   * `makesRoom`: whether the list makes room for the video, if the user has decided. `local`: a file picked in the tab
+   * and not found on the disk, which another browser cannot reach.
+   */
+  video: { isOpen: boolean; time: number; makesRoom?: boolean | null; local?: string } | null;
+}
+
+/** How a move to another browser goes on. `told` and `unheard`: only the AI client can open its own browser. */
+export type Move = 'moved' | 'opening' | 'told' | 'unheard';
+
+/** What the user can choose before a run in the editor. Names and wishes are only said in the chat. `uiLanguage` tells Traditional from Simplified Chinese. */
+export type RunOptions = Pick<
+  ContextInfo,
+  | 'processingMode'
+  | 'punctuationMode'
+  | 'keepFillers'
+  | 'keepStutters'
+  | 'keepProfanity'
+  | 'targetLanguage'
+  | 'uiLanguage'
+  | 'translationStyleLevel'
+>;
 
 /** What the user can do with a run in the editor. */
 export type RunControl = 'stop' | 'continue';
@@ -59,11 +127,12 @@ export type ServerMessage =
       data: SessionData | null;
       media: MediaInfo | null;
       saved: SaveState;
-      handover: Handover;
       activity: Activity;
     }
   | { type: 'activity'; activity: Activity }
-  | { type: 'handover'; handover: Handover }
+  /** The editor has moved: to this tab, with what the other one showed, or away from it. */
+  | { type: 'place'; isActive: boolean; view: View | null }
   | { type: 'saved'; saved: SaveState }
   | { type: 'media'; media: MediaInfo }
-  | { type: 'update'; cues: Cue[]; context?: RunContext };
+  /** `order` comes when lines were added or taken out: the ids of all lines, in their order. */
+  | { type: 'update'; cues: Cue[]; context?: RunContext; order?: number[] };

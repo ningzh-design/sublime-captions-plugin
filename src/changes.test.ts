@@ -6,7 +6,10 @@ import {
   compare,
   countChanges,
   fitsOneLine,
+  hasNoResult,
+  isUnprocessed,
   keepCue,
+  markWords,
   redoKind,
   reapplyCue,
   revertCue,
@@ -43,7 +46,9 @@ describe('compare', () => {
     ['跑的很快', '跑得很快', 'grammar'],
     ['Hello world', 'Hello, World.', 'punctuation'],
     ['去大同华买', '去大统华买', 'wording'],
-    ['我不想去', '我想去', 'wording'],
+    ['我不想去', '我想去', 'cut'],
+    ['我不知道今天的师徒杯', '', 'cut'],
+    ['我晚上 就吃完饭', '我晚上吃完饭', 'cut'],
     ['他说', '我说', 'wording'],
   ])('%s → %s is %s', (before, after, kind) => {
     expect(new Set(kindsOf(before, after))).toEqual(new Set([kind]));
@@ -100,14 +105,45 @@ describe('compare, several changes at once', () => {
       '我去',
       [
         ['嗯，', '', 'cleanup'],
-        ['其实', '', 'wording'],
+        ['其实', '', 'cut'],
       ],
     ],
     ['TT出口', 'T出口', [['T', '', 'cleanup']]],
     ['like that', 'this', [['like that', 'this', 'wording']]],
-    ['那个人去了', '去了', [['那个人', '', 'wording']]],
+    ['那个人去了', '去了', [['那个人', '', 'cut']]],
   ])('%s → %s', (before, after, expected) => {
     expect(partsOf(before, after)).toEqual(expected);
+  });
+});
+
+describe('markWords', () => {
+  const marksOf = (before: string, after: string) =>
+    markWords(compare(before, after)).flatMap((part) => (part.kind ? [[part.before, part.after]] : []));
+
+  it.each([
+    ['我昨天试了试新出的模形', '我昨天试了试新出的模型', [['模形', '模型']]],
+    ['所以我建意大家去', '所以我建议大家去', [['建意', '建议']]],
+    // A particle, a pronoun or a filler is read on its own.
+    ['跑的很快', '跑得很快', [['的', '得']]],
+    ['嗯，我们走吧', '我们走吧', [['嗯，', '']]],
+    ['I went to Otawa', 'I went to Ottawa', [['Otawa', 'Ottawa']]],
+  ])('%s → %s', (before, after, expected) => {
+    expect(marksOf(before, after)).toEqual(expected);
+  });
+
+  it.each([
+    ['就是，AI到底能不能帮我们剪辑视屏', 'AI 到底能不能帮我们剪辑视频'],
+    ['嗯他去大同华买', '她去大统华买。'],
+    ['人工只能模形', '人工智能模型'],
+  ])('keeps both texts of %s complete', (before, after) => {
+    const marked = markWords(compare(before, after));
+    expect(marked.map((part) => part.before).join('')).toBe(before);
+    expect(marked.map((part) => part.after).join('')).toBe(after);
+  });
+
+  it('leaves what was undone alone', () => {
+    const cue = undoKind(proofread('新出的模形', '新出的模型'), 'wording');
+    expect(markWords(changeOf(cue).segments)).toEqual(changeOf(cue).segments);
   });
 });
 
@@ -203,5 +239,37 @@ describe('changeOf', () => {
       setDeleted(proofread('一', '一'), true),
     ];
     expect(countChanges(cues)).toEqual({ grammar: 2, cleanup: 2, deleted: 1 });
+  });
+});
+
+describe('hasNoResult', () => {
+  const fresh = createCue(1, { start: '00:00:01,000', end: '00:00:02,000', text: '你好' });
+
+  it('is true until the AI or the user has worked on the line', () => {
+    expect(hasNoResult(fresh)).toBe(true);
+    expect(hasNoResult(proofread('你好', '你好'))).toBe(false);
+    expect(hasNoResult(editCue(fresh, '你好'))).toBe(false);
+    expect(hasNoResult(setDeleted(fresh, true))).toBe(false);
+  });
+
+  it('keeps showing an earlier result while the line waits for another one', () => {
+    const { revision } = translated('Hello');
+    expect(hasNoResult({ ...fresh, history: [revision] })).toBe(false);
+  });
+});
+
+describe('isUnprocessed', () => {
+  const at = { start: '00:00:01,000', end: '00:00:02,000', text: '你好' };
+
+  it('names the lines that would be saved as they were', () => {
+    expect(isUnprocessed(createCue(1, at))).toBe(true);
+    expect(isUnprocessed(createCue(1, at, 'translate'))).toBe(true);
+    expect(isUnprocessed(proofread('你好', '你好'))).toBe(false);
+    expect(isUnprocessed(translated('Hello'))).toBe(false);
+  });
+
+  it('counts a proofread line that still has no translation', () => {
+    const { revision } = proofread('你好', '您好');
+    expect(isUnprocessed({ ...createCue(1, at, 'translate'), history: [revision] })).toBe(true);
   });
 });

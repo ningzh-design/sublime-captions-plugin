@@ -25,29 +25,43 @@ body {
   outline-color: #4ade80;
 }
 
+/* A menu opened with the mouse takes the focus itself. A key pressed then, such as Shift for a screenshot, is no reason to
+   ring the whole menu: the arrow keys ring the item they are on. */
+[role='menu']:focus-visible {
+  outline: none;
+}
+
 /* Without keyboard use, also hide the browser's own ring, which some browsers draw for focus moved by script. */
 :where(:root:not([data-input-modality='keyboard'])) :focus-visible {
   outline: none;
 }
 
-.text-l3 {
-  font-size: 14px;
-  line-height: 1.5;
-}
+/* The website's type scale. In a layer, unlike there, so that variants (sm:text-l3) exist and utilities (leading-5) win. */
+@layer components {
+  .text-l3 {
+    font-size: 14px;
+    line-height: 1.5;
+  }
 
-.text-l4 {
-  font-size: 12px;
-  line-height: 1.4;
-}
+  .text-l4 {
+    font-size: 12px;
+    line-height: 1.4;
+  }
 
-.text-l5 {
-  font-size: 13px;
-  line-height: 1.4;
-}
+  .text-l5 {
+    font-size: 13px;
+    line-height: 1.4;
+  }
 
-.text-l6 {
-  font-size: 11px;
-  line-height: 1.4;
+  .text-l6 {
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .text-l7 {
+    font-size: 10px;
+    line-height: 1.4;
+  }
 }
 
 ::-webkit-scrollbar {

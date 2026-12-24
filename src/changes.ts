@@ -11,10 +11,22 @@ export interface Check {
 }
 
 /** A cue as the plugin stores it. Cue operations keep the extra field. */
-export type ReviewCue = Cue & { check?: Check };
+/**
+ * A line the user added, because the file misses something that was said. `after` is the id of the line of the file it
+ * follows, 0 before the first; `label` is what stands for a number, like `37a`.
+ */
+export interface Added {
+  after: number;
+  label: string;
+}
+
+export type ReviewCue = Cue & { check?: Check; added?: Added };
+
+/** What a line is called: its number in the file, or `37a` for one added after line 37. */
+export const labelOf = (cue: ReviewCue): string => cue.added?.label ?? String(cue.id);
 
 /** How a stretch of text was changed. */
-export type EditKind = 'wording' | 'grammar' | 'punctuation' | 'cleanup';
+export type EditKind = 'wording' | 'cut' | 'grammar' | 'punctuation' | 'cleanup';
 
 /** What a line is marked as, most important first. Only the kinds of edits can come together. */
 export const CHANGE_KINDS = [
@@ -22,14 +34,16 @@ export const CHANGE_KINDS = [
   'deleted',
   'fast',
   'manual',
+  'added',
   'wording',
+  'cut',
   'grammar',
   'punctuation',
   'cleanup',
 ] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
 
-const EDIT_KINDS: readonly EditKind[] = ['wording', 'grammar', 'punctuation', 'cleanup'];
+const EDIT_KINDS: readonly EditKind[] = ['wording', 'cut', 'grammar', 'punctuation', 'cleanup'];
 export const isEditKind = (kind: ChangeKind): kind is EditKind => (EDIT_KINDS as readonly string[]).includes(kind);
 
 /** A stretch of a line: unchanged when `kind` is missing. */
@@ -129,7 +143,8 @@ function classify(before: string, after: string, left: string, right: string): E
   const removed = lettersOf(before);
   const added = lettersOf(after);
   if (removed === added) return 'punctuation';
-  if (!added && (isFiller(before) || isRepeat(left, before, right))) return 'cleanup';
+  // Other words that are only taken out may have meant something, so they are not called fillers.
+  if (!added) return isFiller(before) || isRepeat(left, before, right) ? 'cleanup' : 'cut';
   if (removed.length === added.length && PRONOUNS_AND_PARTICLES.test(removed + added)) return 'grammar';
   return 'wording';
 }
@@ -218,6 +233,58 @@ export function compare(before: string, after: string): Segment[] {
   });
 }
 
+const words = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
+const HAN = /^\p{Script=Han}+$/u;
+
+/** How far the word around a position reaches: Chinese characters before `from` and after `to`. */
+function wordAround(text: string, from: number, to: number): [number, number] {
+  let [before, after] = [0, 0];
+  for (const { segment, index } of words?.segment(text) ?? []) {
+    const end = index + segment.length;
+    if (!HAN.test(segment)) continue;
+    if (index < from && end > from) before = from - index;
+    if (index < to && end > to) after = end - to;
+  }
+  return [before, after];
+}
+
+/**
+ * For display: a corrected character takes the rest of its word with it, "模[形→型]" → "[模形→模型]", as half a word
+ * is hard to read. What can be undone stays as `compare` cut it.
+ */
+export function markWords(segments: Segment[]): Segment[] {
+  const [before, after] = [segments.map((part) => part.before).join(''), segments.map((part) => part.after).join('')];
+  const marked = segments.map((part) => ({ ...part }));
+  let [left, right] = [0, 0];
+  segments.forEach((part, index) => {
+    const [fromLeft, fromRight] = [left, right];
+    left += part.before.length;
+    right += part.after.length;
+    if (part.kind !== 'wording' || part.undone || !part.before || !part.after) return;
+    const [headBefore, tailBefore] = wordAround(before, fromLeft, left);
+    const [headAfter, tailAfter] = wordAround(after, fromRight, right);
+    // Only unchanged text can move into the mark. An earlier mark may have taken it already.
+    const target = marked[index];
+    const previous = marked[index - 1];
+    const head = Math.max(headBefore, headAfter);
+    if (previous && !previous.kind && head > 0) {
+      const taken = previous.before.slice(-head);
+      previous.before = previous.after = previous.before.slice(0, -head);
+      target.before = taken + target.before;
+      target.after = taken + target.after;
+    }
+    const next = marked[index + 1];
+    const tail = Math.max(tailBefore, tailAfter);
+    if (next && !next.kind && tail > 0) {
+      const taken = next.before.slice(0, tail);
+      next.before = next.after = next.before.slice(tail);
+      target.before += taken;
+      target.after += taken;
+    }
+  });
+  return marked.filter((part) => part.before || part.after);
+}
+
 /** Finds which changes a text has and which it leaves out. Null when it says something else. */
 function matchSegments(segments: Segment[], text: string): Segment[] | null {
   const failed = new Set<string>();
@@ -256,6 +323,19 @@ export const seconds = (time: string) =>
     .split(':')
     .reduce((total, part) => total * 60 + Number(part), 0);
 
+/** How many characters of a translation can be read while the line is on screen. */
+export function readableLength(cue: Cue, targetLanguage: string): number | null {
+  const duration = seconds(cue.end) - seconds(cue.start);
+  if (!(duration > 0)) return null;
+  const speed =
+    targetLanguage === 'zh'
+      ? MAX_SPEED.chinese
+      : targetLanguage === 'ja' || targetLanguage === 'ko'
+        ? MAX_SPEED.japaneseOrKorean
+        : MAX_SPEED.latin;
+  return Math.max(1, Math.floor(duration * speed + 1e-6));
+}
+
 /** Characters per second and the most that suits this mix of scripts, if the line is faster than that. */
 function readingSpeed(cue: Cue): { speed: number; maxSpeed: number } | null {
   const text = currentText(cue).replace(/\s+/g, ' ').trim();
@@ -283,6 +363,8 @@ function describe(cue: ReviewCue): Change {
   const only = (kind: ChangeKind | null) => ({ kind, kinds: kind ? [kind] : [] });
 
   if (cue.deleted) return { ...change, ...only('deleted') };
+  // It has no original to compare with, so its text is all there is to say.
+  if (cue.added) return { ...change, ...only('added') };
   const isManual = edited !== undefined && edited !== generated && edited !== base;
   // Any decision by the user, including undoing the change, settles the question.
   const needsCheck = cue.check && !cue.check.done && edited === undefined;
@@ -327,8 +409,8 @@ export function countChanges(cues: Cue[]): Partial<Record<ChangeKind, number>> {
 }
 
 /** Goes back to the text before the AI's change. A deleted line comes back. */
-export const revertCue = (cue: Cue): Cue =>
-  cue.deleted ? { ...cue, deleted: false } : editCue(cue, changeOf(cue).base);
+export const revertCue = (cue: ReviewCue): ReviewCue =>
+  cue.deleted ? { ...cue, deleted: false } : cue.added ? cue : editCue(cue, changeOf(cue).base);
 
 /** Applies the AI's text again, dropping what replaced it. */
 export const reapplyCue = restoreCue;
@@ -344,6 +426,17 @@ function setUndone(cue: Cue, kind: EditKind, undone: boolean): Cue {
 /** Undoes one kind of the AI's edits in a line, or applies it again. The other edits stay as they are. */
 export const undoKind = (cue: Cue, kind: EditKind): Cue => setUndone(cue, kind, true);
 export const redoKind = (cue: Cue, kind: EditKind): Cue => setUndone(cue, kind, false);
+
+/** Nobody has worked on the line yet, neither the AI nor the user: its current text is only a copy of the file's. */
+export const hasNoResult = (cue: ReviewCue): boolean =>
+  !cue.deleted &&
+  !cue.check &&
+  [cue.revision, ...cue.history].every(({ generated, edited }) => generated === undefined && edited === undefined);
+
+/** Nothing stands in for the original yet. It is saved as it is. */
+export const isUnprocessed = (cue: ReviewCue): boolean =>
+  hasNoResult(cue) ||
+  (cue.revision.mode === 'translate' && cue.revision.generated === undefined && cue.revision.edited === undefined);
 
 export const keepCue = (cue: ReviewCue): ReviewCue =>
   cue.check ? { ...cue, check: { ...cue.check, done: true } } : cue;

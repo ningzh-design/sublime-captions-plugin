@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const POLL_MS = 500;
@@ -19,25 +19,35 @@ const read = (file: string) => {
   }
 };
 
+/** What the AI client should act on: the subtitles, or where the editor is shown. */
+type Topic = 'work' | 'place';
+
 /**
- * How the AI client hears that the user opened a file in the editor. An MCP server cannot start a turn, but clients
+ * How the AI client hears that the user started a run in the editor. An MCP server cannot start a turn, but clients
  * wake up when a command they left running ends. That command (`watchInbox`) looks at the file kept here.
  */
 export class Inbox {
   readonly file: string;
+  private messages = new Map<Topic, string>();
 
   constructor(directory: string) {
     this.file = path.join(directory, `${process.pid}.txt`);
   }
 
-  put(message: string) {
-    mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    writeFileSync(this.file, message, { mode: 0o600 });
+  /** A new message replaces an unread one on the same topic. */
+  put(message: string, topic: Topic = 'work') {
+    this.messages.set(topic, message);
+    this.write();
   }
 
   /** The AI client knows. */
-  clear() {
-    if (existsSync(this.file)) this.put('');
+  clear(topic: Topic = 'work') {
+    if (this.messages.delete(topic)) this.write();
+  }
+
+  private write() {
+    mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
+    writeFileSync(this.file, [...this.messages.values()].join('\n'), { mode: 0o600 });
   }
 
   get isWatched(): boolean {

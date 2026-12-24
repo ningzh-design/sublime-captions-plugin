@@ -26,6 +26,16 @@ describe('CaptionSession', () => {
     expect(currentText(session.data.cues[129])).toBe('fr 130');
   });
 
+  it('says how long a translation may be, but not a proofread line', () => {
+    const session = open(1);
+    session.startRun(translate);
+    expect(session.nextBatch()?.lines[0].max).toBe(22);
+    session.startRun({ processingMode: 'translate', targetLanguage: 'zh' });
+    expect(session.nextBatch()?.lines[0].max).toBe(8);
+    session.startRun({ processingMode: 'optimize' });
+    expect(session.nextBatch()?.lines[0]).not.toHaveProperty('max');
+  });
+
   it('returns lines the AI left out again', () => {
     const session = open();
     session.startRun(translate);
@@ -57,6 +67,43 @@ describe('CaptionSession', () => {
     session.stopRun();
     expect(currentText(session.data.cues[1])).toBe('fr 2');
     expect(session.data.cues[1].revision.status).toBe('done');
+  });
+
+  it('does finished lines again from the original, but not those the user edited', () => {
+    const session = open();
+    session.startRun({ processingMode: 'optimize' });
+    session.submit([1, 2, 3].map((id) => ({ id, text: `new ${id}` })));
+    session.applyPatch({ cues: [editCue(session.data.cues[1], 'mine')] });
+    expect(session.startRun({ processingMode: 'optimize' }).queued).toBe(0);
+    expect(session.startRun({ processingMode: 'optimize', redo: true }).queued).toBe(2);
+    expect(session.nextBatch()?.lines.map(({ text }) => text)).toEqual(['line number 1', 'line number 3']);
+    session.stopRun();
+    expect(session.data.cues.map(currentText)).toEqual(['new 1', 'mine', 'new 3']);
+  });
+
+  it('keeps names and wishes for the file, and those for a few lines apart', () => {
+    const session = open();
+    session.setNotes({ terms: 'SubLime', wishes: 'casual' });
+    session.startRun({ processingMode: 'optimize', lineIds: [1], wishes: 'shorter', userContext: 'SubLime\nNing' });
+    expect(session.data.context).toMatchObject({
+      userContext: 'SubLime\nNing',
+      wishes: 'casual',
+      lineWishes: 'shorter',
+    });
+    session.startRun({ processingMode: 'optimize' });
+    expect(session.data.context).toMatchObject({ userContext: 'SubLime\nNing', wishes: 'casual' });
+    expect(session.data.context.lineWishes).toBeUndefined();
+  });
+
+  it('corrects earlier results during a run, but not lines that are the user’s', () => {
+    const session = open(4);
+    session.startRun({ processingMode: 'optimize' });
+    session.submit([1, 2, 3].map((id) => ({ id, text: `Lee ${id}` })));
+    session.applyPatch({ cues: [editCue(session.data.cues[1], 'mine')] });
+    expect(session.correct([1, 2, 4].map((id) => ({ id, text: `Li ${id}` })))).toEqual([1]);
+    expect(session.data.cues.map(currentText)).toEqual(['Li 1', 'mine', 'Lee 3', 'line number 4']);
+    expect(session.data.cues[0].revision.edited).toBeUndefined();
+    expect(session.remaining).toBe(1);
   });
 
   it('ignores ids that are not waiting', () => {

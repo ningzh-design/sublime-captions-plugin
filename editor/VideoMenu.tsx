@@ -1,29 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckIcon, ChevronDownIcon } from '../components/ui/Icons';
+import { CheckIcon } from '../components/ui/Icons';
 import { Menu } from '../components/ui/Menu';
 import type { MediaChoice } from '../src/messages';
+import { FolderIcon, VideoIcon } from './icons';
 import { chooseVideo, closePlayer, openPlayer, usePlayer } from './player';
 import { fetchVideos, linkFile, linkVideo } from './sync';
 import { useText } from './text';
 
-const pill = 'h-9 inline-flex items-center rounded-full text-l5 font-medium transition-colors';
+const pill = 'h-9 inline-flex items-center rounded-full text-l5 sm:text-l3 font-medium transition-colors';
 const segment = 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600';
 const itemClasses =
   'w-full px-3 py-2 flex items-center gap-2.5 rounded-lg text-left text-l5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors';
-
-const VideoIcon: React.FC = () => (
-  <svg
-    aria-hidden="true"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={2}
-    className="w-4 h-4 flex-shrink-0"
-  >
-    <rect x="2.5" y="6" width="12.5" height="12" rx="2.5" />
-    <path strokeLinejoin="round" d="m15 11 6-3.5v9L15 13" />
-  </svg>
-);
 
 /** Cut in the middle: versions of a video usually differ at the end of the name. */
 export const FileName: React.FC<{ name: string }> = ({ name }) => {
@@ -44,7 +31,7 @@ const clock = (duration: number) => {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`;
 };
 
-/** Shows or hides the video, and links another one: from the folder of the subtitles or from anywhere else. */
+/** Shows or hides the video. The menu links one, or another one when asked for in the video window: from the folder of the subtitles or from anywhere else. */
 export const VideoMenu: React.FC = () => {
   const text = useText();
   const media = usePlayer((state) => state.media);
@@ -70,41 +57,37 @@ export const VideoMenu: React.FC = () => {
   const isOnlyHere = media?.src.startsWith('blob:') ?? false;
   const notes = { fits: text.lengthFits, long: text.lengthLong, short: text.lengthShort, unknown: '' };
 
-  const trigger = {
-    ref: triggerRef,
-    type: 'button' as const,
-    'aria-haspopup': 'menu' as const,
-    'aria-expanded': isChoosing,
-    onClick: () => chooseVideo(!isChoosing),
-  };
-
   return (
-    <div className="relative flex-shrink-0">
+    <div className="relative flex-shrink-0 max-[579px]:ml-auto">
       {media ? (
-        <div className="flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm">
-          <button
-            type="button"
-            aria-label={isOpen ? text.hideVideo : text.showVideo}
-            title={media.name}
-            onClick={isOpen ? closePlayer : openPlayer}
-            className={`${pill} ${segment} gap-1.5 pl-3 sm:pl-4 pr-2`}
-          >
-            <VideoIcon />
-            <span className="hidden min-[560px]:inline">{isOpen ? text.hideVideo : text.showVideo}</span>
-          </button>
-          <button
-            {...trigger}
-            aria-label={text.otherVideo}
-            title={text.otherVideo}
-            className={`${pill} ${segment} px-2.5`}
-          >
-            <ChevronDownIcon aria-hidden="true" className="w-3 h-3 opacity-80" />
-          </button>
-        </div>
+        // Another file is chosen in the video window, where the video is.
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-label={isOpen ? text.hideVideo : text.showVideo}
+          title={`${isOpen ? text.hideVideo : text.showVideo} · ${media.name}`}
+          onClick={isOpen ? closePlayer : openPlayer}
+          className={`${pill} relative w-9 justify-center shadow-sm ${isOpen ? 'bg-slate-300 dark:bg-slate-500 text-slate-900 dark:text-white' : `bg-white dark:bg-slate-700 ${segment}`}`}
+        >
+          <VideoIcon isLinked />
+          {/* A small badge as in Material 3: 6px, no outline, at the top trailing corner of the icon. */}
+          <span
+            aria-hidden="true"
+            className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-primary-600 dark:bg-primary-400"
+          />
+        </button>
       ) : (
-        <button {...trigger} className={`${pill} ${segment} gap-1.5 px-3 sm:px-4 bg-white dark:bg-slate-700 shadow-sm`}>
-          <VideoIcon />
-          {text.linkVideo}
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={isChoosing}
+          onClick={() => chooseVideo(!isChoosing)}
+          title={text.linkVideo}
+          className={`${pill} ${segment} gap-1.5 px-3 sm:px-4 bg-white dark:bg-slate-700 shadow-sm`}
+        >
+          <VideoIcon isLinked={false} />
+          <span className="max-[479px]:sr-only">{text.linkVideo}</span>
         </button>
       )}
 
@@ -159,9 +142,7 @@ export const VideoMenu: React.FC = () => {
             onClick={() => inputRef.current?.click()}
             className={`${itemClasses} ${choices.length > 0 || isOnlyHere ? 'mt-1' : ''}`}
           >
-            <span className="w-4 h-4 flex-shrink-0 text-center leading-4" aria-hidden="true">
-              …
-            </span>
+            <FolderIcon />
             <span className="min-w-0 flex-1">
               {text.pickVideo}
               <span className="block text-l4 text-slate-500 dark:text-slate-400">{text.dropHint}</span>

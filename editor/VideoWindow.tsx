@@ -1,10 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CollapseIcon, ExpandIcon, XMarkIcon } from '../components/ui/Icons';
+import { CollapseIcon, ExpandIcon, PlusIcon, XMarkIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
 import { currentText } from '../domain/subtitle/cueOps';
 import { useEditorStore } from './store';
 import { compareLength, lastEnd } from '../src/length';
-import { attachVideo, chooseVideo, closePlayer, usePlayer } from './player';
+import { PlayerSettings, useCaptionStyle } from './PlayerSettings';
+import { savedVideoWidth, saveVideoWidth } from './preferences';
+import { estimateEnd, formatTime } from './lineTime';
+import {
+  attachVideo,
+  chooseVideo,
+  closePlayer,
+  pauseVideo,
+  timesOf,
+  useMakesRoom,
+  usePlayer,
+  videoTime,
+} from './player';
+import { useConnection } from './sync';
 import { useText } from './text';
 import { FileName } from './VideoMenu';
 
@@ -15,11 +28,47 @@ const AT_EDGE = 64;
 const KEY_STEP = 24;
 /** Header and caption, for keeping the window on screen. */
 const FRAME_HEIGHT = 96;
+/** Widths the enlarge button switches between, and the least that keeps the buttons usable. */
+const WIDTHS = { wide: { min: 220, small: 340, large: 600 }, upright: { min: 160, small: 180, large: 320 } };
 /** Files that should have a picture; without one, the browser does not know the video codec. */
 const VIDEO_NAME = /\.(mp4|m4v|mov|webm|mkv)$/i;
 
 const buttonClasses =
   'flex-shrink-0 p-1.5 rounded-full text-slate-300 hover:text-white hover:bg-white/15 transition-colors';
+
+/** A button with words, in the place of the caption. On the picture it needs a ground of its own to be read. */
+const addClasses =
+  'pointer-events-auto inline-flex items-center gap-1 pl-2 pr-3 py-1 rounded-full bg-slate-900/80 ring-1 ring-white/20 text-l4 font-medium text-slate-100 hover:text-white hover:bg-slate-700 transition-colors';
+
+/** Opens the form for a new line at the picture the video stands at. The list shows the form. */
+function addLineHere() {
+  pauseVideo();
+  const time = videoTime();
+  if (time === null) return;
+  const store = useEditorStore.getState();
+  if (store.inserting) return;
+  // The marked line can be behind the picture, for example after a stretch was played, so the time itself decides.
+  const isTaken = store.cues.some((cue) => {
+    const [start, end] = timesOf(cue);
+    return !cue.deleted && start <= time && time < end;
+  });
+  if (isTaken) return;
+  // Text that is being typed in another line is kept.
+  store.saveEdit();
+  const { cues } = useEditorStore.getState();
+  // The file's order, which is the order of time, decides where the form stands.
+  let after = 0;
+  for (const cue of cues) if (timesOf(cue)[0] <= time) after = cue.id;
+  useEditorStore.setState({
+    inserting: {
+      after,
+      start: formatTime(time),
+      end: formatTime(estimateEnd(time, '', cues)),
+      text: '',
+      isEndSet: false,
+    },
+  });
+}
 
 const moves: Record<string, [number, number]> = {
   ArrowLeft: [-KEY_STEP, 0],
@@ -28,8 +77,19 @@ const moves: Record<string, [number, number]> = {
   ArrowDown: [0, KEY_STEP],
 };
 
+/** Which way an edge or corner moves outwards. They reach a little out of the window, clear of its buttons. The top left corner is a button, for the keyboard. */
+const grips: { x: -1 | 0 | 1; y: -1 | 0 | 1; className: string }[] = [
+  { x: 0, y: -1, className: '-top-1 inset-x-3 h-2 cursor-ns-resize' },
+  { x: 0, y: 1, className: '-bottom-1 inset-x-3 h-2 cursor-ns-resize' },
+  { x: -1, y: 0, className: '-left-1 inset-y-3 w-2 cursor-ew-resize' },
+  { x: 1, y: 0, className: '-right-1 inset-y-3 w-2 cursor-ew-resize' },
+  { x: 1, y: -1, className: '-top-1 -right-1 w-4 h-4 cursor-nesw-resize' },
+  { x: -1, y: 1, className: '-bottom-1 -left-1 w-4 h-4 cursor-nesw-resize' },
+  { x: 1, y: 1, className: '-bottom-1 -right-1 w-4 h-4 cursor-nwse-resize' },
+];
+
 /**
- * The video in a small window above the list. It can be moved, enlarged or sent out of the browser.
+ * The video in a small window above the list. It can be moved, resized or sent out of the browser.
  * In a narrow window it would cover what the user decides on, so there it has a place of its own over the list.
  */
 export const VideoWindow: React.FC = () => {
@@ -41,34 +101,106 @@ export const VideoWindow: React.FC = () => {
 const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
   const text = useText();
   const isOpen = usePlayer((state) => state.isOpen);
+  const isPlaying = usePlayer((state) => state.isPlaying);
   const activeId = usePlayer((state) => state.activeId);
   const caption = useEditorStore((state) => {
     const cue = activeId === null ? undefined : state.cues.find((item) => item.id === activeId);
     return cue && !cue.deleted ? currentText(cue) : '';
   });
+  const isAss = useEditorStore((state) => state.document?.format === 'ass');
+  const isInserting = useEditorStore((state) => state.inserting !== null);
+  const online = useConnection((state) => state.online);
   const videoRef = useRef<HTMLVideoElement>(null);
   const windowRef = useRef<HTMLElement>(null);
   const grabbed = useRef<{ x: number; y: number } | null>(null);
+  const resizing = useRef<{
+    x: number;
+    y: number;
+    startX: number;
+    startY: number;
+    start: { box: DOMRect; frame: number };
+    /** Null until the pointer moves: a click changes nothing. */
+    width: number | null;
+  } | null>(null);
+  const [isResizing, setIsResizing] = useState(false);
   // Measured from the bottom right corner, so the window stays put when the browser is resized.
   const [corner, setCorner] = useState(HOME);
-  const [isLarge, setIsLarge] = useState(false);
   /** Width by height; null for sound without a picture. */
   const [aspect, setAspect] = useState<number | null>(16 / 9);
   const [problem, setProblem] = useState<'unplayable' | 'noPicture' | 'short' | 'long' | null>(null);
+  /** Before the video is read, it has no time to add a line at. */
+  const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => attachVideo(videoRef.current!), []);
 
+  const captionStyle = useCaptionStyle();
+  const isOnPicture = aspect !== null && problem !== 'unplayable' && captionStyle.position !== 'below';
+
   const isUpright = aspect !== null && aspect < 1;
-  const width = isUpright ? (isLarge ? 320 : 180) : isLarge ? 600 : 340;
+  const widths = isUpright ? WIDTHS.upright : WIDTHS.wide;
+  const [chosen, setChosen] = useState(() => ({ wide: savedVideoWidth(false), upright: savedVideoWidth(true) }));
+  const width = (aspect !== null && chosen[isUpright ? 'upright' : 'wide']) || widths.small;
+  const isLarge = width > (widths.small + widths.large) / 2;
   const isBeside = aspect !== null && !isLarge;
   const height = (aspect === null ? 40 : width / aspect) + FRAME_HEIGHT;
 
-  // An upright video is as high as several lines and would cover what the user decides on, so the list makes room.
-  const reserved = isOpen && isUpright && !isLarge && corner.right <= AT_EDGE ? width + corner.right : 0;
+  // Enlarged, the video is what the user looks at, and it would leave too little of the list.
+  const makesRoom = useMakesRoom();
+  const reserved = isOpen && makesRoom && !isLarge && corner.right <= AT_EDGE ? width + corner.right : 0;
+  // The lines would wrap anew with every step of a drag, so they wait for its end.
   useEffect(() => {
-    usePlayer.setState({ reserved });
-    return () => usePlayer.setState({ reserved: 0 });
-  }, [reserved]);
+    if (!isResizing) usePlayer.setState({ reserved });
+  }, [reserved, isResizing]);
+  useEffect(() => () => usePlayer.setState({ reserved: 0 }), []);
+
+  const setWidth = (next: number) => setChosen({ ...chosen, [isUpright ? 'upright' : 'wide']: next });
+  const keepWidth = (next: number) => {
+    setWidth(next);
+    saveVideoWidth(isUpright, next);
+  };
+
+  const measure = () => {
+    const box = windowRef.current!.getBoundingClientRect();
+    return { box, frame: box.height - videoRef.current!.getBoundingClientRect().height };
+  };
+
+  /** The nearest width that fits when the window grows this way while the opposite side stays where it is. */
+  const fit = (wanted: number, x: number, y: number, { box, frame }: ReturnType<typeof measure>) => {
+    const across = x < 0 ? box.right : x > 0 ? window.innerWidth - box.left : window.innerWidth - MARGIN;
+    const down = y < 0 ? box.bottom : y > 0 ? window.innerHeight - box.top : window.innerHeight - MARGIN;
+    const highest = (down - MARGIN - Math.max(frame, FRAME_HEIGHT)) * aspect!;
+    return Math.round(Math.max(widths.min, Math.min(wanted, across - MARGIN, highest)));
+  };
+
+  const resize = (event: React.PointerEvent) => {
+    if (!resizing.current) return;
+    const { x, y, startX, startY, start } = resizing.current;
+    // The picture keeps its shape, so only the way along the diagonal counts.
+    const [ax, ay] = [Math.abs(x), Math.abs(y) / aspect!];
+    const along = x * (event.clientX - startX) * ax + y * (event.clientY - startY) * ay;
+    const next = fit(start.box.width + along / (ax * ax + ay * ay), x, y, start);
+    resizing.current.width = next;
+    setWidth(next);
+    setCorner((current) => ({
+      right: x > 0 ? window.innerWidth - start.box.left - next : current.right,
+      bottom: y > 0 ? window.innerHeight - start.box.top - start.frame - next / aspect! : current.bottom,
+    }));
+  };
+
+  const gripHandlers = (x: -1 | 0 | 1, y: -1 | 0 | 1) => ({
+    onPointerDown: (event: React.PointerEvent) => {
+      if (event.button !== 0) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      resizing.current = { x, y, startX: event.clientX, startY: event.clientY, start: measure(), width: null };
+      setIsResizing(true);
+    },
+    onPointerMove: resize,
+    onLostPointerCapture: () => {
+      if (resizing.current?.width) keepWidth(resizing.current.width);
+      resizing.current = null;
+      setIsResizing(false);
+    },
+  });
 
   const move = (dx: number, dy: number) => {
     const box = windowRef.current!.getBoundingClientRect();
@@ -81,7 +213,9 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
   };
 
   const readMetadata = (video: HTMLVideoElement) => {
+    setIsLoaded(true);
     setAspect(video.videoWidth > 0 ? video.videoWidth / video.videoHeight : null);
+    usePlayer.setState({ isUpright: video.videoWidth < video.videoHeight });
     if (video.videoWidth === 0 && VIDEO_NAME.test(name)) return setProblem('noPicture');
     const { cues } = useEditorStore.getState();
     const length = compareLength(lastEnd(cues), video.duration);
@@ -95,6 +229,15 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
     long: text.videoLong,
   };
 
+  // Only while the video stands still: while it runs, the button would come and go between the lines.
+  const canAdd = isLoaded && problem === null && !isPlaying && activeId === null && !isAss && online && !isInserting;
+  const addButton = (
+    <button type="button" onClick={addLineHere} className={addClasses}>
+      <PlusIcon className="w-3.5 h-3.5" />
+      {text.addHere}
+    </button>
+  );
+
   // Refused before the first picture is loaded; pressing again works.
   const floatAboveApps = () => void videoRef.current!.requestPictureInPicture().catch(() => {});
 
@@ -105,12 +248,13 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
       hidden={!isOpen}
       style={
         {
-          '--width': `${width}px`,
+          // Also in a browser window that has become smaller, the whole picture shows.
+          '--width': `max(${widths.min}px, min(${width}px, 100vw - ${2 * MARGIN}px, (100dvh - ${FRAME_HEIGHT + 2 * MARGIN}px) * ${aspect ?? 100}))`,
           '--right': `max(${MARGIN}px, min(${corner.right}px, 100vw - ${width + MARGIN}px))`,
           '--bottom': `max(${MARGIN}px, min(${corner.bottom}px, 100dvh - ${Math.round(height) + MARGIN}px))`,
         } as React.CSSProperties
       }
-      className={`max-sm:mx-4 max-sm:mb-2 max-sm:flex-shrink-0 sm:fixed sm:z-40 sm:w-[var(--width)] sm:right-[var(--right)] sm:bottom-[var(--bottom)] sm:max-w-[calc(100vw-24px)] rounded-[16px] overflow-hidden bg-slate-900 text-white sm:shadow-2xl ring-1 ring-white/10 ${
+      className={`max-sm:mx-4 max-sm:mb-2 max-sm:flex-shrink-0 sm:fixed sm:z-40 sm:w-[var(--width)] sm:right-[var(--right)] sm:bottom-[var(--bottom)] rounded-[16px] max-sm:overflow-hidden bg-slate-900 text-white sm:shadow-2xl ring-1 ring-white/10 ${
         // The picture on the left, the rest beside it.
         isOpen && isBeside ? 'max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:grid-rows-[auto_auto_1fr]' : ''
       }`}
@@ -140,26 +284,21 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
         >
           <FileName name={name} />
         </button>
-        {/* Beside the picture there is no room for a name; the video menu has it. */}
+        {/* Beside the picture there is no room for a name; the button in the toolbar has it. */}
         <p className="sm:hidden flex-1 min-w-0 px-2 py-1.5 text-l4 text-slate-300 truncate">
           {!isBeside && <FileName name={name} />}
         </p>
-        {aspect !== null && document.pictureInPictureEnabled && (
-          <IconButton label={text.floatVideo} onClick={floatAboveApps} className={buttonClasses}>
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="w-4 h-4">
-              <path
-                strokeWidth={2}
-                strokeLinejoin="round"
-                d="M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h5"
-              />
-              <rect x="13" y="13" width="9" height="7" rx="1.5" fill="currentColor" stroke="none" />
-            </svg>
-          </IconButton>
-        )}
+        <PlayerSettings
+          windowRef={windowRef}
+          hasPicture={aspect !== null}
+          isBeside={isBeside}
+          onFloat={aspect !== null && document.pictureInPictureEnabled ? floatAboveApps : undefined}
+          className={buttonClasses}
+        />
         {aspect !== null && (
           <IconButton
             label={isLarge ? text.smallerVideo : text.largerVideo}
-            onClick={() => setIsLarge(!isLarge)}
+            onClick={() => keepWidth(isLarge ? widths.small : widths.large)}
             className={buttonClasses}
           >
             {isLarge ? <CollapseIcon className="w-4 h-4" /> : <ExpandIcon className="w-4 h-4" />}
@@ -170,19 +309,47 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
         </IconButton>
       </div>
 
-      {/* The current line is shown below the picture, where the controls do not cover it. */}
-      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-      <video
-        ref={videoRef}
-        src={src}
-        controls
-        playsInline
-        preload="metadata"
-        onLoadedMetadata={(event) => readMetadata(event.currentTarget)}
-        onError={() => setProblem('unplayable')}
-        style={{ aspectRatio: aspect ?? undefined }}
-        className={`block w-full bg-black ${aspect === null ? 'h-10' : 'max-h-[60dvh] max-sm:max-h-[34dvh]'} ${isBeside ? 'max-sm:w-auto max-sm:h-28 max-sm:max-w-[55vw] max-sm:col-start-1 max-sm:row-start-1 max-sm:row-span-3' : ''} ${problem === 'unplayable' ? 'hidden' : ''}`}
-      />
+      <div
+        className={`group/picture relative ${isBeside ? 'max-sm:col-start-1 max-sm:row-start-1 max-sm:row-span-3' : ''}`}
+      >
+        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+        <video
+          ref={videoRef}
+          src={src}
+          controls
+          playsInline
+          preload="metadata"
+          onLoadedMetadata={(event) => readMetadata(event.currentTarget)}
+          onError={() => setProblem('unplayable')}
+          style={{ aspectRatio: aspect ?? undefined }}
+          className={`block w-full bg-black ${aspect === null ? 'h-10' : 'max-sm:max-h-[34dvh]'} ${isBeside ? 'max-sm:w-auto max-sm:h-28 max-sm:max-w-[55vw]' : ''} ${problem === 'unplayable' ? 'hidden' : ''}`}
+        />
+        {isOnPicture && caption && (
+          <p
+            style={captionStyle.css}
+            // The controls show while the video stands still or is pointed at, and take up the lower edge.
+            className={`${isBeside ? 'max-sm:hidden' : ''} absolute inset-x-2 pointer-events-none text-center font-medium whitespace-pre-line break-words [text-shadow:0_0_2px_#000,0_0_4px_#000,0_1px_6px_#000] transition-[bottom] motion-reduce:transition-none ${
+              captionStyle.position === 'top'
+                ? 'top-2'
+                : isPlaying
+                  ? 'bottom-3 group-hover/picture:bottom-20 group-has-[:focus-visible]/picture:bottom-20'
+                  : 'bottom-20'
+            }`}
+          >
+            {caption}
+          </p>
+        )}
+        {/* Where the caption would be, clear of the controls, which show while the video stands still. */}
+        {isOnPicture && canAdd && (
+          <div
+            className={`${isBeside ? 'max-sm:hidden' : ''} absolute inset-x-2 flex justify-center pointer-events-none ${
+              captionStyle.position === 'top' ? 'top-2' : 'bottom-20'
+            }`}
+          >
+            {addButton}
+          </div>
+        )}
+      </div>
 
       {problem && (
         <div role="status" className="px-3 pt-2 text-l4 text-amber-200">
@@ -196,9 +363,48 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
           </button>
         </div>
       )}
-      <p className="min-h-[44px] max-h-24 overflow-y-auto px-3 py-2 text-center text-sm font-medium whitespace-pre-line break-words">
-        {caption}
-      </p>
+      {/* Below the picture, the controls never cover it. A small one in a narrow window has no room for it. */}
+      {(!isOnPicture || isBeside) &&
+        (canAdd ? (
+          // As high as an empty caption, so the window keeps its size.
+          <div className={`${isOnPicture ? 'sm:hidden' : ''} min-h-[44px] flex items-center justify-center px-3 py-2`}>
+            {addButton}
+          </div>
+        ) : (
+          <p
+            style={captionStyle.css}
+            className={`${isOnPicture ? 'sm:hidden' : ''} min-h-[44px] max-h-24 overflow-y-auto px-3 py-2 text-center font-medium whitespace-pre-line break-words`}
+          >
+            {caption}
+          </p>
+        ))}
+
+      {aspect !== null && (
+        <>
+          {grips.map(({ x, y, className }) => (
+            <div
+              key={`${x} ${y}`}
+              aria-hidden="true"
+              {...gripHandlers(x, y)}
+              className={`max-sm:hidden absolute touch-none ${className}`}
+            />
+          ))}
+          <button
+            type="button"
+            aria-label={text.resizeVideo}
+            title={text.resizeVideo}
+            {...gripHandlers(-1, -1)}
+            onKeyDown={(event) => {
+              const step = moves[event.key];
+              if (!step) return;
+              event.preventDefault();
+              // As if the key moved this corner.
+              keepWidth(fit(width - step[0] - step[1], -1, -1, measure()));
+            }}
+            className="max-sm:hidden absolute -top-1 -left-1 w-5 h-5 rounded-tl-[16px] cursor-nwse-resize touch-none"
+          />
+        </>
+      )}
     </section>
   );
 };

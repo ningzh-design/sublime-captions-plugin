@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import type { Cue } from '../domain/subtitle/model';
 import { useEditorStore } from './store';
+import { savedMakesRoom, saveMakesRoom } from './preferences';
 import { changeOf, seconds } from '../src/changes';
+import type { View } from '../src/messages';
 
 /** Subtitle times are often a little tight, so a line is played with some sound around it, up to its neighbours. */
 const PADDING = 0.3;
@@ -20,8 +22,9 @@ interface PlayerState {
   isReviewing: boolean;
   /** The menu for linking a video is open. */
   isChoosing: boolean;
-  /** Room the list leaves for an upright video on its right, in pixels. */
+  /** Room the list leaves for the video on its right, in pixels. */
   reserved: number;
+  isUpright: boolean;
 }
 
 const nothing = {
@@ -33,8 +36,23 @@ const nothing = {
   isReviewing: false,
   isChoosing: false,
   reserved: 0,
+  isUpright: false,
 };
 export const usePlayer = create<PlayerState>()(() => nothing);
+
+/** The user's choice whether the list makes room for the video, for every video; null until they have decided. */
+const useRoom = create<{ makesRoom: boolean | null }>()(() => ({ makesRoom: savedMakesRoom() }));
+
+/** An upright video is as high as several lines and would cover what the user decides on, so there it is the default. */
+export function useMakesRoom(): boolean {
+  const isUpright = usePlayer((state) => state.isUpright);
+  return useRoom((state) => state.makesRoom) ?? isUpright;
+}
+
+export function setMakesRoom(makesRoom: boolean) {
+  saveMakesRoom(makesRoom);
+  useRoom.setState({ makesRoom });
+}
 
 let video: HTMLVideoElement | null = null;
 let line: { start: number; end: number } | null = null;
@@ -102,6 +120,7 @@ export function attachVideo(element: HTMLVideoElement) {
     // Jumping with the video's own controls leaves the line.
     if (line && (element.currentTime < line.start - 0.05 || element.currentTime > line.end)) setLine(null);
     if (!line) findLine();
+    seekListeners.forEach((listener) => listener(element.currentTime));
   };
   // While the picture floats above other apps, the window would only be in the way.
   const onFloat = () => usePlayer.setState({ isOpen: false });
@@ -209,6 +228,37 @@ useEditorStore.subscribe((state, previous) => {
   if (state.cues !== previous.cues) continueReview(state.cues, previous.cues);
 });
 
+/** Where the video stands, in seconds; null without a video. */
+export const videoTime = (): number | null => video?.currentTime ?? null;
+
+/** Shows the picture at a time, without playing. Used to set the time of an added line by eye. */
+export function showTime(time: number) {
+  if (!video) return;
+  video.pause();
+  setLine(null);
+  video.currentTime = Math.max(0, time);
+  usePlayer.setState(!wasClosed && !document.pictureInPictureElement ? { isOpen: true } : {});
+}
+
+/** Plays a stretch that is no line yet, and stops at its end. */
+export function playStretch(start: number, end: number) {
+  if (!video) return;
+  setLine({ start: Math.max(0, start), end });
+  usePlayer.setState({ activeId: null, ...(!wasClosed && !document.pictureInPictureElement && { isOpen: true }) });
+  video.currentTime = line!.start;
+  void video.play().catch(() => {});
+}
+
+export const pauseVideo = () => video?.pause();
+
+const seekListeners = new Set<(time: number) => void>();
+
+/** Tells where the video was moved to, by its own progress bar or otherwise. Returns how to stop listening. */
+export function watchSeeking(listener: (time: number) => void): () => void {
+  seekListeners.add(listener);
+  return () => void seekListeners.delete(listener);
+}
+
 export function openPlayer() {
   // Leaving picture-in-picture brings the window back.
   if (document.pictureInPictureElement) return void document.exitPictureInPicture();
@@ -222,6 +272,30 @@ export function closePlayer() {
   usePlayer.setState({ isOpen: false, isReviewing: false });
 }
 
+/** For another browser: whether the video shows and where it stands. */
+export function playerView(): View['video'] {
+  const { media, isOpen } = usePlayer.getState();
+  if (!media) return null;
+  return {
+    isOpen,
+    time: video?.currentTime ?? 0,
+    makesRoom: useRoom.getState().makesRoom,
+    ...(media.src.startsWith('blob:') && { local: media.name }),
+  };
+}
+
+/** Shows the video as it was elsewhere, but paused: browsers do not let a page start with sound. */
+export function restorePlayer({ isOpen, time, makesRoom }: NonNullable<View['video']>) {
+  if (typeof makesRoom === 'boolean') setMakesRoom(makesRoom);
+  if (!usePlayer.getState().media) return;
+  usePlayer.setState({ isOpen });
+  const element = video;
+  if (!element || time === 0) return;
+  const seek = () => void (element.currentTime = time);
+  if (element.readyState > 0) seek();
+  else element.addEventListener('loadedmetadata', seek, { once: true });
+}
+
 export const chooseVideo = (isChoosing: boolean) => usePlayer.setState({ isChoosing });
 
 export function setMedia(media: PlayerState['media'], isOpen = false) {
@@ -231,5 +305,5 @@ export function setMedia(media: PlayerState['media'], isOpen = false) {
   usePlayer.setState({ ...nothing, media, isOpen });
 }
 
-/** A video picked in the editor stays in this tab: the file is not copied or sent anywhere. */
+/** For a video the server cannot find on the disk. It stays in this tab: the file is not copied or sent anywhere. */
 export const pickMedia = (file: File) => setMedia({ src: URL.createObjectURL(file), name: file.name }, true);

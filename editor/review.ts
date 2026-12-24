@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { currentText, editCue } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
-import { useEditorStore } from './store';
-import { changeOf, keepCue, revertCue, type ReviewCue } from '../src/changes';
+import { useEditorStore, type Inserting } from './store';
+import { changeOf, keepCue, revertCue, seconds, type ReviewCue } from '../src/changes';
+import { estimateEnd, formatTime } from './lineTime';
 import { isWaiting, nextWaiting, playLine, usePlayer } from './player';
 import { updateCues, useConnection } from './sync';
 
@@ -39,7 +40,7 @@ export function choicesOf(cue: ReviewCue): Choice[] {
 }
 
 /** Brings a line into view and gives it the keyboard. */
-function goTo(id: number) {
+export function goTo(id: number) {
   setCurrent(id);
   // Settled lines leave the list first.
   requestAnimationFrame(() => {
@@ -73,7 +74,9 @@ export function settle(id: number, update: () => void) {
 export function leaveEdit(nextId?: number) {
   const { cues, editing } = useEditorStore.getState();
   const before = cues.find((cue) => cue.id === editing?.id);
-  const next = cues.find((cue) => cue.id === nextId);
+  const wanted: ReviewCue | undefined = cues.find((cue) => cue.id === nextId);
+  // An added line has times of its own to change, so it opens as the form it was made with.
+  const next = wanted?.added ? undefined : wanted;
   const isChanged = before !== undefined && editing !== null && editing.text !== currentText(before);
   const after = isChanged ? editCue(before, editing.text) : before;
   if (isChanged && after && isWaiting(before) && !isWaiting(after))
@@ -81,7 +84,57 @@ export function leaveEdit(nextId?: number) {
   useEditorStore.setState({
     editing: next ? { id: next.id, text: currentText(next) } : null,
     ...(isChanged && after && { cues: cues.map((cue) => (cue === before ? after : cue)) }),
+    ...(wanted?.added && canAddLines() && { inserting: formOf(wanted) }),
   });
+}
+
+/** The server takes no line while it cannot be reached, and ASS files cannot take new lines yet. */
+const canAddLines = () => useConnection.getState().online && useEditorStore.getState().document?.format !== 'ass';
+
+const formOf = (cue: ReviewCue): Inserting => ({
+  id: cue.id,
+  after: cue.id,
+  start: cue.start,
+  end: cue.end,
+  text: currentText(cue),
+  isEndSet: true,
+});
+
+/** Opens the form for a line that was added, with its text and its times. */
+export function editAdded(cue: ReviewCue) {
+  if (!canAddLines()) return;
+  // What was typed into another line is kept first.
+  leaveEdit();
+  useEditorStore.setState({ inserting: formOf(cue) });
+}
+
+/** The lead a line put above another one gets, and what it gets when nothing is said before it. */
+const LEAD = 0.5;
+const FIRST_LEAD = 2;
+
+/**
+ * Opens the form for a line the file misses, below or above a line of the list; without a line, before the first.
+ * It starts where the line above it ends, and above a line shortly before that one.
+ */
+export function startInsert(anchor: ReviewCue | null, where: 'below' | 'above' = 'below') {
+  if (!canAddLines()) return;
+  leaveEdit();
+  const { cues } = useEditorStore.getState();
+  const previous = anchor && where === 'above' ? cues[cues.findIndex((cue) => cue.id === anchor.id) - 1] : undefined;
+  let after = 0;
+  let start = formatTime(0);
+  if (anchor && where === 'below') {
+    after = anchor.id;
+    start = anchor.end;
+  } else if (anchor) {
+    const anchorStart = seconds(anchor.start);
+    after = previous?.id ?? 0;
+    start = formatTime(
+      Math.max(0, previous ? Math.min(seconds(previous.end), anchorStart - LEAD) : anchorStart - FIRST_LEAD),
+    );
+  }
+  const end = formatTime(estimateEnd(seconds(start), '', cues));
+  useEditorStore.setState({ inserting: { after, start, end, text: '', isEndSet: false } });
 }
 
 export function choose(cue: ReviewCue, { text }: Choice) {
@@ -106,9 +159,16 @@ export function undoDecision() {
 
 /**
  * Arrow keys move between lines and E edits one: the line that has the focus or, while deciding, the one in turn.
- * There, number keys choose too. Cmd/Ctrl+Z takes the last decision back.
+ * There, number keys choose too. Cmd/Ctrl+Z takes the last decision back. Where lines can be added, I adds one below
+ * that line and Shift+I one above it.
  */
-export function handleReviewKey(event: KeyboardEvent, shown: ReviewCue[], currentId: number | undefined) {
+export function handleReviewKey(
+  event: KeyboardEvent,
+  shown: ReviewCue[],
+  currentId: number | undefined,
+  canEdit = true,
+  canInsert = false,
+) {
   if (!useConnection.getState().online) return;
   const target = event.target as HTMLElement;
   // Menus, panels and the video have keys of their own.
@@ -132,9 +192,15 @@ export function handleReviewKey(event: KeyboardEvent, shown: ReviewCue[], curren
     if (next) goTo(next.id);
     return;
   }
-  if (event.key.toLowerCase() === 'e' && !shown[index].deleted) {
+  if (event.key.toLowerCase() === 'e' && canEdit && !shown[index].deleted) {
     event.preventDefault();
     leaveEdit(shown[index].id);
+    return;
+  }
+  // A form that is open may have text in it, which another one would replace.
+  if (event.key.toLowerCase() === 'i' && canInsert && !useEditorStore.getState().inserting) {
+    event.preventDefault();
+    startInsert(shown[index], event.shiftKey ? 'above' : 'below');
     return;
   }
   const choice = isList && /^[1-9]$/.test(event.key) && !event.repeat && choicesOf(shown[index])[Number(event.key) - 1];

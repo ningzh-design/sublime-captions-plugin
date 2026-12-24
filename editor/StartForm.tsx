@@ -1,0 +1,277 @@
+import React, { useId } from 'react';
+import { ChevronDownIcon, ChevronRightIcon } from '../components/ui/Icons';
+import { ChatIcon } from './icons';
+import { TRANSLATION_LANGUAGES } from '../shared/languages';
+import type { ReviewCue } from '../src/changes';
+import type { RunOptions } from '../src/messages';
+import { useEditorStore } from './store';
+import { dropNotes } from './sync';
+import { LANGUAGE_NAMES, useText } from './text';
+
+/** Traditional Chinese is not a language of its own in the run settings, but it is a choice here. */
+const TRADITIONAL = 'zh-Hant';
+
+export const labelClasses = 'text-slate-600 dark:text-slate-300';
+export const smallButton =
+  'flex-shrink-0 h-9 px-4 rounded-full font-medium bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 transition-colors';
+
+interface SelectProps {
+  label: string;
+  value: string;
+  options: [value: string, label: string][];
+  onChange: (value: string) => void;
+}
+
+export const Select: React.FC<SelectProps> = ({ label, value, options, onChange }) => (
+  <label className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+    <span className={labelClasses}>{label}</span>
+    <span className="relative flex-1 min-w-32 max-w-40">
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full h-9 pl-3 pr-8 appearance-none cursor-pointer truncate rounded-full bg-slate-100 dark:bg-slate-900 dark:[color-scheme:dark] text-slate-900 dark:text-slate-100"
+      >
+        {options.map(([key, name]) => (
+          <option key={key} value={key}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <ChevronDownIcon className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none text-slate-600 dark:text-slate-300" />
+    </span>
+  </label>
+);
+
+export const Switch: React.FC<{ label: string; checked: boolean; onChange: (checked: boolean) => void }> = ({
+  label,
+  checked,
+  onChange,
+}) => (
+  <label className="min-h-9 flex items-center justify-between gap-4 cursor-pointer">
+    <span className={labelClasses}>{label}</span>
+    <input
+      type="checkbox"
+      role="switch"
+      checked={checked}
+      onChange={(event) => onChange(event.target.checked)}
+      className="peer sr-only"
+    />
+    <span
+      aria-hidden="true"
+      className="flex-shrink-0 w-9 h-5 p-0.5 rounded-full bg-slate-300 dark:bg-slate-600 peer-checked:bg-primary-500 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 dark:peer-focus-visible:ring-offset-slate-800 transition-colors [.peer:checked~&>span]:translate-x-4"
+    >
+      <span className="block w-4 h-4 rounded-full bg-white shadow-sm transition-transform" />
+    </span>
+  </label>
+);
+
+interface SegmentsProps {
+  label: string;
+  value: string;
+  options: [value: string, label: string][];
+  onChange: (value: string) => void;
+}
+
+export const Segments: React.FC<SegmentsProps> = ({ label, value, options, onChange }) => {
+  const name = useId();
+  return (
+    <div role="radiogroup" aria-label={label} className="flex p-0.5 rounded-full bg-slate-100 dark:bg-slate-900">
+      {options.map(([key, text]) => (
+        <label key={key} className="flex-1 min-w-0 cursor-pointer">
+          <input
+            type="radio"
+            name={name}
+            value={key}
+            checked={value === key}
+            onChange={() => onChange(key)}
+            className="peer sr-only"
+          />
+          <span className="min-h-8 px-2 py-1 flex items-center justify-center rounded-full text-center font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white peer-checked:bg-white dark:peer-checked:bg-slate-600 peer-checked:text-slate-900 dark:peer-checked:text-white peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 transition-colors">
+            {text}
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+};
+
+/** Names, terms and wishes from the chat. Claude adds the names it finds. There is no field here: a button opens a form in the chat, where Claude answers too. */
+const RunNotes: React.FC<{ isRunning: boolean; onAsk?: () => void }> = ({ isRunning, onAsk }) => {
+  const text = useText();
+  const { userContext, wishes, lineWishes } = useEditorStore((state) => state.context);
+  const items: [name: 'terms' | 'wishes', value: string | undefined][] = [
+    ['terms', userContext],
+    ['wishes', isRunning && lineWishes ? lineWishes : wishes],
+  ];
+  const known = items.filter(([, value]) => value);
+  if (!isRunning && onAsk) {
+    // A setting like the rows above it: what is set stands at the right. It is set in the chat, which the icon says.
+    const summary = known.flatMap(([, value]) => value!.split('\n')).join(' · ');
+    return (
+      <button
+        type="button"
+        title={summary ? `${summary}\n${text.askTitle}` : `${text.askTitle} ${text.notesTitle}`}
+        onClick={onAsk}
+        className="group w-full flex items-center justify-between gap-4 text-left"
+      >
+        <span className={`flex-shrink-0 ${labelClasses}`}>{text.notesLabel}</span>
+        <span className="min-w-0 h-9 flex items-center gap-1 text-slate-500 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-colors">
+          {summary ? (
+            <span className="truncate text-slate-900 dark:text-slate-100">{summary}</span>
+          ) : (
+            <>
+              <ChatIcon className="w-4 h-4 flex-shrink-0" />
+              {text.notesNone}
+            </>
+          )}
+          <ChevronRightIcon className="w-4 h-4 flex-shrink-0" />
+        </span>
+      </button>
+    );
+  }
+  return (
+    <>
+      {known.map(([name, value]) => (
+        <div key={name} className="flex items-start justify-between gap-4">
+          <p className={`min-w-0 py-2 break-words line-clamp-3 ${labelClasses}`} title={value}>
+            {text[name]}
+            <span className="ml-3 text-slate-900 dark:text-slate-100">{value!.split('\n').join(' · ')}</span>
+          </p>
+          {!isRunning && (
+            <button
+              type="button"
+              aria-label={`${text.dropWishes}: ${text[name]}`}
+              onClick={() => void dropNotes(name).catch(() => {})}
+              className={smallButton}
+            >
+              {text.dropWishes}
+            </button>
+          )}
+        </div>
+      ))}
+      {known.length === 0 && (
+        <p className={labelClasses} title={text.notesTitle}>
+          {text.notesHint}
+        </p>
+      )}
+    </>
+  );
+};
+
+/** What a start with these options would do. Lines the user edited are kept in any case. */
+export function planRun(cues: ReviewCue[], options: RunOptions) {
+  const { processingMode: mode, targetLanguage } = options;
+  const open = cues.filter((cue) => !cue.deleted && cue.revision.edited === undefined);
+  const hasResult = open.filter(({ revision }) => revision.status === 'done');
+  const done = hasResult.filter(
+    ({ revision }) => revision.mode === mode && (mode !== 'translate' || revision.targetLanguage === targetLanguage),
+  );
+  const left = open.length - done.length;
+  return {
+    left,
+    isChoice: done.length > 0 && left > 0,
+    // With nothing left, the arrow does everything again.
+    redo: done.length > 0 && left === 0,
+    isNextStage: hasResult.some(({ revision }) => revision.mode !== mode),
+  };
+}
+
+interface StartFormProps {
+  options: RunOptions;
+  onChange: (options: RunOptions) => void;
+  plan: ReturnType<typeof planRun>;
+  /** Shows the settings of the run, which cannot be changed until it ends or is stopped. */
+  isRunning: boolean;
+  /** Opens a form in the chat, if the AI client has one. */
+  onAsk?: () => void;
+}
+
+/** The choices for a run, in the menu of the progress. The arrow beside the progress starts it. */
+export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, isRunning, onAsk }) => {
+  const text = useText();
+  const { targetLanguage, uiLanguage } = options;
+  const isTranslation = options.processingMode === 'translate';
+  const set = (change: Partial<RunOptions>) => onChange({ ...options, ...change });
+
+  return (
+    <div className="text-left text-l5">
+      <fieldset disabled={isRunning} className="min-w-0 flex flex-col gap-2.5 disabled:opacity-70">
+        <Segments
+          label={text.startTitle}
+          value={options.processingMode}
+          options={[
+            ['optimize', text.proofreadTask],
+            ['translate', text.translate],
+          ]}
+          onChange={(value) => set({ processingMode: value as RunOptions['processingMode'] })}
+        />
+        {isTranslation && (
+          <>
+            <Select
+              label={text.targetLanguageLabel}
+              value={targetLanguage === 'zh' && uiLanguage === 'tw' ? TRADITIONAL : targetLanguage}
+              options={TRANSLATION_LANGUAGES.flatMap(({ code }): [string, string][] =>
+                code === 'zh'
+                  ? [
+                      ['zh', LANGUAGE_NAMES.zh],
+                      [TRADITIONAL, LANGUAGE_NAMES.tw],
+                    ]
+                  : [[code, text.languages[code]]],
+              )}
+              onChange={(value) =>
+                set(
+                  value === TRADITIONAL
+                    ? { targetLanguage: 'zh', uiLanguage: 'tw' }
+                    : { targetLanguage: value, uiLanguage: 'zh' },
+                )
+              }
+            />
+            <Select
+              label={text.styleLevelLabel}
+              value={String(options.translationStyleLevel)}
+              options={[
+                ['1', text.styleLevel1],
+                ['2', text.styleLevel2],
+                ['3', text.styleLevel3],
+              ]}
+              onChange={(value) => set({ translationStyleLevel: Number(value) })}
+            />
+          </>
+        )}
+        <Select
+          label={text.punctuationLabel}
+          value={options.punctuationMode}
+          options={[
+            ['keep', text.punctuationKept],
+            ['remove-trailing', text.punctuationRemoveTrailing],
+            ['remove-all', text.punctuationRemoveAll],
+          ]}
+          onChange={(value) => set({ punctuationMode: value as RunOptions['punctuationMode'] })}
+        />
+        {!isTranslation && (
+          <>
+            <Switch
+              label={text.removeFillers}
+              checked={!options.keepFillers}
+              onChange={(isOn) => set({ keepFillers: !isOn })}
+            />
+            <Switch
+              label={text.removeRepeats}
+              checked={!options.keepStutters}
+              onChange={(isOn) => set({ keepStutters: !isOn })}
+            />
+            <Switch
+              label={text.softenProfanity}
+              checked={!options.keepProfanity}
+              onChange={(isOn) => set({ keepProfanity: !isOn })}
+            />
+          </>
+        )}
+        <RunNotes isRunning={isRunning} onAsk={onAsk} />
+        {!isRunning && (plan.redo || plan.isNextStage) && (
+          <p className={labelClasses}>{plan.redo ? text.redoNote : text.nextStageNote}</p>
+        )}
+      </fieldset>
+    </div>
+  );
+};

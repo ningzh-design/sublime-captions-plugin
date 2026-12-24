@@ -1,0 +1,271 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { create } from 'zustand';
+import { IconButton } from '../components/ui/IconButton';
+import { ExchangeIcon, FloatIcon, SlidersIcon } from './icons';
+import { chooseVideo, setMakesRoom, useMakesRoom } from './player';
+import { savedCaptionStyle, saveCaptionStyle } from './preferences';
+import { Segments, Select, Switch } from './StartForm';
+import { useText } from './text';
+
+/** In pixels. The first two are for the small window, the others for an enlarged one. */
+const SIZES = { small: 12, normal: 14, large: 18, huge: 24 };
+
+/** Fonts that come with macOS and Windows; nothing is loaded. The first is the one of the editor. */
+const FONTS = {
+  sans: '',
+  serif: '"Songti SC", "Songti TC", SimSun, PMingLiU',
+  kai: '"Kaiti SC", "Kaiti TC", KaiTi, DFKai-SB',
+  rounded: '"Yuanti SC", "Yuanti TC", YouYuan',
+};
+const SANS = '"PingFang SC", "PingFang TC", "Microsoft YaHei", sans-serif';
+
+/** For Latin letters and digits: without serifs, with serifs, like a typewriter, by hand. Names are not translated. */
+const LATIN_FONTS = [
+  ...['Helvetica Neue', 'Arial', 'Avenir Next', 'Futura', 'Gill Sans', 'Optima', 'Segoe UI', 'Verdana'],
+  ...['Trebuchet MS', 'DIN Alternate', 'DIN Condensed', 'Arial Rounded MT Bold', 'Arial Black', 'Impact'],
+  ...['Georgia', 'Times New Roman', 'Palatino', 'Palatino Linotype', 'Baskerville', 'Didot', 'Rockwell'],
+  ...['American Typewriter', 'Courier New', 'Menlo', 'Consolas'],
+  ...['Comic Sans MS', 'Marker Felt', 'Chalkboard SE', 'Bradley Hand', 'Snell Roundhand', 'Segoe Script'],
+];
+
+export interface CaptionStyle {
+  size: keyof typeof SIZES;
+  position: 'below' | 'bottom' | 'top';
+  font: keyof typeof FONTS;
+  /** Empty: the letters of the Chinese font. */
+  latin: string;
+}
+
+const useStyle = create<CaptionStyle>()(() => {
+  const saved = savedCaptionStyle();
+  return {
+    size: saved.size && saved.size in SIZES ? saved.size : 'normal',
+    position: saved.position === 'bottom' || saved.position === 'top' ? saved.position : 'below',
+    font: saved.font && saved.font in FONTS ? saved.font : 'sans',
+    latin: saved.latin && LATIN_FONTS.includes(saved.latin) ? saved.latin : '',
+  };
+});
+
+/** How the line is shown with the video. It is only for watching here: subtitle files keep their own look. */
+export function useCaptionStyle(): { position: CaptionStyle['position']; css: React.CSSProperties } {
+  const { size, position, font, latin } = useStyle();
+  // The first font that has a character draws it, and the Latin ones have no Chinese.
+  const fontFamily = [latin && `"${latin}"`, FONTS[font], SANS].filter(Boolean).join(', ');
+  return { position, css: { fontSize: SIZES[size], lineHeight: 1.4, ...((latin || FONTS[font]) && { fontFamily }) } };
+}
+
+/** Browsers do not say whether a font is there. Without it, the text looks like the fallback, so it changes with that. */
+function isInstalled(family: string, sample: string): boolean {
+  const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  if (!context) return true;
+  const draw = (fallback: string) => {
+    context.clearRect(0, 0, 80, 40);
+    context.font = `32px ${family}, ${fallback}`;
+    context.fillText(sample, 2, 30);
+    return context.getImageData(0, 0, 80, 40).data.join();
+  };
+  return draw('serif') === draw('sans-serif');
+}
+
+const PANEL_WIDTH = 288;
+/** About its height with everything in it. */
+const PANEL_HEIGHT = 358;
+const GAP = 8;
+
+/** All settings of the player behind one button, in a panel beside the window, where the line stays in view. */
+export const PlayerSettings: React.FC<{
+  windowRef: React.RefObject<HTMLElement | null>;
+  /** Sound without a picture has the line in one place only. */
+  hasPicture: boolean;
+  /** In a narrow window, a small picture has the line beside it. */
+  isBeside: boolean;
+  /** Lets the picture float above other apps, where the browser can. */
+  onFloat?: () => void;
+  className: string;
+}> = ({ windowRef, hasPicture, isBeside, onFloat, className }) => {
+  const text = useText();
+  const style = useStyle();
+  const makesRoom = useMakesRoom();
+  const [side, setSide] = useState<'left' | 'right' | 'above' | 'over' | null>(null);
+  /** In a narrow window, the panel is below the video. */
+  const [top, setTop] = useState(0);
+  const [isAtTop, setIsAtTop] = useState(false);
+  const [latinFonts, setLatinFonts] = useState<string[]>([]);
+  const [fonts, setFonts] = useState<CaptionStyle['font'][]>(['sans']);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const isOpen = side !== null;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const panel = panelRef.current;
+    (panel?.querySelector<HTMLElement>('input:checked') ?? panel)?.focus({ preventScroll: true });
+    const onOutside = ({ target }: Event) => {
+      if (!panel?.contains(target as Node) && !buttonRef.current?.contains(target as Node)) setSide(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      setSide(null);
+      buttonRef.current?.focus();
+    };
+    const close = () => setSide(null);
+    window.addEventListener('resize', close);
+    document.addEventListener('pointerdown', onOutside);
+    document.addEventListener('focusin', onOutside);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('resize', close);
+      document.removeEventListener('pointerdown', onOutside);
+      document.removeEventListener('focusin', onOutside);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen]);
+
+  const toggle = () => {
+    if (isOpen) return setSide(null);
+    const box = windowRef.current!.getBoundingClientRect();
+    setTop(box.bottom + GAP);
+    setIsAtTop(box.bottom < PANEL_HEIGHT + GAP);
+    const room = PANEL_WIDTH + 2 * GAP;
+    setSide(
+      box.left >= room
+        ? 'left'
+        : window.innerWidth - box.right >= room
+          ? 'right'
+          : box.top >= PANEL_HEIGHT + GAP
+            ? 'above'
+            : 'over',
+    );
+    const names = Object.keys(FONTS) as CaptionStyle['font'][];
+    setFonts(names.filter((font) => font === 'sans' || isInstalled(FONTS[font], '永')));
+    setLatinFonts(LATIN_FONTS.filter((font) => isInstalled(`"${font}"`, 'Rag')));
+  };
+
+  const set = (change: Partial<CaptionStyle>) => {
+    useStyle.setState(change);
+    saveCaptionStyle(useStyle.getState());
+  };
+
+  const edge = isAtTop ? 'sm:top-0' : 'sm:bottom-0';
+  const places = {
+    left: `sm:right-full sm:mr-2 ${edge}`,
+    right: `sm:left-full sm:ml-2 ${edge}`,
+    above: 'sm:right-0 sm:bottom-full sm:mb-2',
+    over: 'sm:right-1 sm:top-10',
+  };
+  const action =
+    'w-full h-9 px-2 flex items-center gap-2.5 rounded-lg text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors';
+  const row = 'flex items-center justify-between gap-3';
+  const name = 'flex-shrink-0 text-slate-600 dark:text-slate-300';
+
+  return (
+    <>
+      <IconButton
+        ref={buttonRef}
+        label={text.playerSettings}
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        onClick={toggle}
+        className={`${className} ${isOpen ? 'bg-white/20 text-white' : ''}`}
+      >
+        <SlidersIcon />
+      </IconButton>
+      {side && (
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-label={text.playerSettings}
+          tabIndex={-1}
+          style={{ '--top': `${top}px` } as React.CSSProperties}
+          className={`fixed max-sm:inset-x-4 max-sm:top-[var(--top)] max-sm:max-h-[calc(100dvh-var(--top)-0.5rem)] sm:max-h-[calc(100dvh-1rem)] overflow-y-auto custom-scrollbar sm:absolute z-50 sm:w-72 p-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none text-left text-l5 ${places[side]}`}
+        >
+          <div
+            role="group"
+            aria-label={text.captionStyle}
+            title={text.captionStyleHint}
+            className="flex flex-col gap-2.5"
+          >
+            <div className={row}>
+              <span className={name}>{text.captionSize}</span>
+              <div className="flex-1 max-w-52">
+                <Segments
+                  label={text.captionSize}
+                  value={style.size}
+                  options={(Object.keys(SIZES) as CaptionStyle['size'][]).map((size) => [
+                    size,
+                    text.captionSizes[size],
+                  ])}
+                  onChange={(size) => set({ size: size as CaptionStyle['size'] })}
+                />
+              </div>
+            </div>
+            {hasPicture && (
+              <div className={`${row} ${isBeside ? 'max-sm:hidden' : ''}`}>
+                <span className={name}>{text.captionPosition}</span>
+                <div className="flex-1 max-w-52">
+                  <Segments
+                    label={text.captionPosition}
+                    value={style.position}
+                    options={(['top', 'bottom', 'below'] as const).map((place) => [
+                      place,
+                      text.captionPositions[place],
+                    ])}
+                    onChange={(position) => set({ position: position as CaptionStyle['position'] })}
+                  />
+                </div>
+              </div>
+            )}
+            {fonts.length > 1 && (
+              <Select
+                label={text.captionFont}
+                value={fonts.includes(style.font) ? style.font : 'sans'}
+                options={fonts.map((font) => [font, text.captionFonts[font]])}
+                onChange={(font) => set({ font: font as CaptionStyle['font'] })}
+              />
+            )}
+            {latinFonts.length > 0 && (
+              <Select
+                label={text.captionLatinFont}
+                value={latinFonts.includes(style.latin) ? style.latin : ''}
+                options={[['', text.captionLatinSame], ...latinFonts.map((font): [string, string] => [font, font])]}
+                onChange={(latin) => set({ latin })}
+              />
+            )}
+          </div>
+          {/* In a narrow window the video has a place of its own and never covers the list. */}
+          <div className="max-sm:hidden" title={text.makeRoomHint}>
+            <Switch label={text.makeRoom} checked={makesRoom} onChange={setMakesRoom} />
+          </div>
+          <div className="-mx-1 -mb-1 pt-1.5 border-t border-slate-200 dark:border-slate-700">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              onClick={() => {
+                setSide(null);
+                chooseVideo(true);
+              }}
+              className={action}
+            >
+              <ExchangeIcon />
+              {text.otherVideo}
+            </button>
+            {onFloat && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSide(null);
+                  onFloat();
+                }}
+                className={action}
+              >
+                <FloatIcon />
+                {text.floatVideo}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckIcon, XMarkIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
 import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
+import { defaultTargetLanguage } from '../features/session/initialContext';
+import type { RunOptions } from '../src/messages';
+import type { RunContext } from '../src/session';
 import { editorActions, useEditorStore } from './store';
 import { SmartFileName } from '../features/workspace/components/SmartFileName';
 import { useCueSelection } from '../features/workspace/hooks/useCueSelection';
@@ -10,7 +13,10 @@ import { toggleSelection } from '../features/workspace/selection';
 import {
   changeOf,
   countChanges,
+  hasNoResult,
   isEditKind,
+  isUnprocessed,
+  labelOf,
   reapplyCue,
   redoKind,
   revertCue,
@@ -18,19 +24,24 @@ import {
   type ReviewCue,
 } from '../src/changes';
 import { AppPanel } from './AppPanel';
-import { ReviewFilters, type Filter } from './ReviewFilters';
+import { BrowserSwitch, MoveStatus } from './BrowserSwitch';
+import { InsertRow } from './InsertRow';
+import { ReviewFilters, isView, type Filter } from './ReviewFilters';
+import { PreviewRow } from './PreviewRow';
 import { ReviewRow, type RowSelectionHandlers } from './ReviewRow';
-import { RunProgress } from './RunProgress';
-import { RunSettings } from './RunSettings';
+import { RunProgress, type StartOutcome } from './RunProgress';
+import { SaveIcon } from './icons';
 import { SearchField } from './SearchField';
-import { handleReviewKey, leaveEdit, undoDecision, useReview } from './review';
-import { chooseVideo, startReview, stopReview, usePlayer } from './player';
-import { saveFile, unsentLines, updateCues, useConnection } from './sync';
-import { useText } from './text';
+import { goTo, handleReviewKey, leaveEdit, startInsert, undoDecision, useReview } from './review';
+import { savedRunOptions } from './preferences';
+import { playerView, restorePlayer, startReview, stopReview, usePlayer } from './player';
+import { reportView, saveFile, unsentLines, updateCues, useConnection } from './sync';
+import { useLanguage, useText } from './text';
 import { finishTyping, useTyping } from './typing';
 import { FileMenu } from './FileMenu';
 import { VideoMenu } from './VideoMenu';
 import { VideoWindow } from './VideoWindow';
+import { arrivingView, scrollToLine, setArriving, setDescribe, topLine } from './view';
 
 const pillButton =
   'flex-shrink-0 px-3 py-1.5 rounded-full text-l5 font-medium text-white hover:bg-white/15 transition-colors';
@@ -40,6 +51,12 @@ const barButton =
 const UNDO_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z';
 
 const NOTICE_MS = 6000;
+
+/** One function for every row, as rows are memoized. */
+const insertBelow = (cue: ReviewCue) => startInsert(cue);
+
+/** Decisions that can still be undone after a move to another browser. */
+const MAX_DECISIONS = 20;
 
 interface Notice {
   /** `done` goes away by itself; `note` has something to act on. */
@@ -66,20 +83,27 @@ export const ReviewEditor: React.FC = () => {
   const cues = useEditorStore((state) => state.cues);
   const context = useEditorStore((state) => state.context);
   const isTranslation = context.processingMode === 'translate';
-  const document = useEditorStore((state) => state.document);
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const online = useConnection((state) => state.online);
   const saved = useConnection((state) => state.saved);
-  const handover = useConnection((state) => state.handover);
   const openError = useConnection((state) => state.openError);
-  const [filter, setFilter] = useState<Filter>('all');
-  const [query, setQuery] = useState('');
+  /** What another browser showed, when the editor has just moved here. */
+  const [restored] = useState(arrivingView);
+  const [filter, setFilter] = useState<Filter>((restored?.filter as Filter) ?? 'all');
+  /** Only the text as the file has it. Nothing can be changed there. */
+  const isSource = filter === 'source';
+  /** One text per line, without marks: what is saved, or what the file has. */
+  const isPreview = filter === 'preview' || isSource;
+  const [query, setQuery] = useState(restored?.query ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [isCopied, setIsCopied] = useState(false);
+  // Kept here, as the menu that shows them closes.
+  const [runOptions, setRunOptions] = useState(() => restored?.runOptions ?? initialOptions(context, cues));
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const hasMedia = usePlayer((state) => state.media !== null);
+  const fileName = useEditorStore((state) => state.document?.fileName ?? '');
   const isVideoOpen = usePlayer((state) => state.isOpen);
   const isReviewing = usePlayer((state) => state.isReviewing);
   const reserved = usePlayer((state) => state.reserved);
@@ -97,7 +121,10 @@ export const ReviewEditor: React.FC = () => {
   );
 
   // Decisions on the previous file cannot be undone in this one.
-  useEffect(() => useReview.setState({ currentId: null, history: [] }), []);
+  useEffect(
+    () => useReview.setState({ currentId: restored?.currentId ?? null, history: restored?.decisions ?? [] }),
+    [restored],
+  );
   useEffect(() => {
     if (openError) setNotice({ kind: 'error', message: text.openFailed.replace('{error}', openError) });
   }, [openError, text]);
@@ -118,34 +145,49 @@ export const ReviewEditor: React.FC = () => {
   /** Lines without a result: the AI still has them to do, or was stopped before them. */
   const leftCount = pendingCount || stopped.size;
   // Of this run: the lines it was given, or every line with or without a result.
-  const runCount =
-    context.lineCount ?? leftCount + cues.filter((cue) => !cue.deleted && cue.revision.status === 'done').length;
+  // A run on the whole file counts lines the user did by hand as done, so it agrees with the line under the file name.
+  const runCount = context.lineCount ?? cues.filter((cue) => !cue.deleted).length;
   const processedCount = Math.max(0, runCount - leftCount);
-  const hasStarted = pendingCount > 0 || cues.some((cue) => cue.revision.status === 'done');
+  const hasStarted = pendingCount > 0 || cues.some(isResult);
 
   const shown = useMemo(() => {
     const wanted = query.trim().toLowerCase();
+    // What is saved: no deleted lines, and nothing is found by a text that is not there.
+    if (filter === 'source')
+      return cues.filter(
+        (cue: ReviewCue) => !cue.added && `#${cue.id} ${cue.start}\n${cue.source}`.toLowerCase().includes(wanted),
+      );
+    if (filter === 'preview')
+      return cues.filter(
+        (cue) => !cue.deleted && `#${labelOf(cue)} ${cue.start}\n${currentText(cue)}`.toLowerCase().includes(wanted),
+      );
     return cues.filter((cue) => {
       const { kinds, undone } = changeOf(cue);
       // Undone lines stay in these lists, though they do not count: what was just undone must not vanish.
       if (filter === 'changed' && kinds.length === 0) return false;
-      // A question about a line that was not changed is under "Needs you".
+      // A question about a line that was not changed is under "Needs review".
       if (filter === 'changed' && !isTranslation && kinds[0] === 'check' && !isAltered(cue)) return false;
       if (filter === 'undone' && undone.length === 0) return false;
-      if (filter !== 'all' && filter !== 'changed' && filter !== 'undone' && !kinds.includes(filter)) return false;
-      return !wanted || `#${cue.id} ${cue.start} ${cue.source}\n${currentText(cue)}`.toLowerCase().includes(wanted);
+      if (filter === 'unprocessed') {
+        if (cue.deleted || !isUnprocessed(cue)) return false;
+      } else if (filter !== 'all' && filter !== 'changed' && filter !== 'undone' && !kinds.includes(filter))
+        return false;
+      return (
+        !wanted || `#${labelOf(cue)} ${cue.start} ${cue.source}\n${currentText(cue)}`.toLowerCase().includes(wanted)
+      );
     });
   }, [cues, filter, query, isTranslation]);
   const shownIds = useMemo(() => shown.map((cue) => cue.id), [shown]);
+  const isUntouched = !hasStarted && stopped.size === 0;
 
   // The list keeps up with the AI until the user looks at something else.
-  const [isFollowing, setIsFollowing] = useState(true);
+  const [isFollowing, setIsFollowing] = useState(restored?.isFollowing ?? true);
   const isRunning = pendingCount > 0;
   const isPaused = useConnection((state) => state.isPaused);
   const resuming = useConnection((state) => state.resuming);
   const isWorking = isRunning && online && !isPaused && !resuming;
   const isTyping = useTyping((state) => state.ids.length > 0);
-  const canFollow = isRunning && filter === 'all' && !query;
+  const canFollow = isRunning && (filter === 'all' || isPreview) && !query;
   useEffect(() => {
     if (!isRunning) setIsFollowing(true);
   }, [isRunning]);
@@ -160,6 +202,30 @@ export const ReviewEditor: React.FC = () => {
   // Whoever looks for something or edits wants to see the text.
   const isEditing = useEditorStore((state) => state.editing !== null);
   useEffect(finishTyping, [filter, query, isEditing]);
+  // The preview does not type, so results that arrive there must not wait for it.
+  useEffect(() => {
+    if (isPreview && isTyping) finishTyping();
+  }, [isPreview, isTyping]);
+  // A run from the chat has its own settings, and the next one starts from them. Wishes for a few lines stay with those.
+  useEffect(() => {
+    if (!isRunning || context.lineCount !== undefined) return;
+    const { context: current, cues: lines } = useEditorStore.getState();
+    setRunOptions(initialOptions(current, lines));
+  }, [isRunning, context.lineCount]);
+  const handleStarted = (result: StartOutcome) => {
+    if ('failed' in result) return setNotice({ kind: 'error', message: result.failed });
+    if ('error' in result)
+      return setNotice({ kind: 'error', message: text.startFailed.replace('{error}', result.error) });
+    if ('asked' in result) return setNotice({ kind: 'done', message: text.askedInChat });
+    if ('saved' in result) return setNotice({ kind: 'done', message: text.notesSaved });
+    setNotice(result.queued > 0 ? null : { kind: 'done', message: text.startNothing });
+    if (result.queued === 0) return;
+    // The lines that wait are in this list.
+    setFilter('all');
+    setQuery('');
+    setIsFollowing(true);
+  };
+  const isNew = useMemo(() => cues.every(hasNoResult), [cues]) && isUntouched;
   useEffect(() => {
     const list = scrollRef.current;
     if (!list || !canFollow) return;
@@ -183,18 +249,105 @@ export const ReviewEditor: React.FC = () => {
     return new Map(kept.map((cue, index) => [cue.id, [textOf(kept[index - 1]), textOf(kept[index + 1])] as const]));
   }, [cues, isDeciding, isTranslation]);
 
+  // A line the file misses can be added where the list has every line that is saved, in the order of the file.
+  const isAss = useEditorStore((state) => state.document?.format === 'ass');
+  const canInsert = !isAss && online && (filter === 'all' || filter === 'preview') && !query;
+  // Only where the form is, not what is typed into it: that would draw the whole list again with every key.
+  const insertAfter = useEditorStore(({ inserting }) =>
+    inserting && inserting.id === undefined ? inserting.after : null,
+  );
+  const changingId = useEditorStore((state) => state.inserting?.id);
+  const isAdding = insertAfter !== null;
+  // The form may be opened from elsewhere, such as the video window: it must not open out of sight.
+  useEffect(() => {
+    if (!isAdding || canInsert) return;
+    setFilter('all');
+    setQuery('');
+    // Only when the form opens: the user may still look at another list while it is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdding]);
+  /** The line of the list the form stands below; 0 puts it above the first. */
+  const formAfter = useMemo(() => {
+    if (insertAfter === null) return null;
+    const listedIds = new Set(shownIds);
+    if (listedIds.has(insertAfter)) return insertAfter;
+    // The line it follows is not in this list, so it goes below the nearest one before that.
+    const index = cues.findIndex((cue) => cue.id === insertAfter);
+    const above = cues
+      .slice(0, index + 1)
+      .reverse()
+      .find((cue) => listedIds.has(cue.id));
+    return above?.id ?? 0;
+  }, [insertAfter, shownIds, cues]);
+
   useEffect(() => useReview.setState({ isList: isDeciding }), [isDeciding]);
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => handleReviewKey(event, shown, currentId);
+    const onKeyDown = (event: KeyboardEvent) => handleReviewKey(event, shown, currentId, !isSource, canInsert);
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shown, currentId]);
+  }, [shown, currentId, isSource, canInsert]);
 
   // A filter or search can hide the line that is being edited: its text is kept, not left behind unseen.
   const editingId = useEditorStore((state) => state.editing?.id);
   useEffect(() => {
     if (editingId !== undefined && !shownIds.includes(editingId)) leaveEdit();
   }, [editingId, shownIds]);
+
+  // Goes on where the other browser was: selection, unfinished text, video and place in the list.
+  useEffect(() => {
+    if (!restored) return;
+    setArriving(null);
+    const { selectedIds: ids, editing, top, video } = restored;
+    const known = new Set(useEditorStore.getState().cues.map((cue) => cue.id));
+    useEditorStore.setState({
+      selectedIds: new Set(ids.filter((id) => known.has(id))),
+      editing: editing && known.has(editing.id) ? editing : null,
+    });
+    if (video?.local && usePlayer.getState().media?.name !== video.local)
+      setNotice({ kind: 'note', message: text.localVideoLost.replace('{name}', video.local) });
+    else if (video) restorePlayer(video);
+    // After the line being edited has scrolled itself into view.
+    if (top) requestAnimationFrame(() => scrollRef.current && scrollToLine(scrollRef.current, top));
+    // The language does not change what is restored.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restored]);
+
+  // Another browser can take over at any time, so the server always has what this one shows.
+  useEffect(() => {
+    setDescribe(() => {
+      const { selectedIds: ids, editing } = useEditorStore.getState();
+      const { currentId: picked, history } = useReview.getState();
+      return {
+        filter,
+        query,
+        isFollowing,
+        selectedIds: [...ids],
+        editing,
+        top: scrollRef.current && topLine(scrollRef.current),
+        decisions: history.slice(-MAX_DECISIONS),
+        currentId: picked,
+        runOptions,
+        video: playerView(),
+      };
+    });
+    reportView();
+    return () => setDescribe(null);
+  }, [filter, query, isFollowing, runOptions]);
+  useEffect(() => {
+    const list = scrollRef.current;
+    list?.addEventListener('scroll', reportView, { passive: true });
+    const stops = [
+      useEditorStore.subscribe((state, previous) => {
+        if (state.selectedIds !== previous.selectedIds || state.editing !== previous.editing) reportView();
+      }),
+      usePlayer.subscribe(reportView),
+      useReview.subscribe(reportView),
+    ];
+    return () => {
+      list?.removeEventListener('scroll', reportView);
+      stops.forEach((stop) => stop());
+    };
+  }, []);
 
   const { setSelectedIds } = editorActions();
   const drag = useCueSelection({
@@ -220,10 +373,31 @@ export const ReviewEditor: React.FC = () => {
   const allSelected = shownIds.length > 0 && shownIds.every((id) => selectedIds.has(id));
 
   const show = (next: Filter) => {
-    setFilter(next);
     if (next !== 'check') stopReview();
+    // The preview reads on where the list was, and back.
+    if ((next === 'preview' || next === 'source') !== isPreview || (isPreview && next !== filter))
+      return switchTo(next);
+    setFilter(next);
     scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   };
+
+  /** Starts at the line that was at the top, or the next one there is. */
+  const switchTo = (next: Filter) => {
+    const top = scrollRef.current && topLine(scrollRef.current);
+    setFilter(next);
+    if (!top) return;
+    requestAnimationFrame(() => {
+      const list = scrollRef.current;
+      const rows = [...(list?.querySelectorAll<HTMLElement>('[data-cue-id]') ?? [])];
+      const row = rows.find(({ dataset }) => Number(dataset.cueId) >= top.id) ?? rows.at(-1);
+      if (list && row) scrollToLine(list, { id: Number(row.dataset.cueId), offset: 0 });
+    });
+  };
+  const decide = useCallback((id: number) => {
+    setFilter('check');
+    setQuery('');
+    goTo(id);
+  }, []);
 
   const save = async () => {
     setIsSaving(true);
@@ -266,7 +440,8 @@ export const ReviewEditor: React.FC = () => {
 
   // Undoing a group only touches the AI's own changes, as lines edited by hand have their own mark, and only
   // lines in the list: a search narrows it. Other kinds of edits in the same line stay.
-  const group = filter !== 'all' && filter !== 'changed' && filter !== 'undone' ? filter : null;
+  const group =
+    !isView(filter) && filter !== 'changed' && filter !== 'undone' && filter !== 'unprocessed' ? filter : null;
   const editKind = group && isEditKind(group) ? group : null;
   const members = editKind ? shown : [];
   const applied = members.filter((cue) => !changeOf(cue).undone.includes(editKind!));
@@ -275,9 +450,26 @@ export const ReviewEditor: React.FC = () => {
       ? ([applied, undoKind, query.trim() ? text.undoShown : text.undoGroup] as const)
       : ([members, redoKind, query.trim() ? text.redoShown : text.redoGroup] as const);
 
-  const progress = text.lines.replace('{count}', String(cues.length));
+  const unprocessedCount = isUntouched ? 0 : cues.filter((cue) => !cue.deleted && isUnprocessed(cue)).length;
+  /** How much of the whole file is done. The progress button counts the lines of a run, which can be a few. */
+  const kept = cues.filter((cue) => !cue.deleted);
+  const doneCount = kept.filter(
+    (cue) => !(cue.revision.status === 'queued' || stopped.has(cue.id) || isUnprocessed(cue)),
+  ).length;
+  /** The line a stopped run goes on with. */
+  const stoppedAt = isRunning ? undefined : kept.find((cue) => stopped.has(cue.id));
+  // Green while the AI works and when all is done, amber after a stop, gray while nothing moves.
+  const taskColor = stoppedAt
+    ? 'text-amber-800 dark:text-amber-400'
+    : isWorking || (!isRunning && doneCount === kept.length)
+      ? 'text-primary-700 dark:text-primary-400'
+      : '';
   const listed = new Set(shownIds);
   const hiddenCount = [...selectedIds].filter((id) => !listed.has(id)).length;
+
+  const hasSelection = selectedIds.size > 0;
+  // The original takes no new line, so its list has no form either.
+  const showsForm = formAfter !== null && !isSource;
 
   let status: React.ReactNode = null;
   if (!online)
@@ -296,7 +488,7 @@ export const ReviewEditor: React.FC = () => {
       </>
     );
   // What the user is doing now comes before what was saved; only a failure is more important.
-  else if (notice && (notice.kind === 'error' || selectedIds.size === 0))
+  else if (notice && (notice.kind === 'error' || !hasSelection))
     status = (
       <>
         <p className="min-w-0 pl-3 py-1.5 text-l5 break-words">{notice.message}</p>
@@ -305,7 +497,7 @@ export const ReviewEditor: React.FC = () => {
         </IconButton>
       </>
     );
-  else if (selectedIds.size > 0)
+  else if (hasSelection)
     status = (
       <>
         <p className="min-w-0 pl-3 py-1.5 text-l5">
@@ -323,94 +515,127 @@ export const ReviewEditor: React.FC = () => {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <header className="flex-shrink-0 px-4 sm:px-6 pt-3 pb-2 flex flex-col gap-2">
-        <div className="flex items-center gap-1 sm:gap-2">
-          <AppPanel />
-          <div className="min-w-0 flex-1">
-            <div role="heading" aria-level={1} className="flex">
-              <SmartFileName
-                fileName={document?.fileName ?? ''}
-                className="font-semibold text-slate-900 dark:text-slate-100"
-              />
+      {/* In a wide window the buttons of both rows are one column, as wide as the wider pair, so their edges line up. */}
+      <header className="flex-shrink-0 px-4 sm:px-6 pt-3 pb-2 flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="relative flex items-center gap-1 sm:gap-2 lg:contents">
+          <div className="contents lg:flex lg:items-center lg:gap-2">
+            <div className="min-w-0 flex-1">
+              <div role="heading" aria-level={1} aria-label={fileName} className="flex">
+                <SmartFileName
+                  fileName={fileName}
+                  className="font-semibold text-slate-900 dark:text-slate-100"
+                  suffix={
+                    <span className="flex">
+                      <BrowserSwitch />
+                      <AppPanel />
+                    </span>
+                  }
+                />
+              </div>
+              <p className="text-l4 text-slate-600 dark:text-slate-300 truncate">
+                {hasStarted ? (
+                  <>
+                    <span className={`font-medium transition-colors ${taskColor}`}>
+                      {isTranslation ? text.translation : text.proofreading}
+                    </span>
+                    {' · '}
+                    {stoppedAt && `${text.stoppedAt.replace('{line}', String(stoppedAt.id))} · `}
+                    <span className="tabular-nums">
+                      {doneCount} / {kept.length}
+                    </span>
+                  </>
+                ) : (
+                  text.lines.replace('{count}', String(kept.length))
+                )}
+              </p>
             </div>
-            {hasStarted ? (
-              <RunSettings context={context} progress={progress} />
+            {saved === 'saved' ? (
+              <p
+                title={text.isSaved}
+                className="flex-shrink-0 ml-2 flex items-center gap-1.5 text-l4 text-slate-600 dark:text-slate-300"
+              >
+                <CheckIcon className="w-3.5 h-3.5" />
+                <span className="sr-only sm:not-sr-only">{text.isSaved}</span>
+              </p>
             ) : (
-              <p className="text-l4 text-slate-600 dark:text-slate-300 truncate">{progress}</p>
+              // The usual state while reviewing, so nothing marks it; the button beside it says it on hover.
+              saved !== 'none' && <p className="sr-only">{text.isUnsaved}</p>
             )}
           </div>
-          {saved !== 'none' && (
-            <p
-              title={saved === 'saved' ? text.isSaved : text.isUnsaved}
-              className="flex-shrink-0 ml-2 flex items-center gap-1.5 text-l4 text-slate-600 dark:text-slate-300"
+          <div className="contents lg:flex lg:items-center lg:gap-2">
+            <div className="ml-2 lg:ml-0 flex-shrink-0 lg:flex-grow">
+              <FileMenu />
+            </div>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={isSaving || !online}
+              aria-label={isSaving ? text.saving : text.save}
+              title={saved === 'none' || saved === 'saved' ? text.save : `${text.save} · ${text.isUnsaved}`}
+              className="flex-shrink-0 lg:flex-grow ml-1 sm:ml-0 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm bg-primary-500 hover:bg-primary-600 text-white rounded-full font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none"
             >
-              {saved === 'saved' ? (
-                <CheckIcon className="w-3.5 h-3.5" />
-              ) : (
-                <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-500" />
-              )}
-              <span className="sr-only sm:not-sr-only">{saved === 'saved' ? text.isSaved : text.isUnsaved}</span>
-            </p>
-          )}
-          <div className="ml-2">
-            <FileMenu />
+              <SaveIcon />
+              {/* Narrow windows, such as the browser pane beside the chat, only have room for the icons. */}
+              <span className="max-lg:hidden">{text.saveShort}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={isSaving || !online}
-            className="flex-shrink-0 ml-2 px-5 py-2 text-sm bg-primary-700 hover:bg-primary-800 text-white rounded-full font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none"
-          >
-            {isSaving ? text.saving : text.save}
-          </button>
         </div>
 
-        <div className={`flex items-center gap-2 ${leftCount > 0 ? 'max-[579px]:flex-wrap' : ''}`}>
-          <label
-            className="flex h-8 w-8 -ml-2 items-center justify-center cursor-pointer flex-shrink-0"
-            title={allSelected ? text.actionDeselect : text.btnSelectAll}
-          >
-            <input
-              type="checkbox"
-              className="peer sr-only"
-              checked={allSelected}
-              aria-label={allSelected ? text.actionDeselect : text.btnSelectAll}
-              onChange={() => setSelectedIds(allSelected ? new Set() : new Set([...selectedIds, ...shownIds]))}
-            />
-            <span
-              aria-hidden="true"
-              className={`w-4 h-4 rounded border flex items-center justify-center peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 ${
-                allSelected
-                  ? 'bg-primary-500 border-primary-500'
-                  : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500'
-              }`}
+        {/* Longer languages and a run in progress may need a second line. */}
+        <div className="flex flex-wrap items-center gap-2 max-[479px]:gap-1 lg:contents">
+          <div className="contents lg:min-w-0 lg:flex lg:items-center lg:gap-2">
+            {/* Nothing is selected in the preview, but the buttons must not move. */}
+            <label
+              className={`flex h-8 w-8 -ml-2 items-center justify-center cursor-pointer flex-shrink-0`}
+              title={allSelected ? text.actionDeselect : text.btnSelectAll}
             >
-              {allSelected && <CheckIcon className="w-3 h-3 text-white stroke-[3]" />}
-            </span>
-          </label>
-          {/* In a narrow window the open search field takes the place of the filters. */}
-          <div className="min-w-0 max-[579px]:mr-auto flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm max-md:[&:has(input)>[role=group]]:hidden">
-            <ReviewFilters
-              filter={filter}
-              counts={counts}
-              changedCount={changedCount}
-              undoneCount={undoneCount}
-              text={text}
-              isTranslation={isTranslation}
-              onChange={show}
-            />
-            <SearchField searchQuery={query} setSearchQuery={setQuery} />
+              <input
+                type="checkbox"
+                className="peer sr-only"
+                checked={allSelected}
+                aria-label={allSelected ? text.actionDeselect : text.btnSelectAll}
+                onChange={() => setSelectedIds(allSelected ? new Set() : new Set([...selectedIds, ...shownIds]))}
+              />
+              <span
+                aria-hidden="true"
+                className={`w-4 h-4 rounded border flex items-center justify-center peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-slate-200 dark:peer-focus-visible:ring-offset-slate-800 ${
+                  allSelected
+                    ? 'bg-primary-500 border-primary-500'
+                    : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500'
+                }`}
+              >
+                {allSelected && <CheckIcon className="w-3 h-3 text-white stroke-[3]" />}
+              </span>
+            </label>
+            {/* In a narrow window the open search field takes the place of the filters. */}
+            <div className="min-w-0 max-[579px]:mr-auto flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm max-md:[&:has(input)>[role=group]]:hidden">
+              <ReviewFilters
+                filter={filter}
+                counts={counts}
+                changedCount={changedCount}
+                undoneCount={undoneCount}
+                unprocessedCount={unprocessedCount}
+                text={text}
+                isTranslation={isTranslation}
+                onChange={show}
+              />
+              <SearchField searchQuery={query} setSearchQuery={setQuery} />
+            </div>
           </div>
           {/* On phone widths the progress goes on a line of its own. */}
-          <div className="ml-auto flex-shrink-0 flex items-center gap-2 max-[579px]:contents">
-            {leftCount > 0 && (
-              <RunProgress
-                done={processedCount}
-                total={runCount}
-                isTranslation={isTranslation}
-                onFollow={canFollow && !isFollowing ? () => setIsFollowing(true) : undefined}
-              />
-            )}
+          <div className="ml-auto lg:ml-0 flex-shrink-0 flex items-center gap-2 max-[579px]:contents">
+            <RunProgress
+              done={processedCount}
+              total={runCount}
+              isUnfinished={leftCount > 0}
+              isTranslation={isTranslation}
+              lineCount={context.lineCount}
+              isNew={isNew && !restored}
+              onFollow={canFollow && !isFollowing ? () => setIsFollowing(true) : undefined}
+              options={isRunning ? initialOptions(context, cues) : runOptions}
+              onOptions={setRunOptions}
+              onStarted={handleStarted}
+            />
             <VideoMenu />
           </div>
         </div>
@@ -423,20 +648,27 @@ export const ReviewEditor: React.FC = () => {
       >
         {/* Without the local server a change would go nowhere, so everything that makes one is off. */}
         <fieldset disabled={!online} className="contents">
-          {handover !== 'none' && (
+          <MoveStatus className="flex-shrink-0 px-5 sm:px-6 py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100" />
+          {isRunning && online && (isPaused || resuming) && (
             <p
               role="status"
               className="flex-shrink-0 px-5 sm:px-6 py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
             >
-              {{ told: text.handoverTold, unheard: text.handoverUnheard, seen: text.handoverSeen }[handover]}
+              {resuming === 'unheard' ? text.resumeUnheard : isPaused ? text.paused : text.resumeTold}
             </p>
           )}
-          {isRunning && online && (isPaused || resuming === 'unheard') && (
-            <p
-              role="status"
-              className="flex-shrink-0 px-5 sm:px-6 py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
-            >
-              {isPaused ? text.paused : text.resumeUnheard}
+          {isPreview && (
+            <p className="flex-shrink-0 px-4 sm:px-6 py-3 text-sm text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+              {(isSource
+                ? [text.sourceLines.replace('{count}', String(shown.length))]
+                : [
+                    text.previewLines.replace('{count}', String(cues.filter((cue) => !cue.deleted).length)),
+                    unprocessedCount > 0 && text.previewLeft.replace('{count}', String(unprocessedCount)),
+                    counts.check && text.savedOpen.replace('{count}', String(counts.check)),
+                  ]
+              )
+                .filter(Boolean)
+                .join(' ')}
             </p>
           )}
           {/* Lines that wait for a decision explain themselves. */}
@@ -469,6 +701,13 @@ export const ReviewEditor: React.FC = () => {
               )}
             </div>
           )}
+          {filter === 'unprocessed' && shown.length > 0 && (
+            <div className="flex-shrink-0 min-h-[52px] px-5 sm:px-6 py-2 flex items-center border-b border-slate-200 dark:border-slate-800">
+              <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
+                {isRunning ? text.unprocessedRunning : text.unprocessedHint}
+              </p>
+            </div>
+          )}
           {isDeciding && checkTotal > 0 && (
             <div className="flex-shrink-0 min-h-[52px] px-5 sm:px-6 py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
               <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
@@ -491,15 +730,14 @@ export const ReviewEditor: React.FC = () => {
                   {text.undoDecision}
                 </button>
               )}
-              {checkDone < checkTotal && (
+              {/* Without a video, the hint names the button in the toolbar. */}
+              {checkDone < checkTotal && hasMedia && (
                 <button
                   type="button"
-                  onClick={
-                    !hasMedia ? () => chooseVideo(true) : isReviewing ? stopReview : () => startReview(currentId)
-                  }
+                  onClick={isReviewing ? stopReview : () => startReview(currentId)}
                   className={barButton}
                 >
-                  {!hasMedia ? text.linkVideo : isReviewing ? text.stopReview : text.startReview}
+                  {isReviewing ? text.stopReview : text.startReview}
                 </button>
               )}
             </div>
@@ -508,9 +746,11 @@ export const ReviewEditor: React.FC = () => {
           <div
             ref={scrollRef}
             style={{ '--reserved': `${reserved}px` } as React.CSSProperties}
-            className={`flex-1 overflow-y-auto sm:pr-[var(--reserved)] scroll-py-16 transition-opacity ${online ? '' : 'opacity-60'} ${isVideoOpen ? 'pb-20 sm:pb-[60dvh]' : 'pb-20'}`}
+            className={`flex-1 overflow-y-auto sm:pr-[min(var(--reserved),100vw-26rem)] scroll-py-16 transition-opacity ${online ? '' : 'opacity-60'} ${isVideoOpen ? 'pb-20 sm:pb-[60dvh]' : 'pb-20'}`}
           >
-            {shown.length === 0 ? (
+            {shown.length === 0 && showsForm ? (
+              <InsertRow />
+            ) : shown.length === 0 ? (
               <p className="p-12 text-center text-slate-600 dark:text-slate-300">
                 {query
                   ? text.noMatches
@@ -518,21 +758,55 @@ export const ReviewEditor: React.FC = () => {
                     ? text.allChecked
                     : filter === 'undone'
                       ? text.noneUndone
-                      : text.noChanges}
+                      : filter === 'unprocessed'
+                        ? text.noneUnprocessed
+                        : text.noChanges}
               </p>
+            ) : isPreview ? (
+              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                {showsForm && formAfter === 0 && <InsertRow key="insert" />}
+                {shown.map((cue) =>
+                  // The form takes the place of the added line it changes.
+                  !isSource && cue.id === changingId ? (
+                    <InsertRow key="insert" />
+                  ) : (
+                    <React.Fragment key={cue.id}>
+                      <PreviewRow
+                        cue={cue}
+                        selection={selection}
+                        side={isSource ? 'source' : 'result'}
+                        isUntouched={isUntouched}
+                        onDecide={decide}
+                        onInsert={canInsert ? insertBelow : undefined}
+                      />
+                      {showsForm && formAfter === cue.id && <InsertRow />}
+                    </React.Fragment>
+                  ),
+                )}
+              </div>
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                {shown.map((cue) => (
-                  <ReviewRow
-                    key={cue.id}
-                    cue={cue}
-                    selection={selection}
-                    isCurrent={cue.id === currentId}
-                    isListed={isDeciding}
-                    before={neighbours?.get(cue.id)?.[0]}
-                    after={neighbours?.get(cue.id)?.[1]}
-                  />
-                ))}
+                {showsForm && formAfter === 0 && <InsertRow key="insert" />}
+                {shown.map((cue) =>
+                  cue.id === changingId ? (
+                    <InsertRow key="insert" />
+                  ) : (
+                    <React.Fragment key={cue.id}>
+                      <ReviewRow
+                        cue={cue}
+                        selection={selection}
+                        isCurrent={cue.id === currentId}
+                        isListed={isDeciding}
+                        before={neighbours?.get(cue.id)?.[0]}
+                        after={neighbours?.get(cue.id)?.[1]}
+                        isUntouched={isUntouched}
+                        only={editKind}
+                        onInsert={canInsert ? insertBelow : undefined}
+                      />
+                      {showsForm && formAfter === cue.id && <InsertRow />}
+                    </React.Fragment>
+                  ),
+                )}
               </div>
             )}
           </div>
@@ -548,6 +822,40 @@ export const ReviewEditor: React.FC = () => {
     </div>
   );
 };
+
+/** The file's own settings once there was a run, or else the user's last choices. */
+function initialOptions(context: RunContext, cues: Cue[]): RunOptions {
+  // A line the user added is done from the start, which says nothing about a run.
+  const hasRun = cues.some(
+    (cue: ReviewCue) => !cue.added && (cue.revision.status !== 'idle' || cue.history.length > 0),
+  );
+  const lang = useLanguage.getState().lang;
+  const isChinese = cues.some(({ source }) => /\p{Script=Han}/u.test(source));
+  const {
+    processingMode,
+    punctuationMode,
+    keepFillers,
+    keepStutters,
+    keepProfanity,
+    targetLanguage,
+    uiLanguage,
+    translationStyleLevel,
+  } = { ...context, ...(hasRun ? {} : savedRunOptions()) };
+  return {
+    processingMode,
+    punctuationMode,
+    keepFillers,
+    keepStutters,
+    keepProfanity,
+    // Rarely the language the subtitles are in.
+    targetLanguage: targetLanguage || (isChinese ? 'en' : defaultTargetLanguage(lang)),
+    uiLanguage: uiLanguage ?? (lang === 'tw' ? 'tw' : 'zh'),
+    translationStyleLevel,
+  };
+}
+
+/** A run has worked on the line. One the user added is done from the start, which says nothing about a run. */
+const isResult = (cue: ReviewCue) => !cue.added && cue.revision.status === 'done';
 
 /** The saved line would differ from the original. */
 const isAltered = (cue: Cue) => cue.deleted || currentText(cue) !== cue.source;

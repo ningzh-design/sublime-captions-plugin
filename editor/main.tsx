@@ -5,23 +5,24 @@ import './styles.css';
 import '../components/ui/inputModality';
 import { useTheme } from '../hooks/useTheme';
 import { initialLanguage, restoreTheme } from './preferences';
-import { FileDrop, FileMenu } from './FileMenu';
+import { MovedAway } from './BrowserSwitch';
+import { FileDrop } from './FileMenu';
 import { ReviewEditor } from './ReviewEditor';
+import { StartScreen } from './StartScreen';
 import { useEditorStore } from './store';
 import { connect, useConnection } from './sync';
-import { useLanguage, useText } from './text';
+import { useLanguage } from './text';
 
 const APP_NAME = 'SubLime Captions';
 const HTML_LANG = { en: 'en', zh: 'zh-CN', tw: 'zh-TW', fr: 'fr' };
 
 const Editor: React.FC = () => {
-  const text = useText();
   const lang = useLanguage((state) => state.lang);
   const fileName = useEditorStore((state) => state.document?.fileName);
   const isOpen = fileName !== undefined;
   const isReady = useConnection((state) => state.ready);
+  const isActive = useConnection((state) => state.isActive);
   const session = useConnection((state) => state.session);
-  const openError = useConnection((state) => state.openError);
   useTheme();
 
   useEffect(() => {
@@ -33,21 +34,15 @@ const Editor: React.FC = () => {
 
   return (
     <div className="h-[100dvh] overflow-hidden flex flex-col bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-sans selection:bg-primary-1000/30">
-      {isOpen ? (
+      {!isActive ? (
+        <MovedAway />
+      ) : isOpen ? (
         // Filters, search and messages belong to one file.
         <ReviewEditor key={session} />
       ) : (
-        isReady && (
-          <main className="m-auto p-8 flex flex-col items-center gap-5 text-center">
-            <h1 className="text-l3 text-slate-700 dark:text-slate-200">{text.noFile}</h1>
-            <FileMenu />
-            <p role="status" className="text-l5 text-red-700 dark:text-red-300">
-              {openError && text.openFailed.replace('{error}', openError)}
-            </p>
-          </main>
-        )
+        isReady && <StartScreen />
       )}
-      <FileDrop />
+      {isActive && <FileDrop />}
     </div>
   );
 };

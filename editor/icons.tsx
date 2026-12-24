@@ -1,0 +1,144 @@
+import React from 'react';
+
+/**
+ * The icons that only the plugin has; the rest come from components/ui/Icons.tsx. One look for all: a 24 grid, lines of 2
+ * with round ends, 16px unless the caller says otherwise.
+ */
+const icon = (path: string, strokeWidth = 2) => {
+  const Icon: React.FC<{ className?: string }> = ({ className }) => (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={strokeWidth}
+      stroke="currentColor"
+      className={className}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d={path} />
+    </svg>
+  );
+  return Icon;
+};
+
+/** The chat with the AI client, where a row of the menu goes on. */
+export const ChatIcon = icon(
+  'M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z',
+  1.75,
+);
+export const ClockIcon = icon('M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z');
+export const SwapIcon = icon('M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5');
+export const ScissorsIcon = icon(
+  'M8.6 8.1 20 19M8.6 15.9 20 5M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm0 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+);
+export const CharacterIcon = icon(
+  'm10.5 21 5.25-11.25L21 21m-9-3h7.5M3 5.621a48.474 48.474 0 0 1 6-.371m0 0c1.12 0 2.233.038 3.334.114M9 5.25V3m3.334 2.364C11.176 10.658 7.69 15.08 3 17.502m9.334-12.138c.896.061 1.785.147 2.666.257m-4.589 8.495a18.023 18.023 0 0 1-3.827-5.802',
+);
+export const DotsIcon = icon('M5 17h.01M12 17h.01M19 17v.5L17.5 20', 3);
+export const EraseIcon = icon(
+  'M12 9.75 14.25 12m0 0 2.25 2.25M14.25 12l2.25-2.25M14.25 12 12 14.25m-2.58 4.92-6.374-6.375a1.125 1.125 0 0 1 0-1.59L9.42 4.83c.21-.211.497-.33.795-.33H19.5a2.25 2.25 0 0 1 2.25 2.25v10.5a2.25 2.25 0 0 1-2.25 2.25h-9.284c-.298 0-.585-.119-.795-.33Z',
+);
+export const ArrowDownIcon = icon('M19.5 13.5 12 21m0 0-7.5-7.5M12 21V3');
+
+export const SaveIcon: React.FC = () => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="w-4 h-4 flex-shrink-0"
+  >
+    <path d="M3 5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Z" />
+    <path d="M8 3v5h7V3M7 21v-7h10v7" />
+  </svg>
+);
+
+export const FolderIcon: React.FC = () => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    className="w-4 h-4 flex-shrink-0"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M3 18V6.5A1.5 1.5 0 0 1 4.5 5H9l2.5 3h8A1.5 1.5 0 0 1 21 9.5V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18Z"
+    />
+  </svg>
+);
+
+/** A plus asks for a video, a dot says that there is one. The words beside it are gone in a narrow window. */
+export const VideoIcon: React.FC<{ isLinked: boolean }> = ({ isLinked }) => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    className="w-4 h-4 flex-shrink-0"
+  >
+    <rect x="2.5" y="6" width="12.5" height="12" rx="2.5" />
+    <path strokeLinecap="round" strokeLinejoin="round" d="m15 11 6-3.5v9L15 13" />
+    {!isLinked && <path strokeLinecap="round" d="M8.75 9.75v4.5M6.5 12h4.5" />}
+  </svg>
+);
+
+/** Out to the user's own browser, or into the one of the AI client. */
+export const MoveIcon: React.FC<{ to: 'external' | 'built-in' }> = ({ to }) => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="w-4 h-4 flex-shrink-0"
+  >
+    {to === 'external' ? (
+      <path d="M14 4h6v6m0-6-9 9m-1-8H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4" />
+    ) : (
+      <path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm8 0v16m-7-8h4m-1.5-1.5L10 12l-1.5 1.5" />
+    )}
+  </svg>
+);
+
+export const MoreIcon: React.FC = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 flex-shrink-0">
+    <circle cx="4" cy="12" r="2" />
+    <circle cx="12" cy="12" r="2" />
+    <circle cx="20" cy="12" r="2" />
+  </svg>
+);
+
+export const SlidersIcon: React.FC = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="w-4 h-4 flex-shrink-0">
+    <path strokeWidth={2} strokeLinecap="round" d="M3 7h8m6 0h4M3 17h4m6 0h8" />
+    <circle cx="14" cy="7" r="3" strokeWidth={2} />
+    <circle cx="10" cy="17" r="3" strokeWidth={2} />
+  </svg>
+);
+
+export const ExchangeIcon: React.FC = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="w-4 h-4 flex-shrink-0">
+    <path strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4" />
+  </svg>
+);
+
+export const FloatIcon: React.FC = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="w-4 h-4 flex-shrink-0">
+    <path
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h5"
+    />
+    <rect x="13" y="13" width="9" height="7" rx="1.5" fill="currentColor" stroke="none" />
+  </svg>
+);

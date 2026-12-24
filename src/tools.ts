@@ -1,17 +1,19 @@
-import { spawn } from 'node:child_process';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { ContextInfo } from '../types';
 import { TRANSLATION_LANGUAGES } from '../shared/languages';
 import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import { rulesFor } from './rules';
-import { CHANGE_KINDS, changeOf, countChanges } from './changes';
+import { openInBrowser } from './browser';
+import { CHANGE_KINDS, changeOf, countChanges, type ReviewCue } from './changes';
 import { lastEnd } from './length';
-import type { Batch, Result } from './session';
+import type { RunOptions } from './messages';
+import type { Batch, Result, RunContext } from './session';
 import type { Studio } from './studio';
 
 const MAX_LISTED_LINES = 200;
+/** The user may look things up before they submit the form. */
+const FORM_TIMEOUT_MS = 60 * 60_000;
 
 // Not a separate language code in the editor: Chinese with a Traditional UI means Traditional Chinese.
 const TRADITIONAL = 'zh-Hant';
@@ -43,18 +45,54 @@ const LENGTH_NOTES = {
 
 /** What to settle with the user before a run on a file they opened in the editor. Also for clients without the skill. */
 const ASK = [
+  'The user can choose all of this in the editor and press Start there. If they say in the chat what to do, start_run takes everything they left out from panel, so do not ask about it. Ask only if they want to settle it in the chat.',
   "Ask in the user's language, with selectable options if you have a tool for that. Start no run before the answer.",
   'First: proofread, translate, or only edit by hand.',
   'Proofread: punctuation (keep, remove at line ends, remove all), filler words and repetitions (remove, keep), profanity (keep, soften).',
   'Translate: target language, style (natural, faithful, localized), punctuation.',
-  'If the sample shows names or terms you cannot resolve, ask about them too.',
   'If changedLines is not 0, this is unfinished work from earlier: offer to go on with it, or to start over (open_subtitles with fresh). Lines that are done are not processed again.',
 ];
 
+/** A word in the chat, so that the user sees there what was started and can add to it. It costs no time and no extra reading. */
+const BEGIN =
+  'Do not read the rest of the file first: begin with these lines. Together with the first submit_lines, tell the user in the chat, in one or two short sentences in their language: what you are doing with how many lines, how you spell the names in these lines, which ones you are unsure of, and that they can add or correct anything right here. ' +
+  'Do not wait for an answer. If they answer, call set_notes and do what it returns. When later lines settle a name, put the earlier ones right with correct_lines.';
+
+const AFTER_NOTES =
+  'These hold from the next batch on. For a new or corrected name or term, find the lines you have already done where it is wrong (get_lines with search, also for the misheard forms) and replace them with correct_lines, then go on with the run. ' +
+  'A general wish such as a more casual tone only holds from here on: tell the user, and do the earlier lines again only if they want that.';
+
+/** Only the first time. After that the last choice counts, and the editor has a button to move. */
+const CHOOSE_BROWSER =
+  'Nothing was opened: the user has not chosen a browser yet. If you have a built-in browser, ask them once, with ' +
+  'selectable options if you have a tool for that: built-in browser (beside the chat) or external browser (a window ' +
+  'of its own, good for a second display). Say that they can move the editor at any time without losing progress. ' +
+  'Then call this again with browser. Without a built-in browser, do not ask: use "external".';
+
 const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] });
 
-const describeLine = (cue: Cue) => ({
+/** In the words of start_run. */
+const settingsOf = (options: RunOptions) => ({
+  ...(options.processingMode === 'translate'
+    ? {
+        mode: 'translate',
+        target_language:
+          options.targetLanguage === 'zh' && options.uiLanguage === 'tw' ? TRADITIONAL : options.targetLanguage,
+        style: { 1: 'faithful', 2: 'natural', 3: 'localized' }[options.translationStyleLevel as 1 | 2 | 3],
+      }
+    : {
+        mode: 'proofread',
+        keep_fillers: options.keepFillers,
+        keep_stutters: options.keepStutters,
+        keep_profanity: options.keepProfanity,
+      }),
+  punctuation: options.punctuationMode,
+});
+
+const describeLine = (cue: ReviewCue) => ({
   id: cue.id,
+  // The user added it: the file has no such line. It follows the line with the id in `after`.
+  ...(cue.added && { added: cue.added.label, after: cue.added.after }),
   time: `${cue.start} --> ${cue.end}`,
   source: cue.source,
   ...(currentText(cue) !== cue.source && { text: currentText(cue) }),
@@ -62,18 +100,6 @@ const describeLine = (cue: Cue) => ({
   ...(cue.deleted && { deleted: true }),
   ...(changeOf(cue).kinds.length > 0 && { marks: changeOf(cue).kinds }),
 });
-
-function openInBrowser(url: string) {
-  const [command, args] =
-    process.platform === 'darwin'
-      ? ['open', [url]]
-      : process.platform === 'win32'
-        ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
-        : ['xdg-open', [url]];
-  const child = spawn(command as string, args as string[], { stdio: 'ignore', detached: true });
-  child.on('error', () => {});
-  child.unref();
-}
 
 const stoppedNote = (left: number) =>
   `The user pressed Stop in the editor with ${left} lines left. Do not start them again. Say briefly how far you got ` +
@@ -87,14 +113,46 @@ export function createMcpServer(
 ) {
   const server = new McpServer({ name: 'captions', version });
 
-  const work = (context: ContextInfo, batch: Batch) => ({
+  studio.chatForm = {
+    isAvailable: () => server.server.getClientCapabilities()?.elicitation !== undefined,
+    ask: async ({ message, instructions, then }, known, signal) => {
+      // The field has one line, and holds everything that is known.
+      const value = [known.terms, known.wishes].filter(Boolean).join('\n').split('\n').join('; ');
+      const { action, content } = await server.server.elicitInput(
+        {
+          mode: 'form',
+          message,
+          requestedSchema: {
+            type: 'object',
+            properties: {
+              instructions: { type: 'string', ...instructions, ...(value && { default: value }) },
+              // A form has no buttons of its own beside those of the client, so the choice is a field.
+              then: { type: 'string', title: then.title, enum: [then.start, then.save], default: then.start },
+            },
+            required: ['then'],
+          },
+        },
+        { signal, timeout: FORM_TIMEOUT_MS },
+      );
+      if (action !== 'accept') return null;
+      return { terms: '', wishes: String(content?.instructions ?? ''), start: content?.then !== then.save };
+    },
+  };
+
+  const work = (context: RunContext, batch: Batch) => ({
     rules: rulesFor(context),
-    notes: context.userContext,
+    terms: context.userContext,
+    notes: [context.wishes, context.lineWishes].filter(Boolean).join('\n'),
     ...batch,
   });
   const runBatch = () => {
     const batch = studio.nextBatch();
     return batch && work(studio.open.session.data.context, batch);
+  };
+  /** The first batch of a run on the whole file. */
+  const beginRun = () => {
+    const next = runBatch();
+    return { ...(next && { first: BEGIN }), next };
   };
 
   server.registerTool(
@@ -152,46 +210,92 @@ export function createMcpServer(
     {
       title: 'Start proofreading or translating',
       description:
-        'Start processing the open file. You do the language work: this returns the first batch with rules; answer with submit_lines, which returns the next batch, until none is left. Without line_ids, lines the user edited are kept.',
+        'Start processing the open file as asked in the chat; for a run started in the editor use continue_run. You do the language work: this returns the first batch with rules; answer with submit_lines, which returns the next batch, until none is left. Leave out what the user did not say: it is then as chosen in the editor (panel in get_editor_state), and settings in the result says what counts. Without line_ids, lines the user edited are kept and finished ones are not done again.',
       inputSchema: {
         mode: z.enum(['proofread', 'translate']),
         target_language: z
           .enum(languageCodes)
           .optional()
-          .describe('Required for translate. zh-Hant is Traditional Chinese.'),
+          .describe('For translate. Required unless it is chosen in the editor. zh-Hant is Traditional Chinese.'),
         source_language: z.enum(['auto', ...languageCodes]).optional(),
-        notes: z.string().max(20_000).optional().describe('Topic, names, terminology and wishes from the user'),
+        terms: z
+          .string()
+          .max(20_000)
+          .optional()
+          .describe('Names and terminology, one per line. Added to the ones known for this file.'),
+        notes: z
+          .string()
+          .max(20_000)
+          .optional()
+          .describe(
+            'Topic and wishes from the user. For the whole file they replace the earlier notes, so repeat what still holds; with line_ids they are only for these lines and come on top.',
+          ),
         style: z.enum(['faithful', 'natural', 'localized']).optional().describe('Translation style, default natural'),
         punctuation: z.enum(['keep', 'remove-trailing', 'remove-all']).optional(),
         keep_fillers: z.boolean().optional(),
         keep_stutters: z.boolean().optional(),
         keep_profanity: z.boolean().optional(),
         line_ids: lineIds.optional().describe('Only redo these lines, including ones the user edited'),
+        redo: z
+          .boolean()
+          .optional()
+          .describe(
+            'Do finished lines again from the original text, except those the user edited. For the whole file again with other settings.',
+          ),
       },
     },
     (input) => {
       studio.requireTakenOver();
       const translate = input.mode === 'translate';
-      if (translate && !input.target_language) throw new Error('target_language is required for translate.');
+      if (translate && !input.target_language && studio.panel?.processingMode !== 'translate')
+        throw new Error('target_language is required for translate.');
       const code = (language: string) => (language === TRADITIONAL ? 'zh' : language);
-      const options: Partial<ContextInfo> = {
-        userContext: input.notes,
+      const options: Partial<RunContext> = {
+        userContext: input.terms,
+        wishes: input.notes,
         translationStyleLevel: input.style && { faithful: 1, natural: 2, localized: 3 }[input.style],
         punctuationMode: input.punctuation,
         keepFillers: input.keep_fillers,
         keepStutters: input.keep_stutters,
         keepProfanity: input.keep_profanity,
         sourceLanguage: input.source_language && code(input.source_language),
-        targetLanguage: translate ? code(input.target_language!) : undefined,
+        targetLanguage: translate && input.target_language ? code(input.target_language) : undefined,
       };
       const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
       const result = studio.startRun({
         ...given,
-        ...(translate && { uiLanguage: input.target_language === TRADITIONAL ? 'tw' : undefined }),
+        ...(translate &&
+          input.target_language && { uiLanguage: input.target_language === TRADITIONAL ? 'tw' : undefined }),
         processingMode: translate ? 'translate' : 'optimize',
         lineIds: input.line_ids,
+        redo: input.redo,
       });
-      return reply({ ...result, next: runBatch() });
+      const settings = settingsOf(studio.open.session.data.context);
+      return reply({ ...result, settings, ...(input.line_ids ? { next: runBatch() } : beginRun()) });
+    },
+  );
+
+  server.registerTool(
+    'set_notes',
+    {
+      title: 'Remember names and wishes',
+      description:
+        'Keep names, terms and wishes for the open file: what the user gives in the chat, and names you are sure of and need to keep the same. Starts nothing. The editor has no field for them: it shows them, and uses them when the user presses Start. A run in progress follows them from the next batch on. Each replaces what was known, so send it complete.',
+      inputSchema: {
+        terms: z.string().max(20_000).optional().describe('Names and terminology, one per line'),
+        notes: z.string().max(20_000).optional().describe('Topic and wishes for the whole file'),
+      },
+    },
+    ({ terms, notes }) => {
+      studio.requireTakenOver();
+      studio.setNotes({ terms, wishes: notes });
+      const { context, cues } = studio.open.session.data;
+      const doneLines = cues.filter((cue) => cue.revision.status === 'done').length;
+      return reply({
+        terms: context.userContext,
+        notes: context.wishes ?? '',
+        ...(doneLines > 0 && { doneLines, next: AFTER_NOTES }),
+      });
     },
   );
 
@@ -232,17 +336,59 @@ export function createMcpServer(
   );
 
   server.registerTool(
+    'correct_lines',
+    {
+      title: 'Correct earlier results',
+      description:
+        'Replace results you submitted earlier, also while a run goes on: when the user names or corrects a term, or a later line shows what was meant. They stay marked as your changes. Lines the user edited, deleted or decided on are left alone. For changes the user asks for in particular lines use edit_lines.',
+      inputSchema: {
+        lines: z.array(z.object({ id: z.number().int(), text: z.string().min(1), check: check.optional() })).min(1),
+      },
+    },
+    ({ lines }) => {
+      studio.requireTakenOver();
+      const unique = new Map<number, Result>(lines.map((line) => [line.id, line]));
+      const corrected = new Set(studio.correct([...unique.values()]));
+      const left = [...unique.keys()].filter((id) => !corrected.has(id));
+      return reply({
+        corrected: corrected.size,
+        ...(left.length > 0 && {
+          leftAlone: left,
+          leftAloneReason: 'Not done yet, or edited, deleted or decided by the user.',
+        }),
+        remainingInRun: studio.open.session.remaining,
+      });
+    },
+  );
+
+  server.registerTool(
     'continue_run',
     {
-      title: 'Go on with a stopped run',
+      title: 'Begin or go on with a run from the editor',
       description:
-        'Go on with the lines left over after the user pressed Stop in the editor, with the same settings. Only when the user asks for it, in the chat or with Continue in the editor. Returns the next batch like start_run.',
-      inputSchema: {},
+        'Begin the run the user started in the editor, with the settings they chose there, or go on with the lines left over after they pressed Stop. Only when the user asks for it: with Start or Continue in the editor, or in the chat. Returns the next batch like start_run.',
+      inputSchema: {
+        terms: z
+          .string()
+          .max(20_000)
+          .optional()
+          .describe(
+            'Only after you asked the user because they wanted to give instructions from the editor, and chose to start: names and spellings from their answer',
+          ),
+        notes: z.string().max(20_000).optional().describe('Likewise: every other instruction from their answer'),
+      },
     },
-    () => {
-      studio.requireTakenOver();
-      studio.continueRun();
-      return reply({ remainingInRun: studio.open.session.remaining, next: runBatch() });
+    ({ terms, notes }) => {
+      const asked = studio.startAsked && (terms !== undefined || notes !== undefined);
+      studio.continueRun(asked ? { terms, wishes: notes } : undefined);
+      const isNew = studio.isStarting;
+      const { source, session } = studio.open;
+      return reply({
+        file: source,
+        settings: settingsOf(session.data.context),
+        remainingInRun: session.remaining,
+        ...(isNew ? beginRun() : { next: runBatch() }),
+      });
     },
   );
 
@@ -262,10 +408,12 @@ export function createMcpServer(
     },
     ({ from = 1, to = Infinity, filter = 'all', mark, search }) => {
       const query = search?.toLowerCase();
+      // A line the user added has a high id, and belongs where it stands: with the line of the file before it.
+      const placeOf = (cue: ReviewCue) => cue.added?.after ?? cue.id;
       const found = studio.open.session.data.cues.filter(
-        (cue) =>
-          cue.id >= from &&
-          cue.id <= to &&
+        (cue: ReviewCue) =>
+          placeOf(cue) >= from &&
+          placeOf(cue) <= to &&
           (filter !== 'changed' || cue.deleted || currentText(cue) !== cue.source) &&
           (filter !== 'user_edited' || cue.revision.edited !== undefined) &&
           (!mark || changeOf(cue).kinds.includes(mark)) &&
@@ -274,7 +422,7 @@ export function createMcpServer(
       const lines = found.slice(0, MAX_LISTED_LINES).map(describeLine);
       return reply({
         total: found.length,
-        ...(found.length > lines.length && { nextFrom: found[lines.length].id }),
+        ...(found.length > lines.length && { nextFrom: placeOf(found[lines.length]) }),
         lines,
       });
     },
@@ -311,20 +459,29 @@ export function createMcpServer(
     {
       title: 'Open the editor',
       description:
-        'Open the subtitle editor in the browser, where changes are marked by kind and the user decides, edits and saves. The user can also open other subtitle files there; it works without an open file. If you can run a command in the background and are told when it ends, run the returned watch command that way, once: it ends when the user opens a file, and after that you run it again. Do not wait for them: finish your turn, and call get_editor_state when they write again.',
+        'Open the subtitle editor in the browser, where changes are marked by kind and the user decides, edits and saves. The user can also open other subtitle files there; it works without an open file. If you can run a command in the background and are told when it ends, run the returned watch command that way, once: it ends when the user starts a run there, and after that you run it again. Do not wait for them: finish your turn, and call get_editor_state when they write again.',
       inputSchema: {
-        launch: z
-          .boolean()
+        browser: z
+          .enum(['built-in', 'external'])
           .optional()
           .describe(
-            'Open the default browser (default true). Use false to open the returned URL in a built-in browser.',
+            "Where to show it: your own built-in browser pane, or the user's default browser. Leave out to use the one the user chose last. Give it when the user names one, also to move an open editor there.",
           ),
       },
     },
-    async ({ launch = true }) => {
+    async ({ browser }) => {
+      const place = browser ?? (await studio.preferredPlace());
+      if (!place) return reply({ opened: false, next: CHOOSE_BROWSER });
       const url = await editorUrl();
-      if (launch) openInBrowser(url);
-      return reply({ url, launched: launch, watch: watchCommand });
+      const isThere = await studio.expectIn(place, browser !== undefined);
+      if (place === 'external') openInBrowser(url);
+      const next =
+        place === 'external'
+          ? 'It is opening in the default browser.'
+          : isThere
+            ? 'It is open in your built-in browser already: bring that pane into view and do not load the page again.'
+            : 'Open the url in your built-in browser now and bring the pane into view. If you have none, tell the user and call this again with browser "external".';
+      return reply({ url, browser: place, next, watch: watchCommand });
     },
   );
 
@@ -338,26 +495,43 @@ export function createMcpServer(
       inputSchema: {},
     },
     () => {
-      if (!studio.isFileOpen) return reply({ editorOpen: studio.editorOpen, file: null });
+      const { browser, wanted } = studio.places;
+      const where = {
+        ...(browser && { browser }),
+        ...(wanted === 'built-in' && {
+          moveAsked: 'The user wants the editor in your built-in browser: call open_editor with browser "built-in".',
+        }),
+      };
+      if (!studio.isFileOpen) return reply({ editorOpen: studio.editorOpen, ...where, file: null });
       const isNew = studio.handover !== 'none';
       const continueAsked = studio.resuming !== null;
+      studio.startAskHeard();
       studio.takeOver();
       const { source, session, saved, media } = studio.open;
       const { cues, document } = session.data;
       const idsOf = (found: Cue[]) => found.map((cue) => cue.id);
       return reply({
         editorOpen: studio.editorOpen,
+        ...where,
         file: source,
         format: document.format,
         lines: cues.length,
-        ...(isNew && {
-          openedByUser: 'The user opened this file in the editor and has not said yet what to do with it.',
-          ask: ASK,
-          changedLines: session.changedCount,
-          sample: cues.slice(0, 20).map(describeLine),
-        }),
+        ...(isNew &&
+          !continueAsked && {
+            openedByUser: 'The user opened this file in the editor and has not said yet what to do with it.',
+            ask: ASK,
+            changedLines: session.changedCount,
+            sample: cues.slice(0, 20).map(describeLine),
+          }),
         ...(session.stoppedIds.length > 0 && { stoppedByUser: stoppedNote(session.stoppedIds.length) }),
-        ...(continueAsked && { continueAsked: 'The user pressed Continue in the editor: call continue_run.' }),
+        ...(continueAsked && { continueAsked: 'The user pressed Start or Continue in the editor: call continue_run.' }),
+        ...(studio.startAsked && {
+          startAsked:
+            'In the editor, the user asked to give instructions of their own: ask them once for the instructions and whether to start or only save, with selectable options if you can. To start, call continue_run with names and spellings from the answer as terms and the rest as notes; to only save, call set_notes with them.',
+        }),
+        ...(studio.panel && { panel: settingsOf(studio.panel) }),
+        terms: session.data.context.userContext,
+        notes: session.data.context.wishes ?? '',
         video: media?.path ?? null,
         selectedIds: session.selectedIds,
         selected: session.cuesById(session.selectedIds).slice(0, MAX_LISTED_LINES).map(describeLine),

@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md)
 
 A Claude Code plugin to proofread and translate subtitles (SRT, VTT, ASS, SSA), then review every change side by side in a browser editor. Your own AI client does the language work: no other model is called and no extra API key is needed.
 
-Status: early version (0.1). It supports Claude Code only, including the Code tab of the Claude desktop app. Regular chats in the desktop app and claude.ai are untested.
+Status: early version (0.2). It supports Claude Code only, including the Code tab of the Claude desktop app. Regular chats in the desktop app and claude.ai are untested.
 
 ## Install
 
@@ -20,11 +20,20 @@ claude plugin install sublime-captions@sublime-captions
 
 Restart Claude Code, then say: "Translate ~/Movies/talk.srt into English. Terms: …"
 
+Or open the editor with a command and pick a file there:
+
+```
+/sublime-captions:captions
+```
+
 ## What it does
 
 - Proofreads speech-recognition errors, translates, applies a glossary, and cleans up fillers and repetitions. Timing and format stay intact.
 - Marks each change by kind (wording, pronouns and particles, punctuation, fillers), so you can undo one kind at once and keep the rest.
-- Lists the lines the AI could not make out under "Needs you", with suggested readings.
+- Lists the lines the AI could not make out under "Needs review", with suggested readings.
+- Starts, stops and continues a run from the editor or the chat, and shows how far it is.
+- Adds a line that speech recognition missed, with its time taken from the video (SRT and VTT).
+- Works in the browser pane of the Claude desktop app or in your default browser; you can move the editor between them during a run.
 - Plays a line with sound and picture when a video is linked. A video with the same name in the same folder is linked automatically.
 - Editor in English, Simplified Chinese, Traditional Chinese and French.
 

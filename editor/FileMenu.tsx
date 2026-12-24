@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckIcon } from '../components/ui/Icons';
 import { Menu } from '../components/ui/Menu';
+import { FolderIcon } from './icons';
 import { useEditorStore } from './store';
 import type { SubtitleChoice } from '../src/messages';
 import { fetchSubtitles, linkFile, openSubtitles } from './sync';
@@ -12,22 +13,6 @@ const itemClasses =
 
 const isSubtitle = (file: File) => /\.(srt|vtt|ass|ssa)$/i.test(file.name);
 const isRecording = (file: File) => /^(video|audio)\//.test(file.type) || /\.mkv$/i.test(file.name);
-
-const FolderIcon: React.FC = () => (
-  <svg
-    aria-hidden="true"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={2}
-    className="w-4 h-4 flex-shrink-0"
-  >
-    <path
-      strokeLinejoin="round"
-      d="M3 18V6.5A1.5 1.5 0 0 1 4.5 5H9l2.5 3h8A1.5 1.5 0 0 1 21 9.5V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18Z"
-    />
-  </svg>
-);
 
 /** Opens other subtitles: from the folder of the open file or from anywhere else. */
 export const FileMenu: React.FC = () => {
@@ -51,7 +36,8 @@ export const FileMenu: React.FC = () => {
   const pick = () => inputRef.current?.click();
 
   return (
-    <div className="relative flex-shrink-0">
+    // In a narrow window the menu takes the width of the row it is in.
+    <div className="sm:relative flex-shrink-0">
       <button
         ref={triggerRef}
         type="button"
@@ -60,10 +46,10 @@ export const FileMenu: React.FC = () => {
         aria-haspopup={isFileOpen ? 'menu' : undefined}
         aria-expanded={isFileOpen ? isOpen : undefined}
         onClick={isFileOpen ? () => setIsOpen(!isOpen) : pick}
-        className="h-9 px-3 sm:px-4 inline-flex items-center gap-1.5 rounded-full text-sm font-medium bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-sm transition-colors"
+        className={`h-9 ${isFileOpen ? 'w-9 lg:w-full lg:px-4' : 'px-4'} inline-flex items-center justify-center gap-1.5 rounded-full text-sm font-medium bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-sm transition-colors`}
       >
         <FolderIcon />
-        <span className={isFileOpen ? 'hidden min-[560px]:inline' : ''}>{text.openFile}</span>
+        {isFileOpen ? <span className="max-lg:hidden">{text.openShort}</span> : text.openFile}
       </button>
 
       {isOpen && (
@@ -71,15 +57,13 @@ export const FileMenu: React.FC = () => {
           onClose={() => setIsOpen(false)}
           triggerRef={triggerRef}
           aria-label={text.openFile}
-          className="absolute top-full right-0 max-sm:-right-24 mt-2 w-[min(26rem,calc(100vw-2rem))] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
+          className="absolute top-full right-0 max-sm:left-0 mt-2 sm:w-[26rem] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
         >
           {isRunning && <p className="px-3 py-2 text-l4 text-amber-700 dark:text-amber-300">{text.openWhileRunning}</p>}
           <button type="button" role="menuitem" onClick={pick} className={itemClasses}>
-            <span className="w-4 h-4 flex-shrink-0 text-center leading-4" aria-hidden="true">
-              …
-            </span>
+            <FolderIcon />
             <span className="min-w-0 flex-1">
-              {text.pickFile}
+              {text.openFile}…
               <span className="block text-l4 text-slate-500 dark:text-slate-400">{text.dropFileHint}</span>
             </span>
           </button>

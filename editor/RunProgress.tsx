@@ -1,25 +1,164 @@
-import React from 'react';
-import { PlayIcon } from '../components/ui/Icons';
-import { controlRun, useConnection } from './sync';
-import { useText } from './text';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRightIcon, ChevronDownIcon, RestartIcon } from '../components/ui/Icons';
+import { IconButton } from '../components/ui/IconButton';
+import type { RunOptions } from '../src/messages';
+import { ArrowDownIcon } from './icons';
+import { saveRunOptions } from './preferences';
+import { labelClasses, planRun, smallButton, StartForm } from './StartForm';
+import { useEditorStore } from './store';
+import { askThenStart, controlRun, startRun, useConnection } from './sync';
+import { LANGUAGE_NAMES, useLanguage, useText } from './text';
 
 const RADIUS = 7;
 const LENGTH = 2 * Math.PI * RADIUS;
 
+export type StartOutcome =
+  { queued: number } | { asked: true } | { saved: true } | { error: string } | { failed: string };
+
 interface RunProgressProps {
   done: number;
   total: number;
+  /** Lines are waiting for the AI, or it was stopped before them. */
+  isUnfinished: boolean;
   isTranslation: boolean;
+  /** Set when the run is only for some lines, which happens in the chat. */
+  lineCount?: number;
+  /** Nothing was done with this file yet, so the menu is open from the start. */
+  isNew: boolean;
   /** The list has stopped keeping up, because the user looked at something else. */
   onFollow?: () => void;
+  /** The settings of the run while it is on, otherwise those for the next one. */
+  options: RunOptions;
+  onOptions: (options: RunOptions) => void;
+  /**
+   * Tells how a start went: how many lines wait for the AI now, that it asks in the chat first, that instructions were
+   * kept without a start, or what went wrong. `failed` is a whole sentence.
+   */
+  onStarted: (result: StartOutcome) => void;
 }
 
-/** How far the AI has come, with the button that stops it. In the toolbar, so it takes no height of its own. */
-export const RunProgress: React.FC<RunProgressProps> = ({ done, total, isTranslation, onFollow }) => {
+/**
+ * How far the AI has come, with one button that starts, stops and continues it. In the toolbar, so it takes no height of
+ * its own. Its menu has the settings, so it is there before and after a run too.
+ */
+export const RunProgress: React.FC<RunProgressProps> = ({
+  done,
+  total,
+  isUnfinished,
+  isTranslation,
+  lineCount,
+  isNew,
+  onFollow,
+  options,
+  onOptions,
+  onStarted,
+}) => {
   const text = useText();
-  const { online, isPaused, resuming } = useConnection();
+  const { online, isPaused, resuming, canAsk } = useConnection();
   const isStopped = useConnection((state) => state.stopped.size > 0);
-  const isWorking = online && !isStopped && !isPaused && !resuming;
+  const isWorking = isUnfinished && online && !isStopped && !isPaused && !resuming;
+  const isRunning = isUnfinished && !isStopped;
+  const cues = useEditorStore((state) => state.cues);
+  const [isOpen, setIsOpen] = useState(isNew);
+  /** Other choices were made after a stop, so the arrow starts with those instead of going on. */
+  const [isChanged, setIsChanged] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  /** Doing everything again replaces results, so its button asks before it starts. */
+  const [isAsking, setIsAsking] = useState(false);
+  const plan = planRun(cues, options);
+  /** Some lines are done and some are left: the arrow goes on with those, and the small button does all again. */
+  const canRedo = !isRunning && plan.isChoice;
+  const canContinue = isStopped && !isChanged;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const redoRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onOutside = (event: Event) => {
+      if (!rootRef.current?.contains(event.target as Node)) setIsOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // The question closes first, then the menu.
+      if (isAsking && redoRef.current) {
+        setIsAsking(false);
+        redoRef.current.focus();
+        return;
+      }
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onOutside);
+    document.addEventListener('focusin', onOutside);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onOutside);
+      document.removeEventListener('focusin', onOutside);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen, isAsking]);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    setIsChanged(false);
+  }, [isRunning]);
+
+  useEffect(() => {
+    if (!isOpen || !canRedo) setIsAsking(false);
+  }, [isOpen, canRedo]);
+
+  const start = async (redo = plan.redo) => {
+    setIsSending(true);
+    const result = await startRun({ ...options, redo });
+    setIsSending(false);
+    if ('queued' in result) {
+      saveRunOptions(options);
+      setIsOpen(false);
+    }
+    onStarted(result);
+  };
+
+  const ask = async () => {
+    // It goes on in the chat, so the menu is no longer needed.
+    setIsOpen(false);
+    triggerRef.current?.focus();
+    const result = await askThenStart(
+      { ...options, redo: plan.redo },
+      {
+        language: LANGUAGE_NAMES[useLanguage.getState().lang],
+        message: plan.redo ? `${text.askMessage} ${text.redoNote}` : text.askMessage,
+        instructions: { title: text.instructions, description: text.instructionsExample },
+        then: { title: text.thenTitle, start: text.saveAndStart, save: text.saveOnly },
+      },
+    );
+    if ('cancelled' in result) return;
+    if ('queued' in result) saveRunOptions(options);
+    onStarted('unavailable' in result ? { failed: text.askFailed } : result);
+  };
+
+  const act = (event: React.MouseEvent) => {
+    // The second click of a double click would stop what the first one started.
+    if (isSending || event.detail > 1) return;
+    if (isRunning) void controlRun('stop');
+    else if (canContinue) void controlRun('continue');
+    // Everything has a result: say in the menu that it would be replaced. The arrow there does it.
+    else if (plan.redo && !isOpen) toggle();
+    else void start();
+  };
+
+  const toggle = () => {
+    setIsOpen(!isOpen);
+    if (!isOpen) {
+      requestAnimationFrame(() => {
+        const panel = panelRef.current;
+        // While a run is on, the choices are off, so there is none to go to.
+        const first = isRunning ? null : panel?.querySelector<HTMLElement>('input:checked');
+        (first ?? panel)?.focus({ preventScroll: true });
+      });
+    }
+  };
 
   const label = isStopped
     ? text.stopped
@@ -28,86 +167,203 @@ export const RunProgress: React.FC<RunProgressProps> = ({ done, total, isTransla
       : isTranslation
         ? text.translatingNow
         : text.proofreadingNow;
-  const count = (
-    <>
-      <span className="min-[580px]:max-[859px]:hidden">{label} </span>
-      <span className="min-[580px]:max-[659px]:hidden tabular-nums">
-        {done} / {total}
-      </span>
-    </>
-  );
+  const processed = text.processed.replace('{done}', String(done)).replace('{total}', String(total));
+
+  /** The task, also after a stop: the ring and the arrow say that it can go on. The numbers are under the file name. */
+  const startsTranslation = canContinue ? isTranslation : options.processingMode === 'translate';
+  const name = !isRunning
+    ? text[startsTranslation ? 'translate' : 'proofreadTask']
+    : isPaused || resuming
+      ? text.waitingShort
+      : label;
+
+  const actionLabel = isRunning
+    ? text.stopRun
+    : canContinue
+      ? text.continueRun
+      : options.processingMode === 'translate'
+        ? text.startTranslating
+        : text.startProofreading;
 
   return (
-    <div className="max-[579px]:order-last max-[579px]:ml-auto flex-shrink-0 h-9 pl-2 pr-1.5 flex items-center gap-1 sm:gap-1.5 rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 text-slate-700 dark:text-slate-200 whitespace-nowrap">
-      <span
-        role="progressbar"
-        aria-label={text.progress}
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={done}
-        aria-valuetext={`${label}, ${text.processed.replace('{done}', String(done)).replace('{total}', String(total))}`}
-        title={`${label} · ${text.processed.replace('{done}', String(done)).replace('{total}', String(total))}`}
-        className="flex-shrink-0"
-      >
-        <svg viewBox="0 0 18 18" fill="none" strokeWidth="2.5" className="w-[18px] h-[18px] -rotate-90">
-          <circle cx="9" cy="9" r={RADIUS} className="stroke-slate-300 dark:stroke-slate-500" />
-          <circle
-            cx="9"
-            cy="9"
-            r={RADIUS}
-            strokeDasharray={`${(done / total) * LENGTH} ${LENGTH}`}
-            className={`transition-[stroke-dasharray] duration-300 ease-out ${isWorking ? 'stroke-green-600 dark:stroke-green-500' : 'stroke-slate-500 dark:stroke-slate-300'}`}
+    <div ref={rootRef} className="relative max-[579px]:order-last max-[579px]:ml-auto flex-shrink-0 lg:flex-grow">
+      <div className="h-9 flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap">
+        {isUnfinished && (
+          <span
+            role="progressbar"
+            aria-label={text.progress}
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={done}
+            aria-valuetext={`${label}, ${processed}`}
+            className="sr-only"
           />
-          {isWorking && (
-            <circle
-              cx="9"
-              cy="9"
-              r={RADIUS}
-              strokeLinecap="round"
-              strokeDasharray={`4 ${LENGTH}`}
-              className="origin-center animate-spin [animation-duration:2.5s] motion-reduce:hidden stroke-green-400 dark:stroke-green-300"
-            />
+        )}
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          title={isUnfinished ? `${label} · ${processed}` : text.startTitle}
+          onClick={toggle}
+          className={`h-9 ${isUnfinished ? 'pl-2' : 'pl-3.5'} lg:flex-grow flex items-center gap-1.5 rounded-full font-medium hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors pr-2 ${isOpen ? 'bg-slate-100 dark:bg-slate-600' : ''}`}
+        >
+          {/* Only for a run that is on or was stopped: a full ring from the last one would say that the file is done. */}
+          {isUnfinished && (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 18 18"
+              fill="none"
+              strokeWidth="2.5"
+              className="flex-shrink-0 w-[18px] h-[18px] -rotate-90"
+            >
+              <circle cx="9" cy="9" r={RADIUS} className="stroke-slate-300 dark:stroke-slate-500" />
+              <circle
+                cx="9"
+                cy="9"
+                r={RADIUS}
+                strokeDasharray={`${total > 0 ? (done / total) * LENGTH : 0} ${LENGTH}`}
+                className={`transition-[stroke-dasharray] duration-300 ease-out ${isWorking ? 'stroke-primary-600 dark:stroke-primary-500' : 'stroke-slate-500 dark:stroke-slate-300'}`}
+              />
+              {isWorking && (
+                <circle
+                  cx="9"
+                  cy="9"
+                  r={RADIUS}
+                  strokeLinecap="round"
+                  strokeDasharray={`4 ${LENGTH}`}
+                  className="origin-center animate-spin [animation-duration:2.5s] motion-reduce:hidden stroke-primary-400 dark:stroke-primary-300"
+                />
+              )}
+            </svg>
           )}
-        </svg>
-      </span>
-      {onFollow ? (
+          <span>{name}</span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={`w-3 h-3 lg:ml-auto flex-shrink-0 opacity-80 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+        {onFollow && (
+          <button
+            type="button"
+            onClick={onFollow}
+            aria-label={text.follow}
+            title={text.follow}
+            className="w-6 h-7 rounded-full hover:text-slate-900 dark:hover:text-white transition-colors"
+          >
+            <ArrowDownIcon className="mx-auto w-3.5 h-3.5" />
+          </button>
+        )}
+        {/* One button for all, so the keyboard focus stays on it. */}
         <button
           type="button"
-          onClick={onFollow}
-          title={text.follow}
-          className="-mx-1 px-1 h-7 rounded-full hover:text-slate-900 dark:hover:text-white transition-colors"
+          disabled={!online}
+          onClick={act}
+          title={actionLabel}
+          className={`mr-1.5 w-6 h-6 flex items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
+            isRunning
+              ? 'bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50'
+              : // Lighter than the save button, which is the main one.
+                'bg-primary-100 dark:bg-primary-500/20 hover:bg-primary-200 dark:hover:bg-primary-500/30 text-primary-700 dark:text-primary-400'
+          }`}
         >
-          {count}
-          <span className="sr-only">{text.follow}</span>
-          <span aria-hidden="true" className="ml-1 min-[580px]:max-[659px]:ml-0">
-            ↓
-          </span>
+          {/* An arrow, not a triangle: that one plays the video. */}
+          {isRunning ? (
+            <span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm bg-red-500 dark:bg-red-400" />
+          ) : (
+            <ArrowRightIcon className="w-3.5 h-3.5" />
+          )}
+          <span className="sr-only">{actionLabel}</span>
         </button>
-      ) : (
-        <span>{count}</span>
+        <span role="status" className="sr-only">
+          {isStopped && text.stopped}
+        </span>
+      </div>
+      {isOpen && (
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-labelledby="start-title"
+          tabIndex={-1}
+          className="absolute top-full right-0 mt-2 z-50 w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100dvh-9rem)] overflow-y-auto custom-scrollbar p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="start-title" className="min-w-0 text-l3 font-semibold text-slate-900 dark:text-slate-100">
+              {text.startTitle}
+            </h2>
+            {canRedo && (
+              <IconButton
+                ref={redoRef}
+                label={text.scopeAll}
+                aria-expanded={isAsking}
+                onClick={() => setIsAsking(!isAsking)}
+                className={`flex-shrink-0 -my-1.5 -mr-1.5 w-9 h-9 flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-slate-100 transition-colors ${
+                  isAsking
+                    ? 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-100'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <RestartIcon className="w-4 h-4" />
+              </IconButton>
+            )}
+          </div>
+          {(isUnfinished || canRedo) && (
+            <p className="mt-1 text-l5 text-slate-600 dark:text-slate-300 tabular-nums">
+              {[
+                ...(isUnfinished ? [label, processed] : []),
+                ...(canRedo ? [text.linesLeft.replace('{count}', String(plan.left))] : []),
+              ].join(' · ')}
+              {isUnfinished && lineCount !== undefined && ` ${text.runPartial}`}
+            </p>
+          )}
+          {canRedo && isAsking && (
+            <div
+              role="alertdialog"
+              aria-label={text.scopeAll}
+              className="mt-3 p-3 flex flex-col gap-2 rounded-xl bg-slate-50 dark:bg-slate-900 text-left text-l5"
+            >
+              <p className={labelClasses}>
+                <span className="font-medium text-slate-900 dark:text-slate-100">{text.redoAsk}</span> {text.redoNote}
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  // Focus follows the user's press on the button that opened this.
+                  // eslint-disable-next-line jsx-a11y/no-autofocus
+                  autoFocus
+                  onClick={() => {
+                    setIsAsking(false);
+                    redoRef.current?.focus();
+                  }}
+                  className={smallButton}
+                >
+                  {text.cancelBtn}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSending}
+                  onClick={() => void start(true)}
+                  className="flex-shrink-0 h-9 px-4 rounded-full font-medium bg-slate-700 hover:bg-slate-800 dark:bg-slate-200 dark:hover:bg-white text-white dark:text-slate-900 transition-colors disabled:opacity-50"
+                >
+                  {text.redoYes}
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="mt-3">
+            <StartForm
+              options={options}
+              onChange={(next) => {
+                setIsChanged(true);
+                onOptions(next);
+              }}
+              plan={plan}
+              isRunning={isRunning}
+              onAsk={canAsk && online ? () => void ask() : undefined}
+            />
+          </div>
+        </div>
       )}
-      {/* One button for both, so the keyboard focus stays on it. */}
-      <button
-        type="button"
-        disabled={!online}
-        onClick={() => void controlRun(isStopped ? 'continue' : 'stop')}
-        title={isStopped ? text.continueRun : text.stopRun}
-        className={`w-6 h-6 flex items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
-          isStopped
-            ? 'bg-primary-700 hover:bg-primary-800 text-white'
-            : 'bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50'
-        }`}
-      >
-        {isStopped ? (
-          <PlayIcon className="w-3.5 h-3.5" />
-        ) : (
-          <span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm bg-red-500 dark:bg-red-400" />
-        )}
-        <span className="sr-only">{isStopped ? text.continueRun : text.stopRun}</span>
-      </button>
-      <span role="status" className="sr-only">
-        {isStopped && text.stopped}
-      </span>
     </div>
   );
 };

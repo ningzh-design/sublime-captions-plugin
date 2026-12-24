@@ -2,25 +2,36 @@ import { create } from 'zustand';
 import { useEditorStore } from './store';
 import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
+import { placeOf } from '../src/messages';
 import type {
   Activity,
-  Handover,
   MediaChoice,
   MediaInfo,
+  Move,
+  NotesForm,
+  PickedFile,
+  Place,
   RunControl,
+  RunOptions,
   SaveState,
   SaveWarning,
   ServerMessage,
+  StartResult,
   SubtitleChoice,
 } from '../src/messages';
+import { sampleRanges } from '../src/sample';
 import type { SessionPatch } from '../src/session';
-import { pickMedia, setMedia } from './player';
+import { closePlayer, pickMedia, setMedia, usePlayer } from './player';
 import { finishTyping, typeResults } from './typing';
+import { currentView, setArriving } from './view';
 
 const SYNC_DELAY_MS = 300;
 const RETRY_MS = 2000;
 /** A batch takes the AI a minute or two. After this long without a result it has probably stopped. */
 const QUIET_MS = 4 * 60_000;
+const REPORT_DELAY_MS = 400;
+/** How long another browser may take to open. */
+const MOVE_MS = 20_000;
 
 interface ConnectionState {
   /** False until the local server has sent its state. */
@@ -29,7 +40,6 @@ interface ConnectionState {
   saved: SaveState;
   /** The open file; changes with it. */
   session: string;
-  handover: Handover;
   openError: string | null;
   /** The lines the AI is working on now. */
   working: ReadonlySet<number>;
@@ -38,6 +48,11 @@ interface ConnectionState {
   /** Lines left over after Stop. */
   stopped: ReadonlySet<number>;
   resuming: Activity['resuming'];
+  canAsk: boolean;
+  /** False once the editor has moved to another browser. */
+  isActive: boolean;
+  /** A move that has not arrived yet. */
+  moving: Exclude<Move, 'moved'> | 'failed' | null;
 }
 
 export const useConnection = create<ConnectionState>()(() => ({
@@ -45,12 +60,14 @@ export const useConnection = create<ConnectionState>()(() => ({
   online: false,
   saved: 'none',
   session: '',
-  handover: 'none',
   openError: null,
   working: new Set(),
   isPaused: false,
   stopped: new Set(),
   resuming: null,
+  canAsk: false,
+  isActive: true,
+  moving: null,
 }));
 
 const clientId = crypto.randomUUID();
@@ -110,7 +127,7 @@ function receiveMedia(media: MediaInfo | null) {
 
 let quietTimer: ReturnType<typeof setTimeout> | undefined;
 
-function receiveActivity({ lineIds, quietMs, stoppedIds, resuming }: Activity) {
+function receiveActivity({ lineIds, quietMs, stoppedIds, resuming, canAsk }: Activity) {
   clearTimeout(quietTimer);
   const left = QUIET_MS - quietMs;
   useConnection.setState({
@@ -118,8 +135,70 @@ function receiveActivity({ lineIds, quietMs, stoppedIds, resuming }: Activity) {
     isPaused: left <= 0,
     stopped: new Set(stoppedIds),
     resuming,
+    canAsk,
   });
   if (left > 0) quietTimer = setTimeout(() => useConnection.setState({ isPaused: true }), left);
+}
+
+let moveTimer: ReturnType<typeof setTimeout> | undefined;
+
+function setMoving(moving: ConnectionState['moving']) {
+  clearTimeout(moveTimer);
+  useConnection.setState({ moving });
+  if (moving === 'opening') moveTimer = setTimeout(() => setMoving('failed'), MOVE_MS);
+}
+
+/** The editor has come to this tab or has left it. */
+function receivePlace({ isActive, view }: Extract<ServerMessage, { type: 'place' }>) {
+  setMoving(null);
+  // A new tab is active from the start, but still has to show what the other one did.
+  const isNew = !useConnection.getState().ready;
+  if (isActive === useConnection.getState().isActive && !isNew) return;
+  if (isActive) {
+    setArriving(view);
+    useConnection.setState({ isActive });
+    return;
+  }
+  const isVideoHere = usePlayer.getState().media?.src.startsWith('blob:');
+  closePlayer();
+  void flush()
+    .catch(() => {})
+    .then(() => {
+      // Browsers close a tab they opened for a link, others leave it. The built-in one stays, to come back to, and so
+      // does a tab with a video that only it can play.
+      if (placeOf(navigator.userAgent) === 'external' && !isVideoHere && unsentCues().length === 0) window.close();
+    });
+  // The other tab has the text that was being typed.
+  useEditorStore.setState({ editing: null });
+  useConnection.setState({ isActive });
+}
+
+let reportTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function report() {
+  clearTimeout(reportTimer);
+  const view = currentView();
+  if (view && useConnection.getState().isActive) await post('/api/view', view);
+}
+
+/** Keeps what this tab shows at the server, so that another browser can go on from there at any time. */
+export function reportView() {
+  clearTimeout(reportTimer);
+  reportTimer = setTimeout(() => void report().catch(() => {}), REPORT_DELAY_MS);
+}
+
+/** Moves the editor to another browser, or back to this one. */
+export async function moveEditor(to: Place) {
+  finishTyping();
+  try {
+    await flush();
+    await report();
+    const { move } = await post<{ move: Move }>('/api/move', { to });
+    // The message that it has arrived can be faster than this answer.
+    if (move !== 'moved' && useConnection.getState().isActive) setMoving(move);
+  } catch {
+    setMoving('failed');
+  }
 }
 
 function receive(message: ServerMessage) {
@@ -136,8 +215,8 @@ function receive(message: ServerMessage) {
     receiveActivity(message.activity);
     return;
   }
-  if (message.type === 'handover') {
-    useConnection.setState({ handover: message.handover });
+  if (message.type === 'place') {
+    receivePlace(message);
     return;
   }
   if (message.type === 'session') {
@@ -171,8 +250,8 @@ function receive(message: ServerMessage) {
     finishTyping();
     receiveActivity(message.activity);
     receiveMedia(message.media);
-    const { saved, handover, session } = message;
-    useConnection.setState({ ready: true, online: true, saved, handover, session });
+    const { saved, session } = message;
+    useConnection.setState({ ready: true, online: true, saved, session });
     return;
   }
 
@@ -187,10 +266,43 @@ function receive(message: ServerMessage) {
       (cue) => waiting.has(cue.id) && !stopped.has(cue.id) && cue.revision.status === 'done',
     ),
   );
+  const { order } = message;
+  if (order) {
+    // Lines were added or taken out: the server says which there are, and in which order.
+    const ids = new Set(order);
+    [...syncedCues.keys()].forEach((id) => ids.has(id) || syncedCues.delete(id));
+  }
+  store.setState((state) => {
+    if (!order) return {};
+    const known = new Map(state.cues.map((cue) => [cue.id, cue]));
+    const cues = order.flatMap((id) => incoming.get(id) ?? known.get(id) ?? []);
+    const selectedIds = new Set([...state.selectedIds].filter((id) => known.has(id) && order.includes(id)));
+    return {
+      cues,
+      ...(selectedIds.size !== state.selectedIds.size && { selectedIds }),
+      ...(state.editing && !order.includes(state.editing.id) && { editing: null }),
+    };
+  });
   store.setState((state) => ({
-    cues: incoming.size > 0 ? state.cues.map((cue) => incoming.get(cue.id) ?? cue) : state.cues,
+    cues: incoming.size > 0 && !order ? state.cues.map((cue) => incoming.get(cue.id) ?? cue) : state.cues,
     ...(message.context && { context: message.context }),
   }));
+}
+
+/**
+ * Adds a line the file misses, or changes one that was added. The list changes when the server answers, for every tab.
+ * Returns the id of the line.
+ */
+export async function saveLine(line: { start: string; end: string; text: string }, id?: number): Promise<number> {
+  // Edits of other lines go first, so that the server has them when it sends the list.
+  await flush();
+  return (await post<{ id: number }>('/api/line', { id, line })).id;
+}
+
+/** Takes an added line out again. Lines of the file cannot be removed, only marked as deleted. */
+export async function removeLine(id: number): Promise<void> {
+  await flush();
+  await post('/api/line', { id });
 }
 
 /** Keeps this tab and the local server in step. */
@@ -234,6 +346,39 @@ export async function controlRun(action: RunControl) {
     .catch(() => {});
 }
 
+/** Hands the lines to the AI client with the user's choices. The server answers with a message to every open editor. */
+export async function startRun(
+  request: RunOptions & { redo: boolean },
+): Promise<{ queued: number } | { error: string }> {
+  finishTyping();
+  try {
+    // What was typed counts as edited, so the run leaves it alone.
+    useEditorStore.getState().saveEdit();
+    await flush();
+    return await post<{ queued: number }>('/api/start', request);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Opens a form for names and wishes in the chat. The run starts when the user submits it, which can take a while. */
+export async function askThenStart(
+  options: RunOptions & { redo: boolean },
+  form: NotesForm,
+): Promise<StartResult | { error: string }> {
+  finishTyping();
+  try {
+    useEditorStore.getState().saveEdit();
+    await flush();
+    return await post<StartResult | { error: string }>('/api/ask', { options, form });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** The user no longer wants names or wishes from the chat to be used. */
+export const dropNotes = (drop: 'terms' | 'wishes') => post('/api/drop-notes', { drop });
+
 /** Writes the subtitle file, including a line that is still being edited. */
 export async function saveFile(): Promise<{ path: string; warnings: SaveWarning[] }> {
   useEditorStore.getState().saveEdit();
@@ -274,21 +419,31 @@ export async function fetchVideos(): Promise<MediaChoice[]> {
   return response.ok ? response.json() : [];
 }
 
-/** Links a recording beside the subtitles. The server answers with a message to every open editor. */
-export async function linkVideo(name: string, size?: number): Promise<boolean> {
+/** Links a recording beside the subtitles, or a picked one. The server answers with a message to every open editor. */
+export async function linkVideo(name: string, picked?: PickedFile): Promise<boolean> {
   isLinking = true;
   try {
-    return (await post<{ linked: boolean }>('/api/media', { name, size })).linked;
+    return (await post<{ linked: boolean }>('/api/media', picked ?? { name })).linked;
   } finally {
     // The message may arrive after the answer.
     setTimeout(() => (isLinking = false), 1000);
   }
 }
 
-/** A file the user picked or dropped. One beside the subtitles stays linked; others play in this tab only. */
+async function describeFile(file: File): Promise<PickedFile> {
+  const parts = new Blob(sampleRanges(file.size).map(([start, end]) => file.slice(start, end)));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await parts.arrayBuffer()));
+  const sample = [...hash].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return { name: file.name, size: file.size, sample };
+}
+
+/** A file the user picked or dropped. The server looks for it on the disk; one it cannot find plays in this tab only. */
 export async function linkFile(file: File) {
-  const isLinked = await linkVideo(file.name, file.size).catch(() => false);
-  if (!isLinked) pickMedia(file);
+  const session = sessionId;
+  const isLinked = await describeFile(file)
+    .then((picked) => linkVideo(file.name, picked))
+    .catch(() => false);
+  if (!isLinked && session === sessionId) pickMedia(file);
 }
 
 /** Text that only this tab has, with a line that is still being edited. Without a connection it would be lost. */

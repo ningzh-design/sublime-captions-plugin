@@ -5,11 +5,26 @@ import type { Cue } from '../domain/subtitle/model';
 import { createInitialContext } from '../features/session/initialContext';
 import type { SessionData } from '../src/session';
 
+export interface Inserting {
+  /** The added line that is changed; without it, a new line. */
+  id?: number;
+  /** The form stands below the line with this id; 0 puts it above the first line. */
+  after: number;
+  /** Times as the file writes them: 00:01:02,500. */
+  start: string;
+  end: string;
+  text: string;
+  /** The end follows the length of the text until the user sets it. */
+  isEndSet: boolean;
+}
+
 interface EditorState extends Omit<SessionData, 'document'> {
   /** Null until a file is open. */
   document: SessionData['document'] | null;
   selectedIds: Set<number>;
   editing: { id: number; text: string } | null;
+  /** A line being added, or an added line being changed. It is no line of the list until it is saved. */
+  inserting: Inserting | null;
 
   /** Replaces the open file, with nothing selected or being edited. */
   open: (data: SessionData) => void;
@@ -30,8 +45,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   context: createInitialContext(),
   selectedIds: new Set(),
   editing: null,
+  inserting: null,
 
-  open: ({ document, cues, context }) => set({ document, cues, context, selectedIds: new Set(), editing: null }),
+  open: ({ document, cues, context }) =>
+    set({ document, cues, context, selectedIds: new Set(), editing: null, inserting: null }),
 
   setSelectedIds: (action) =>
     set((state) => ({ selectedIds: typeof action === 'function' ? action(state.selectedIds) : action })),
