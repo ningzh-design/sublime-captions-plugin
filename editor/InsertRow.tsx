@@ -2,6 +2,7 @@ import React from 'react';
 import { PlayIcon, TrashIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
 import { seconds } from '../src/changes';
+import { ClockIcon } from './icons';
 import { estimateEnd, formatTime, isTime, overlaps } from './lineTime';
 import { MARKS } from './marks';
 import { playStretch, showTime, usePlayer, videoTime, watchSeeking } from './player';
@@ -13,6 +14,7 @@ import { useText } from './text';
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const REPLAY_KEYS = IS_MAC ? '⌥↵' : 'Alt+Enter';
 const SAVE_KEYS = IS_MAC ? '⌘↵' : 'Ctrl+Enter';
+const NOW_KEYS = IS_MAC ? { start: '⌥[', end: '⌥]' } : { start: 'Alt+[', end: 'Alt+]' };
 
 type TimeField = 'start' | 'end';
 
@@ -201,6 +203,21 @@ export const InsertRow: React.FC = () => {
     );
   };
 
+  /** Sets a time to where the video is, also while it plays. */
+  const nowButton = (field: TimeField) =>
+    hasMedia && (
+      <IconButton
+        label={`${field === 'start' ? text.startTime : text.endTime}, ${text.useNow}`}
+        title={`${text.useNow} (${NOW_KEYS[field]})`}
+        // Keeps the cursor where it is.
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => takeVideoTime(field)}
+        className="p-1.5 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+      >
+        <ClockIcon className="w-3.5 h-3.5" />
+      </IconButton>
+    );
+
   const { Icon, tint } = MARKS.added;
 
   return (
@@ -230,8 +247,10 @@ export const InsertRow: React.FC = () => {
           </span>
           <span className="flex items-center gap-1 text-slate-500 dark:text-slate-400 whitespace-nowrap">
             {timeInput('start')}
+            {nowButton('start')}
             <span aria-hidden="true">→</span>
             {timeInput('end')}
+            {nowButton('end')}
           </span>
           {message && (
             <span
