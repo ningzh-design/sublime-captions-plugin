@@ -26,14 +26,18 @@ export const useReview = create<ReviewState>()(() => ({ currentId: null, isList:
 
 export const setCurrent = (currentId: number) => useReview.setState({ currentId });
 
-/** Everything the line could say, side by side: as it is now, the other readings, and the file's own text. */
+/** Everything the line could say: as it is now, the other readings, and always last the file's own text. */
 export function choicesOf(cue: ReviewCue): Choice[] {
   const { base } = changeOf(cue);
   const now = currentText(cue);
   // The source of a translation is no wording for it.
   const isTranslation = cue.revision.mode === 'translate';
-  const texts = [now, ...(cue.check?.options ?? []), ...(isTranslation ? [] : [base])];
-  return [...new Set(texts)].map((text) => ({
+  const texts = new Set([now, ...(cue.check?.options ?? [])]);
+  if (!isTranslation) {
+    texts.delete(base);
+    texts.add(base);
+  }
+  return [...texts].map((text) => ({
     text,
     source: text === base && !isTranslation ? 'original' : text === now ? 'ai' : 'other',
   }));

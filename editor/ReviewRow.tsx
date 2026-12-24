@@ -329,7 +329,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
                   type="button"
                   data-choice
                   onClick={() => choose(cue, choice)}
-                  className="w-full flex items-baseline gap-2.5 rounded-[10px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1 text-left text-slate-900 dark:text-slate-100 hover:border-amber-500 hover:bg-slate-50 dark:hover:border-amber-400 dark:hover:bg-slate-800 transition-colors"
+                  className={`${choice.source === 'original' ? 'self-start' : 'w-full'} flex items-baseline gap-2.5 rounded-[10px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1 text-left text-slate-900 dark:text-slate-100 hover:border-amber-500 hover:bg-slate-50 dark:hover:border-amber-400 dark:hover:bg-slate-800 transition-colors`}
                 >
                   {isListed && (
                     <kbd
@@ -339,12 +339,19 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
                       {index + 1}
                     </kbd>
                   )}
-                  <span className="flex-1 min-w-0 text-sm sm:text-base font-medium">
-                    {hasMarks ? <ChoiceText segments={markWords(compare(base, choice.text))} /> : choice.text}
-                  </span>
-                  <span className="flex-shrink-0 text-l4 text-slate-500 dark:text-slate-400">
-                    {text.choices[choice.source]}
-                  </span>
+                  {/* The original stands beside the choices, so its text is not repeated: that would look like a change. */}
+                  {choice.source === 'original' ? (
+                    <span className="text-sm font-medium">{text.keepOriginal}</span>
+                  ) : (
+                    <>
+                      <span className="flex-1 min-w-0 text-sm sm:text-base font-medium">
+                        {hasMarks ? <ChoiceText segments={markWords(compare(base, choice.text))} /> : choice.text}
+                      </span>
+                      <span className="flex-shrink-0 text-l4 text-slate-500 dark:text-slate-400">
+                        {text.choices[choice.source]}
+                      </span>
+                    </>
+                  )}
                 </button>
               ))}
             </div>
