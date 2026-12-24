@@ -584,7 +584,7 @@ export const ReviewEditor: React.FC = () => {
         {/* Longer languages and a run in progress may need a second line. */}
         <div className="flex flex-wrap items-center gap-2 max-[479px]:gap-1 lg:contents">
           {/* These stay on one line; with little room the names of the filters are cut. */}
-          <div className="min-w-0 max-w-full max-[579px]:mr-auto flex items-center gap-2 max-[479px]:gap-1">
+          <div className="relative min-w-0 max-w-full max-[579px]:mr-auto flex items-center gap-2 max-[479px]:gap-1">
             {/* Nothing is selected in the preview, but the buttons must not move. */}
             <label
               className={`flex h-8 w-8 -ml-2 items-center justify-center cursor-pointer flex-shrink-0`}
@@ -609,7 +609,7 @@ export const ReviewEditor: React.FC = () => {
               </span>
             </label>
             {/* In a narrow window the open search field takes the place of the filters. */}
-            <div className="relative min-w-0 flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm max-md:[&:has(input[type=search])>[role=group]]:hidden">
+            <div className="min-w-0 flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm max-md:[&:has(input[type=search])>[role=group]]:hidden">
               <ReviewFilters
                 filter={filter}
                 counts={counts}
@@ -621,8 +621,8 @@ export const ReviewEditor: React.FC = () => {
                 onChange={show}
               />
               <SearchField searchQuery={query} setSearchQuery={setQuery} />
-              <VideoMenu />
             </div>
+            <VideoMenu />
           </div>
           {/* On phone widths the progress goes on a line of its own. */}
           <div className="ml-auto lg:ml-0 flex-shrink-0 flex items-center gap-2 max-[579px]:contents">

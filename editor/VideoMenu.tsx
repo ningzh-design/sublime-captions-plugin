@@ -57,7 +57,7 @@ export const VideoMenu: React.FC = () => {
   const notes = { fits: text.lengthFits, long: text.lengthLong, short: text.lengthShort, unknown: '' };
 
   return (
-    // In a narrow window the menu starts at the left edge of the whole group, as it would not fit from here.
+    // In a narrow window the menu starts at the left edge of the row, as it would not fit from here.
     <div className="lg:relative flex-shrink-0">
       {/* Linked, it shows or hides the video; another file is chosen in the video window, where the video is. */}
       <button
@@ -68,10 +68,10 @@ export const VideoMenu: React.FC = () => {
         aria-haspopup={media ? undefined : 'menu'}
         aria-expanded={media ? undefined : isChoosing}
         onClick={media ? (isOpen ? closePlayer : openPlayer) : () => chooseVideo(!isChoosing)}
-        className={`w-8 h-8 flex items-center justify-center rounded-full transition-colors focus-visible:outline-offset-[-2px] ${
+        className={`w-9 h-9 max-[399px]:w-8 max-[399px]:h-8 flex items-center justify-center rounded-full shadow-sm transition-colors ${
           isOpen || (!media && isChoosing)
             ? 'bg-slate-300 dark:bg-slate-500 text-slate-900 dark:text-white'
-            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-600'
+            : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-600'
         }`}
       >
         <VideoIcon isLinked={media !== null} />
@@ -82,7 +82,7 @@ export const VideoMenu: React.FC = () => {
           onClose={() => chooseVideo(false)}
           triggerRef={triggerRef}
           aria-label={text.linkVideo}
-          className="absolute top-full left-0 mt-2 w-[min(24rem,calc(100vw-5rem))] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
+          className="absolute top-full left-0 mt-2 w-[min(24rem,calc(100vw-2rem))] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
         >
           {isOnlyHere && (
             <button type="button" role="menuitemradio" aria-checked onClick={openPlayer} className={itemClasses}>
