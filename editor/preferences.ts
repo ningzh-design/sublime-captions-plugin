@@ -40,7 +40,8 @@ export const saveRunOptions = (options: RunOptions) => write('run', encodeURICom
 export const savedRunOptions = () => readObject<RunOptions>('run');
 
 export const saveCaptionStyle = (style: CaptionStyle) => write('caption', encodeURIComponent(JSON.stringify(style)));
-export const savedCaptionStyle = () => readObject<CaptionStyle>('caption');
+/** `latin` is from when Latin letters had a font of their own. */
+export const savedCaptionStyle = () => readObject<CaptionStyle & { latin: string }>('caption');
 
 /** Puts the saved theme where `useTheme` looks for it. */
 export function restoreTheme() {

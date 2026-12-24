@@ -86,7 +86,7 @@ export const Segments: React.FC<SegmentsProps> = ({ label, value, options, onCha
             onChange={() => onChange(key)}
             className="peer sr-only"
           />
-          <span className="min-h-8 px-2 py-1 flex items-center justify-center rounded-full text-center font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white peer-checked:bg-white dark:peer-checked:bg-slate-600 peer-checked:text-slate-900 dark:peer-checked:text-white peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 transition-colors">
+          <span className="min-h-8 px-1 py-1 flex items-center justify-center rounded-full text-center font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white peer-checked:bg-white dark:peer-checked:bg-slate-600 peer-checked:text-slate-900 dark:peer-checked:text-white peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 transition-colors">
             {text}
           </span>
         </label>

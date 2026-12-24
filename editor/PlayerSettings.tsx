@@ -10,20 +10,22 @@ import { useText } from './text';
 /** In pixels. The first two are for the small window, the others for an enlarged one. */
 const SIZES = { small: 12, normal: 14, large: 18, huge: 24 };
 
+const SONGTI = '"Songti SC", "Songti TC", SimSun, PMingLiU';
 /** Fonts that come with macOS and Windows; nothing is loaded. The first is the one of the editor. */
 const FONTS = {
   sans: '',
-  serif: '"Songti SC", "Songti TC", SimSun, PMingLiU',
+  serif: SONGTI,
   kai: '"Kaiti SC", "Kaiti TC", KaiTi, DFKai-SB',
   rounded: '"Yuanti SC", "Yuanti TC", YouYuan',
 };
 const SANS = '"PingFang SC", "PingFang TC", "Microsoft YaHei", sans-serif';
 
-/** For Latin letters and digits: without serifs, with serifs, like a typewriter, by hand. Names are not translated. */
-const LATIN_FONTS = [
+const SERIF_FONTS = ['Georgia', 'Times New Roman', 'Palatino', 'Palatino Linotype', 'Baskerville', 'Didot', 'Rockwell'];
+/** These only have Latin letters and digits: without serifs, with serifs, like a typewriter, by hand. Names are not translated. */
+const LATIN_FONTS: string[] = [
   ...['Helvetica Neue', 'Arial', 'Avenir Next', 'Futura', 'Gill Sans', 'Optima', 'Segoe UI', 'Verdana'],
   ...['Trebuchet MS', 'DIN Alternate', 'DIN Condensed', 'Arial Rounded MT Bold', 'Arial Black', 'Impact'],
-  ...['Georgia', 'Times New Roman', 'Palatino', 'Palatino Linotype', 'Baskerville', 'Didot', 'Rockwell'],
+  ...SERIF_FONTS,
   ...['American Typewriter', 'Courier New', 'Menlo', 'Consolas'],
   ...['Comic Sans MS', 'Marker Felt', 'Chalkboard SE', 'Bradley Hand', 'Snell Roundhand', 'Segoe Script'],
 ];
@@ -31,27 +33,31 @@ const LATIN_FONTS = [
 export interface CaptionStyle {
   size: keyof typeof SIZES;
   position: 'below' | 'bottom' | 'top';
-  font: keyof typeof FONTS;
-  /** Empty: the letters of the Chinese font. */
-  latin: string;
+  /** One of `FONTS` or `LATIN_FONTS`. */
+  font: string;
 }
+
+const isCommon = (font: string): font is keyof typeof FONTS => font in FONTS;
+const isFont = (font: string) => isCommon(font) || LATIN_FONTS.includes(font);
 
 const useStyle = create<CaptionStyle>()(() => {
   const saved = savedCaptionStyle();
   return {
     size: saved.size && saved.size in SIZES ? saved.size : 'normal',
     position: saved.position === 'bottom' || saved.position === 'top' ? saved.position : 'below',
-    font: saved.font && saved.font in FONTS ? saved.font : 'sans',
-    latin: saved.latin && LATIN_FONTS.includes(saved.latin) ? saved.latin : '',
+    font: [saved.font, saved.latin].find((font) => font && font !== 'sans' && isFont(font)) ?? 'sans',
   };
 });
 
 /** How the line is shown with the video. It is only for watching here: subtitle files keep their own look. */
 export function useCaptionStyle(): { position: CaptionStyle['position']; css: React.CSSProperties } {
-  const { size, position, font, latin } = useStyle();
-  // The first font that has a character draws it, and the Latin ones have no Chinese.
-  const fontFamily = [latin && `"${latin}"`, FONTS[font], SANS].filter(Boolean).join(', ');
-  return { position, css: { fontSize: SIZES[size], lineHeight: 1.4, ...((latin || FONTS[font]) && { fontFamily }) } };
+  const { size, position, font } = useStyle();
+  // The first font that has a character draws it, so Chinese comes from one that goes with the Latin letters.
+  const family = isCommon(font) ? FONTS[font] : `"${font}"${SERIF_FONTS.includes(font) ? `, ${SONGTI}` : ''}`;
+  return {
+    position,
+    css: { fontSize: SIZES[size], lineHeight: 1.4, ...(family && { fontFamily: `${family}, ${SANS}` }) },
+  };
 }
 
 /** Browsers do not say whether a font is there. Without it, the text looks like the fallback, so it changes with that. */
@@ -69,7 +75,7 @@ function isInstalled(family: string, sample: string): boolean {
 
 const PANEL_WIDTH = 288;
 /** About its height with everything in it. */
-const PANEL_HEIGHT = 358;
+const PANEL_HEIGHT = 312;
 const GAP = 8;
 
 /** All settings of the player behind one button, in a panel beside the window, where the line stays in view. */
@@ -90,8 +96,7 @@ export const PlayerSettings: React.FC<{
   /** In a narrow window, the panel is below the video. */
   const [top, setTop] = useState(0);
   const [isAtTop, setIsAtTop] = useState(false);
-  const [latinFonts, setLatinFonts] = useState<string[]>([]);
-  const [fonts, setFonts] = useState<CaptionStyle['font'][]>(['sans']);
+  const [fonts, setFonts] = useState(['sans']);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const isOpen = side !== null;
@@ -137,9 +142,10 @@ export const PlayerSettings: React.FC<{
             ? 'above'
             : 'over',
     );
-    const names = Object.keys(FONTS) as CaptionStyle['font'][];
-    setFonts(names.filter((font) => font === 'sans' || isInstalled(FONTS[font], '永')));
-    setLatinFonts(LATIN_FONTS.filter((font) => isInstalled(`"${font}"`, 'Rag')));
+    setFonts([
+      ...Object.entries(FONTS).flatMap(([font, family]) => (!family || isInstalled(family, '永') ? [font] : [])),
+      ...LATIN_FONTS.filter((font) => isInstalled(`"${font}"`, 'Rag')),
+    ]);
   };
 
   const set = (change: Partial<CaptionStyle>) => {
@@ -220,16 +226,8 @@ export const PlayerSettings: React.FC<{
               <Select
                 label={text.captionFont}
                 value={fonts.includes(style.font) ? style.font : 'sans'}
-                options={fonts.map((font) => [font, text.captionFonts[font]])}
-                onChange={(font) => set({ font: font as CaptionStyle['font'] })}
-              />
-            )}
-            {latinFonts.length > 0 && (
-              <Select
-                label={text.captionLatinFont}
-                value={latinFonts.includes(style.latin) ? style.latin : ''}
-                options={[['', text.captionLatinSame], ...latinFonts.map((font): [string, string] => [font, font])]}
-                onChange={(latin) => set({ latin })}
+                options={fonts.map((font) => [font, isCommon(font) ? text.captionFonts[font] : font])}
+                onChange={(font) => set({ font })}
               />
             )}
           </div>
