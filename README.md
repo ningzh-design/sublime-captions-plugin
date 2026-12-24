@@ -2,16 +2,25 @@
 
 English · [简体中文](README.zh-CN.md)
 
-A plugin for Claude Code, Codex and Gemini CLI to proofread and translate subtitles (SRT, VTT, ASS, SSA), then review every change side by side in a browser editor. Your own AI client does the language work: no other model is called and no extra API key is needed.
+A plugin made for one job: proofreading subtitles while you edit long videos in an AI client.
 
-Status: early version (0.3).
+Subtitles from speech recognition for an interview, podcast, course or livestream often run to a thousand lines or more, with misheard words, misspelled names and filler words among them. With this plugin, the AI client you already use (Claude Code, Codex or Gemini CLI) proofreads the whole file in batches, then opens a side-by-side editor. Every change is marked there, and you can listen to unclear lines against the video before you save. Burning in the subtitles or rendering the video can follow in the same conversation.
 
-| AI client | State |
-| --- | --- |
-| Claude Code, also in the Claude desktop app | Supported |
-| Codex CLI | Installing, proofreading and translating tested with 0.179; runs started from the editor are untested |
-| Gemini CLI | Installing and connecting tested with 0.74; a whole run is untested |
-| Regular chats in the Claude desktop app, claude.ai, Antigravity, others | Untested |
+- Your own AI client does the proofreading. The plugin calls no other model and needs no extra API key.
+- Works with SRT, VTT, ASS and SSA. The times of existing lines stay as they are, and the original file is never overwritten.
+- It can also translate subtitles and make bilingual ones.
+
+It does not transcribe speech, change timing, or cut video and burn in subtitles itself. Those steps belong to your transcription software, your video editor or the other tools of your AI client.
+
+## Where it fits in your edit
+
+1. Finish the cut and export its subtitles from your speech-to-text software.
+2. Tell your AI client: "Proofread ~/Movies/interview.srt. The guest is Maya Lindqvist."
+3. The AI works through the file in batches while the editor shows how far it is.
+4. Look through the changes in the editor, listen to the unclear lines, and save.
+5. Ask for the next step, such as "burn the subtitles into the video". Your AI client does this with its own tools.
+
+If the cut changes and you export the subtitles again, open the same file: your earlier results carry over, and only lines that are new or worded differently are left to do.
 
 ## Install
 
@@ -27,9 +36,7 @@ claude plugin marketplace add ningzh-design/sublime-captions-plugin
 claude plugin install sublime-captions@sublime-captions
 ```
 
-Restart Claude Code, then say: "Translate ~/Movies/talk.srt into English. Terms: …"
-
-Or open the editor with a command and pick a file there:
+Restart Claude Code and say which file to proofread. You can also open the editor with a command, followed by the path of a subtitle file if you like:
 
 ```
 /sublime-captions:captions
@@ -55,54 +62,119 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 
 Restart Gemini CLI and ask in the same way, or open the editor with `/captions`.
 
+### Supported clients
+
+Early version (0.3).
+
+| AI client | State |
+| --- | --- |
+| Claude Code, also in the Claude desktop app | Supported |
+| Codex CLI | Installing, proofreading and translating tested with 0.179; runs started from the editor are untested |
+| Gemini CLI | Installing and connecting tested with 0.74; a whole run is untested |
+| Regular chats in the Claude desktop app, claude.ai, Antigravity, others | Untested |
+
+## Features
+
+### Proofreading
+
+- Corrects misheard words, typos and grammar errors from the context, and keeps the speaker's wording, slang and dialect.
+- Removes meaningless filler words and accidental repetitions by default. Either can be turned off.
+- Keeps punctuation, removes it at the end of lines, or removes all of it. Profanity stays unless you ask to soften it.
+- Spells names and terms the same way throughout. If you add one halfway, earlier lines are corrected too.
+- Works on particular lines when you ask, as in "make lines 30 to 40 more casual".
+
+### Reviewing changes
+
+- Shows the original and the result line by line with the changes marked, or only one of the two.
+- Sorts changes by kind: wording, cuts, pronouns and particles, punctuation, fillers and repeats. You can show one kind, or undo or re-apply all of it, without touching other changes.
+- Collects lines the AI could not make out under "Needs review", with the reason, the lines around them and possible readings. Pick one with a click or a number key, or write your own. Decisions can be undone.
+- Lets you edit, delete or restore any line, and search by text, number or time.
+- Lets you select lines and refer to them in the chat as "the selected lines".
+
+### Listening against the video
+
+- Plays any line with sound and picture in a small window that you can move and resize, or float above other apps in browsers that support it.
+- "Review by ear" plays the lines that need review one after another, moving on each time you decide.
+- Links a video or audio file with the same name in the same folder automatically. You can also choose one, drop it in, or give the AI its path. A clear mismatch in length is pointed out, so that you do not review against raw footage.
+- Lets you set the size, position and font of the captions during playback. This does not change the subtitle file.
+
+### Adding missed lines
+
+When speech recognition missed a sentence, add a line in the editor and take its start and end from where the video is (SRT and VTT only).
+
+### Names and terms
+
+Names and terms you give or confirm can be kept for later files. New subtitles in the same folder start with them, and you can use a glossary by name in any other folder. This suits regular hosts, guests and series.
+
+### Translation and bilingual subtitles
+
+- Translates into 15 languages, with Simplified or Traditional Chinese, in a faithful, natural or localized style.
+- Aims for a length that can be read in the time each line is shown.
+- Lets you proofread before translating, or proofread the translation. Both results are kept when you change tasks.
+
+### Saving and checking before the render
+
+- Saves a new file with the format, name and folder you choose. Converts between SRT and VTT, and from ASS to either.
+- Once there is a translation, saves it alone or as bilingual subtitles with either language on top. The original and the translation before proofreading can be saved too.
+- Lists lines that are too fast to read, overlap, show for less than half a second or have no text.
+- Tells the AI client when you save in the editor, so that it can go on with a step you asked for.
+
+### Editor and chat together
+
+- Start, stop and continue from either one. They share the same settings.
+- Use the editor in the browser pane of the Claude desktop app or in your default browser, and switch even during a run.
+- Unsaved edits are kept and restored the next time you open the file.
+- The editor comes in English, Simplified Chinese, Traditional Chinese and French, with light and dark themes.
+
 If your client cannot be woken by a background command, write "continue" in the chat after you press Start in the editor.
 
-## What it does
+## Things to say
 
-- Proofreads speech-recognition errors, translates, applies a glossary, and cleans up fillers and repetitions. Timing and format stay intact.
-- Marks each change by kind (wording, pronouns and particles, punctuation, fillers), so you can undo one kind at once and keep the rest.
-- Lists the lines the AI could not make out under "Needs review", with suggested readings.
-- Starts, stops and continues a run from the editor or the chat, and shows how far it is.
-- Adds a line that speech recognition missed, with its time taken from the video (SRT and VTT).
-- Carries your work over when the subtitles are exported again with other times: lines with the same text keep their result, and only new or different ones are left to do.
-- Remembers names and terms for other files: subtitles in the same folder start with them, and a glossary can be used by name anywhere else.
-- Points out lines that are too fast to read, overlap, flash by or have no text, before the file goes into a video.
-- Tells the AI client when you save in the editor, so that it can go on with a step you asked for, such as burning the subtitles in.
-- Saves a translation alone or as bilingual subtitles, with either language on top, under the name and in the folder you choose, and converts between SRT and VTT (ASS to both).
-- Works in the browser pane of the Claude desktop app or in your default browser; you can move the editor between them during a run.
-- Plays a line with sound and picture when a video is linked. A video with the same name in the same folder is linked automatically.
-- Editor in English, Simplified Chinese, Traditional Chinese and French.
+- "Proofread these subtitles. It's Maya Lindqvist, not Maja Lindquist."
+- "Remove the punctuation at the end of lines."
+- "Change line 12 to …"
+- "Undo all the filler word changes."
+- "Shorten the lines that are too fast."
+- "Remember these names for my next videos."
+- "Translate into English and save a bilingual file with Chinese on top."
 
-## How it works
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| `↑` `↓` | Previous or next line |
+| `1`–`9` | Pick a reading for a line that needs review |
+| `⌘Z` / `Ctrl+Z` | Undo the last decision |
+| `E` | Edit the current line |
+| `I` / `Shift+I` | Add a line below or above |
+| `⌘Enter` / `Ctrl+Enter` | Confirm an edit |
+| `Esc` | Cancel an edit |
+| `Option+Enter` / `Alt+Enter` | Play the line again while editing |
+| `Option+[` `]` / `Alt+[` `]` | In an added line, set the start or end to where the video is |
+
+## Your data
+
+- The editor and its local server run on your computer only, without analytics. Your AI client sends the subtitles to its model in its usual way.
+- Videos play on your computer only. The AI cannot hear or see them, which is why unclear lines are left for you to check.
+- Drafts, glossaries and copies of subtitles picked from elsewhere are kept in `~/.sublime-captions`. Drafts are not cleaned up automatically. Set `CAPTIONS_DATA_DIR` to use another folder.
+
+## Known limits
+
+- The video and the subtitles must come from the same cut. There is no offset setting, and the times of existing lines cannot be changed.
+- Playback depends on the codecs your browser supports. If a video does not play, use an MP4 with H.264.
+- Sorting changes by kind has been tested mainly with Chinese.
+- ASS and SSA files cannot get new lines. When a whole line is reworded, as in a translation, style tags inside it are lost; saving lists the lines affected.
+- The system dialog for choosing a folder is available on macOS only. Elsewhere, type the path.
+- Results are saved as UTF-8 with LF line endings. Subtitle files can be up to 10 MB.
+- Each AI session has one file open at a time.
+
+## Development
 
 ```
 AI client ──MCP (stdio)── local server ──HTTP (127.0.0.1)── browser editor
 ```
 
-- `src/`: the MCP tools, the session the AI and the editor share, and the local web server.
-- `editor/`: the browser editor (React).
-- `components/`, `domain/`, `features/`, `hooks/`, `shared/`: basic components and subtitle code taken from the SubLime Captions website.
-- `gemini-extension.json`, `commands/`, `skills` (a link to `plugin/skills`): the extension for Gemini CLI, which has to be at the root.
-- `plugin/`: what gets installed in Claude Code (`.claude-plugin/`) and Codex (`.codex-plugin/`). `dist/` is built and committed, so installing needs no build.
-
-## Your data
-
-- Subtitles pass only between the local server and your AI client, which sends them to its model in its usual way. There are no analytics.
-- Linked videos play on your computer only. The AI cannot hear or see them.
-- The server listens on `127.0.0.1` and the editor link carries a key, kept in `~/.sublime-captions/editor.json`.
-- Unsaved edits are kept in `~/.sublime-captions/drafts` and are not cleaned up automatically. Subtitles picked from another folder are copied to `~/.sublime-captions/imports`. Names kept for other files are in `~/.sublime-captions/glossaries.json`. Set `CAPTIONS_DATA_DIR` to use another folder.
-- The original file is never overwritten.
-
-## Known limits
-
-- The video and the subtitles must come from the same cut; there is no offset setting. Playback depends on the codecs your browser supports.
-- Changes are sorted into kinds by comparing text, tested mainly with Chinese.
-- In ASS files, style tags inside a line are lost when the text around them changes, as in a translation. Saving lists the lines affected. Drawings are left as they are.
-- The times of existing lines cannot be changed.
-- Results are saved as UTF-8 with LF line endings.
-- Each AI session has one file open at a time.
-
-## Development
+`src/` has the MCP tools and the local server, `editor/` the editor, and `plugin/` what gets installed in the clients. [Implementation notes](docs/internals.zh-CN.md) are in Chinese.
 
 ```bash
 npm install
