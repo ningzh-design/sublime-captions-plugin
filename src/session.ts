@@ -8,6 +8,7 @@ import { postProcessPunctuation } from '../domain/subtitle/punctuation';
 import { createCue, type Cue, type SubtitleDocument, type SubtitleFormat } from '../domain/subtitle/model';
 import type { SaveWarning } from './messages';
 import { UserError } from './errors';
+import { linesOf } from './glossary';
 import { formatsFor, versionsOf, versionText, type Version } from './versions';
 import { findProblems, type Problems } from './problems';
 import { changeOf, readableLength, seconds, type Check, type ReviewCue } from './changes';
@@ -59,12 +60,8 @@ export interface Notes {
   wishes?: string;
 }
 
-const linesOf = (text = '') =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-const addTerms = (known: string, added?: string) => [...new Set([...linesOf(known), ...linesOf(added)])].join('\n');
+export const addTerms = (known: string, added?: string) =>
+  [...new Set([...linesOf(known), ...linesOf(added)])].join('\n');
 
 /** Settings of the last run, as the editor shows them. */
 export interface RunContext extends ContextInfo {

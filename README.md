@@ -65,6 +65,7 @@ If your client cannot be woken by a background command, write "continue" in the 
 - Starts, stops and continues a run from the editor or the chat, and shows how far it is.
 - Adds a line that speech recognition missed, with its time taken from the video (SRT and VTT).
 - Carries your work over when the subtitles are exported again with other times: lines with the same text keep their result, and only new or different ones are left to do.
+- Remembers names and terms for other files: subtitles in the same folder start with them, and a glossary can be used by name anywhere else.
 - Points out lines that are too fast to read, overlap, flash by or have no text, before the file goes into a video.
 - Tells the AI client when you save in the editor, so that it can go on with a step you asked for, such as burning the subtitles in.
 - Saves a translation alone or as bilingual subtitles, with either language on top, under the name and in the folder you choose, and converts between SRT and VTT (ASS to both).
@@ -89,7 +90,7 @@ AI client ──MCP (stdio)── local server ──HTTP (127.0.0.1)── brow
 - Subtitles pass only between the local server and your AI client, which sends them to its model in its usual way. There are no analytics.
 - Linked videos play on your computer only. The AI cannot hear or see them.
 - The server listens on `127.0.0.1` and the editor link carries a key, kept in `~/.sublime-captions/editor.json`.
-- Unsaved edits are kept in `~/.sublime-captions/drafts` and are not cleaned up automatically. Subtitles picked from another folder are copied to `~/.sublime-captions/imports`. Set `CAPTIONS_DATA_DIR` to use another folder.
+- Unsaved edits are kept in `~/.sublime-captions/drafts` and are not cleaned up automatically. Subtitles picked from another folder are copied to `~/.sublime-captions/imports`. Names kept for other files are in `~/.sublime-captions/glossaries.json`. Set `CAPTIONS_DATA_DIR` to use another folder.
 - The original file is never overwritten.
 
 ## Known limits

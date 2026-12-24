@@ -21,8 +21,10 @@ import {
 } from './files';
 import { carryOver, type Carried } from './carry';
 import { canPickFolder, pickFolder } from './folder';
+import { canHaveGlossary, Glossaries, linesOf, type Glossary, type GlossaryChange } from './glossary';
 import type { Inbox } from './inbox';
 import { UserError } from './errors';
+import { hasNoResult } from './changes';
 import { compareLength, lastEnd } from './length';
 import { describeFile, findPlaces, locate } from './locate';
 import { checkMedia, linkMedia, listMedia, mediaBeside, mediaDuration } from './media';
@@ -45,7 +47,15 @@ import type {
   SubtitleChoice,
   View,
 } from './messages';
-import { CaptionSession, type NewLine, type Notes, type Result, type RunRequest, type SessionPatch } from './session';
+import {
+  addTerms,
+  CaptionSession,
+  type NewLine,
+  type Notes,
+  type Result,
+  type RunRequest,
+  type SessionPatch,
+} from './session';
 import { PROBLEM_KINDS } from './problems';
 import { versionName } from './versions';
 
@@ -67,6 +77,8 @@ interface OpenFile {
   written: Map<string, string>;
   /** The video or audio the user can check lines against. */
   media?: MediaInfo & { path: string };
+  /** The glossary in use. Its terms are among those of the file, which can have others of its own. */
+  glossary?: string;
   /** Set when the work came from an earlier export. */
   carried?: Carried;
   /** The last save of the current text in the format of the file, with the lines as they were then. */
@@ -121,6 +133,7 @@ export class Studio {
   private asking: AbortController | null = null;
   private readonly drafts: string;
   private readonly imports: string;
+  private readonly glossaries: Glossaries;
   private draftTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -129,6 +142,7 @@ export class Studio {
   ) {
     this.drafts = path.join(dataDirectory, 'drafts');
     this.imports = path.join(dataDirectory, 'imports');
+    this.glossaries = new Glossaries(dataDirectory);
     this.placeFile = path.join(dataDirectory, 'browser.json');
   }
 
@@ -206,6 +220,16 @@ export class Studio {
     const earlier = restored || fresh ? undefined : await draft.loadEarlier(workFrom && (await this.workOn(workFrom)));
     const brought = earlier && carryOver(earlier, session.data);
     if (brought) session = new CaptionSession(path.basename(file), bytes, { ...brought.data, stopped: [] });
+    const folder = this.glossaryFolder(file);
+    const glossary =
+      folder &&
+      (await this.glossaries.forFolder(folder).catch((error) => {
+        console.error('Could not read the glossaries:', error);
+        return undefined;
+      }));
+    // Work that goes on has the terms it was begun with, less those the user took out.
+    if (glossary && session.data.cues.every(hasNoResult))
+      session.setNotes({ terms: addTerms(glossary.terms.join('\n'), session.data.context.userContext) });
     // Terms and settings alone are nothing to tell the user about.
     const carried = brought && brought.carried.lines + brought.carried.lost.length > 0 ? brought.carried : undefined;
     const previous = this.current?.source === file ? this.current : undefined;
@@ -222,6 +246,7 @@ export class Studio {
       draft,
       // The next save takes the place of the one before the new export.
       written: brought && previous ? previous.written : new Map(),
+      glossary: glossary ? glossary.name : undefined,
       carried,
       media,
     };
@@ -241,6 +266,43 @@ export class Studio {
         console.error('Could not look for the video:', error),
       );
     return { file, session, resumed: restored !== undefined, carried, media: media?.path, candidates };
+  }
+
+  /** The folder that tells which glossary a file needs, if it does. */
+  private glossaryFolder(file: string): string | undefined {
+    const folder = path.dirname(file);
+    return !this.isImported(file) && canHaveGlossary(folder) ? folder : undefined;
+  }
+
+  /** The glossary in use and the names of the others, from which the AI client can choose. */
+  async glossaryState(): Promise<{ inUse?: Glossary; others: string[] }> {
+    const all = await this.glossaries.list().catch(() => []);
+    const inUse = all.find(({ name }) => name === this.current?.glossary);
+    return { inUse, others: all.filter((item) => item !== inUse).map(({ name }) => name) };
+  }
+
+  /** Changes a glossary or takes another one into use, and gives the open file the same terms. */
+  async changeGlossary({ name, add, remove }: Omit<GlossaryChange, 'folder'>) {
+    const { current } = this;
+    const folder = current && this.glossaryFolder(current.source);
+    const wanted = name ?? current?.glossary;
+    const { inUse } = await this.glossaryState();
+    if (!wanted && !folder)
+      throw new Error(
+        'Nothing was kept: files of all kinds are in this folder, so the glossary needs a name, such as that of the speaker or the series.',
+      );
+    const glossary = await this.glossaries.change({ name: wanted, folder: folder || undefined, add, remove });
+    if (current && this.current === current) {
+      current.glossary = glossary?.name;
+      const { session } = current;
+      // Those of the glossary that was in use go when another one takes its place.
+      const dropped = new Set([...(remove ?? []), ...(inUse && inUse.name !== glossary?.name ? inUse.terms : [])]);
+      const own = linesOf(session.data.context.userContext).filter((term) => !dropped.has(term));
+      const before = session.data.cues;
+      session.setNotes({ terms: addTerms(own.join('\n'), glossary?.terms.join('\n')) });
+      this.changed(before);
+    }
+    return { glossary, isLinked: Boolean(folder) };
   }
 
   /** What stays the same when a file is exported again. Copies of files from the browser have a new folder each time. */

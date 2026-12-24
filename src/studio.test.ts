@@ -745,3 +745,51 @@ describe('a file that was exported again', () => {
     expect(told).toEqual([4, undefined]);
   });
 });
+
+describe('glossaries', () => {
+  const termsOf = (studio: Studio) => studio.open.session.data.context.userContext;
+
+  it('gives later files in the folder the names, and files with results keep theirs', async () => {
+    const { folder, studio } = await setUp();
+    studio.setNotes({ terms: 'only here' });
+    await studio.changeGlossary({ name: 'Series', add: ['Li Lei', 'Han Mei'] });
+    expect(termsOf(studio)).toBe('only here\nLi Lei\nHan Mei');
+    studio.edit([{ id: 1, text: 'done' }]);
+
+    mkdirSync(path.join(folder, 'part 2'));
+    const inside = path.join(folder, 'part 2', 'c.srt');
+    writeFileSync(inside, srt('c'));
+    await studio.openFile(inside, false);
+    expect(termsOf(studio)).toBe('Li Lei\nHan Mei');
+    expect((await studio.glossaryState()).inUse?.name).toBe('Series');
+
+    await studio.changeGlossary({ add: ['Lucy'], remove: ['Han Mei'] });
+    expect(termsOf(studio)).toBe('Li Lei\nLucy');
+    await studio.openFile(path.join(folder, 'a.srt'), false);
+    expect(termsOf(studio)).toBe('only here\nLi Lei\nHan Mei');
+    await studio.openFile(path.join(folder, 'b.srt'), false);
+    expect(termsOf(studio)).toBe('Li Lei\nLucy');
+  });
+
+  it('puts another one in the place of the one in use', async () => {
+    const { folder, studio } = await setUp();
+    await studio.changeGlossary({ name: 'One', add: ['Ann'] });
+    await studio.changeGlossary({ name: 'Two', add: ['Bob'] });
+    expect(termsOf(studio)).toBe('Bob');
+    await studio.changeGlossary({ name: 'one' });
+    expect(termsOf(studio)).toBe('Ann');
+    expect(await studio.glossaryState()).toMatchObject({ inUse: { name: 'One' }, others: ['Two'] });
+    await studio.openFile(path.join(folder, 'b.srt'), false);
+    expect(termsOf(studio)).toBe('Ann');
+  });
+
+  it('asks for a name where files of all kinds are, and links no folder then', async () => {
+    const { studio } = await setUp();
+    await studio.openFromEditor('picked.srt', new TextEncoder().encode(srt('x')));
+    await expect(studio.changeGlossary({ add: ['Ann'] })).rejects.toThrow(/needs a name/);
+    const { glossary, isLinked } = await studio.changeGlossary({ name: 'One', add: ['Ann'] });
+    expect(isLinked).toBe(false);
+    expect(glossary?.folders).toEqual([]);
+    expect(termsOf(studio)).toBe('Ann');
+  });
+});
