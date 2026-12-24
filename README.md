@@ -111,6 +111,13 @@ When speech recognition missed a sentence, add a line in the editor and take its
 
 Names and terms you give or confirm can be kept for later files. New subtitles in the same folder start with them, and you can use a glossary by name in any other folder. If you often work with the same host, guests or series, you do not have to repeat them each time.
 
+### Picking up after a new export
+
+- When you export the subtitles again and open the same file, lines with the same text keep their proofreading, translation, edits and review marks. The times come from the new file.
+- The editor's "Open" menu marks a file that was exported again. Click it to switch to the new version.
+- Lines you edited that are not in the new file are listed.
+- If the new export has another name, tell the AI which earlier subtitles it belongs to.
+
 ### Translation and bilingual subtitles
 
 - Translates into 15 languages, with Simplified or Traditional Chinese, in a faithful, natural or localized style.
@@ -170,6 +177,8 @@ If your client cannot be woken by a background command, write "continue" in the 
 - Playback depends on the codecs your browser supports. If a video does not play, use an MP4 with H.264.
 - Sorting changes by kind has been tested mainly with Chinese.
 - ASS and SSA files cannot get new lines. When a whole line is reworded, as in a translation, style tags inside it are lost; saving lists the lines affected.
+- Vector drawings in ASS files are not treated as subtitles and stay as they are. Style tags inside a line are kept when only a few words change.
+- `.fcpxml` and `.jsx` files hold only text and times, without the original styles, and the plugin cannot open them again. A Final Cut Pro project takes its size and frame rate from the linked MP4 or MOV, or uses 1920 × 1080 at 30 fps if they cannot be read. Importing these files into Final Cut Pro and After Effects has not been tested yet.
 - The system dialog for choosing a folder is available on macOS only. Elsewhere, type the path.
 - Results are saved as UTF-8 with LF line endings. Subtitle files can be up to 10 MB.
 - Each AI session has one file open at a time.
