@@ -15,6 +15,7 @@ import { IconButton } from '../components/ui/IconButton';
 import { TypewriterText } from '../features/workspace/components/TypewriterText';
 import { currentText } from '../domain/subtitle/cueOps';
 import { useEditorStore } from './store';
+import { ContextLine } from './ContextLine';
 import { LineEditor } from './LineEditor';
 import {
   changeOf,
@@ -212,8 +213,6 @@ const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoos
   );
 };
 
-const contextClasses = 'text-sm text-slate-500 dark:text-slate-400';
-
 /** One line: what it was, what it is now, and the mark that says why it differs. */
 interface ReviewRowProps {
   cue: ReviewCue;
@@ -385,14 +384,14 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
           {/* Side by side, except on phone widths: there the original shows only when it cannot be merged. */}
           <div
             onDoubleClick={() => isKept && startEdit()}
-            className={`text-sm sm:text-base ${isKept ? 'font-medium text-slate-900 dark:text-slate-100' : needsCheck ? 'text-slate-700 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
+            className={`text-sm sm:text-base ${isKept || needsCheck ? 'font-medium text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
           >
             {!isKept && !isAdded && <span className="sr-only">{text.original}: </span>}
-            {before && needsCheck && <p className={contextClasses}>{before}</p>}
+            {before && needsCheck && <ContextLine side="before">{before}</ContextLine>}
             {hasMarks && !needsCheck && !typing ? <MarkedText segments={segments} side="before" only={only} /> : base}
-            {after && needsCheck && <p className={contextClasses}>{after}</p>}
+            {after && needsCheck && <ContextLine side="after">{after}</ContextLine>}
             {needsCheck && (
-              <p className="mt-1 flex gap-1.5 text-sm text-slate-600 dark:text-slate-300">
+              <p className="mt-1.5 flex gap-1.5 text-sm font-normal text-slate-600 dark:text-slate-300">
                 <ExclamationCircleIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
                 <span>
                   <span className="sr-only">{text.kinds.check.label}: </span>
