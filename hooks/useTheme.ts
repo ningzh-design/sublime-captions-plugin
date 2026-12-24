@@ -1,38 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { create } from 'zustand';
 
 export type Theme = 'light' | 'dark' | 'system';
 
-const STORAGE_KEY = 'sublime-theme';
+const useThemeStore = create<{ theme: Theme }>()(() => ({ theme: 'system' }));
 
-const readStoredTheme = (): Theme => {
-  try {
-    const value = window.localStorage.getItem(STORAGE_KEY);
-    return value === 'light' || value === 'dark' ? value : 'system';
-  } catch {
-    return 'system';
-  }
-};
+export const setTheme = (theme: Theme) => useThemeStore.setState({ theme });
+export const useTheme = (): Theme => useThemeStore((state) => state.theme);
 
-const storeTheme = (theme: Theme) => {
-  try {
-    if (theme === 'system') window.localStorage.removeItem(STORAGE_KEY);
-    else window.localStorage.setItem(STORAGE_KEY, theme);
-  } catch {
-    // Storage may be blocked; the choice then lasts for this page only.
-  }
-};
-
-/** The user's theme choice, saved in this browser. `system` follows the OS setting live. */
-export function useTheme() {
-  // Read after mount. Until then nothing is applied: restoreTheme in editor/preferences.ts has already set the class.
-  const [theme, setThemeState] = useState<Theme | null>(null);
-
+/** Puts the theme on the page. `system` follows the OS setting live. */
+export function useThemeOnPage() {
+  const theme = useTheme();
   useEffect(() => {
-    setThemeState(readStoredTheme());
-  }, []);
-
-  useEffect(() => {
-    if (theme === null) return;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
       const isDark = theme === 'dark' || (theme === 'system' && media.matches);
@@ -43,12 +22,4 @@ export function useTheme() {
     media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
   }, [theme]);
-
-  return {
-    theme: theme ?? 'system',
-    setTheme: (next: Theme) => {
-      storeTheme(next);
-      setThemeState(next);
-    },
-  };
 }

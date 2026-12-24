@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter/wght.css';
 import './styles.css';
 import '../components/ui/inputModality';
-import { useTheme } from '../hooks/useTheme';
-import { initialLanguage, restoreTheme } from './preferences';
+import { setTheme, useThemeOnPage } from '../hooks/useTheme';
+import type { Look } from '../src/look';
+import { chosenCaptionStyle, setCaptionStyle } from './PlayerSettings';
+import { initialLanguage, savedLook, saveTheme } from './preferences';
 import { MovedAway } from './BrowserSwitch';
 import { FileDrop } from './FileMenu';
 import { ReviewEditor } from './ReviewEditor';
@@ -23,7 +25,7 @@ const Editor: React.FC = () => {
   const isReady = useConnection((state) => state.ready);
   const isActive = useConnection((state) => state.isActive);
   const session = useConnection((state) => state.session);
-  useTheme();
+  useThemeOnPage();
 
   useEffect(() => {
     document.documentElement.lang = HTML_LANG[lang];
@@ -47,11 +49,28 @@ const Editor: React.FC = () => {
   );
 };
 
-restoreTheme();
+/** Takes over what the user has chosen, here or in another browser. */
+function applyLook({ lang, theme, caption }: Look) {
+  // Not kept in this browser: it may only be what the first tab showed, without a choice of the user.
+  if (lang) useLanguage.setState({ lang });
+  if (theme) {
+    setTheme(theme);
+    saveTheme(theme);
+  }
+  if (caption) setCaptionStyle(caption);
+}
+
+setTheme(savedLook().theme ?? 'system');
 useLanguage.setState({ lang: initialLanguage() });
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <Editor />
   </React.StrictMode>,
 );
-connect();
+connect({
+  apply: applyLook,
+  report: () => ({
+    chosen: { ...savedLook(), caption: chosenCaptionStyle() },
+    lang: useLanguage.getState().lang,
+  }),
+});

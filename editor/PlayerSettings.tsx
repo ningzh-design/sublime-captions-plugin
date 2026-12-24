@@ -5,6 +5,7 @@ import { ExchangeIcon, FloatIcon, SlidersIcon } from './icons';
 import { chooseVideo, setMakesRoom, useMakesRoom } from './player';
 import { savedCaptionStyle, saveCaptionStyle } from './preferences';
 import { Segments, Select, Switch } from './StartForm';
+import { saveLook } from './sync';
 import { useText } from './text';
 
 /** In pixels. The first two are for the small window, the others for an enlarged one. */
@@ -41,13 +42,22 @@ const isCommon = (font: string): font is keyof typeof FONTS => font in FONTS;
 const isFont = (font: string) => isCommon(font) || LATIN_FONTS.includes(font);
 
 const useStyle = create<CaptionStyle>()(() => {
-  const saved = savedCaptionStyle();
+  const saved = savedCaptionStyle() ?? {};
   return {
     size: saved.size && saved.size in SIZES ? saved.size : 'normal',
     position: saved.position === 'bottom' || saved.position === 'top' ? saved.position : 'below',
     font: [saved.font, saved.latin].find((font) => font && font !== 'sans' && isFont(font)) ?? 'sans',
   };
 });
+
+/** The style that was chosen in this browser, if any. */
+export const chosenCaptionStyle = () => (savedCaptionStyle() ? useStyle.getState() : undefined);
+
+/** Takes over the style that was chosen in another browser. */
+export function setCaptionStyle(style: CaptionStyle) {
+  useStyle.setState({ ...style, font: isFont(style.font) ? style.font : 'sans' });
+  saveCaptionStyle(useStyle.getState());
+}
 
 /** How the line is shown with the video. It is only for watching here: subtitle files keep their own look. */
 export function useCaptionStyle(): { position: CaptionStyle['position']; css: React.CSSProperties } {
@@ -151,6 +161,7 @@ export const PlayerSettings: React.FC<{
   const set = (change: Partial<CaptionStyle>) => {
     useStyle.setState(change);
     saveCaptionStyle(useStyle.getState());
+    saveLook({ caption: useStyle.getState() });
   };
 
   const edge = isAtTop ? 'sm:top-0' : 'sm:bottom-0';

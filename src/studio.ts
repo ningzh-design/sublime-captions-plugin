@@ -26,6 +26,7 @@ import { DEFAULT_FRAME, type VideoFrame } from './handoff';
 import type { Inbox } from './inbox';
 import { UserError } from './errors';
 import { hasNoResult } from './changes';
+import { LookFile, type Look } from './look';
 import { compareLength, lastEnd } from './length';
 import { describeFile, findPlaces, locate } from './locate';
 import { checkMedia, linkMedia, listMedia, mediaBeside, mediaDuration, videoFrame } from './media';
@@ -122,6 +123,9 @@ export class Studio {
   /** What the tab in use last showed, for the file it belongs to. */
   private view: { session: string; view: View } | null = null;
   private readonly placeFile: string;
+  private readonly lookFile: LookFile;
+  /** The language of the first tab. Others use it too as long as the user has chosen none. */
+  private shownLang: Look['lang'];
   /** An editor has shown what was carried over. */
   private hasToldCarried = false;
   /** What editors were last told. */
@@ -150,6 +154,7 @@ export class Studio {
     this.drafts = path.join(dataDirectory, 'drafts');
     this.imports = path.join(dataDirectory, 'imports');
     this.glossaries = new Glossaries(dataDirectory);
+    this.lookFile = new LookFile(dataDirectory);
     this.placeFile = path.join(dataDirectory, 'browser.json');
   }
 
@@ -492,6 +497,8 @@ export class Studio {
     this.clients.set(clientId, { send, place });
     // Tabs report their selection after connecting; one from a closed tab must not linger.
     if (!this.left.has(clientId)) this.clearSelection();
+    const { look } = this;
+    if (Object.keys(look).length > 0) send({ type: 'look', look });
     // What the other tab showed comes first, so that the file opens with it.
     if (isArrival) this.activate(clientId);
     send(this.sessionMessage());
@@ -512,6 +519,27 @@ export class Studio {
   private async rememberPlace(place: Place) {
     await mkdir(path.dirname(this.placeFile), { recursive: true, mode: 0o700 });
     await writeFile(this.placeFile, JSON.stringify({ browser: place }), { mode: 0o600 });
+  }
+
+  // --- Look: the same in every browser ---
+
+  private get look(): Look {
+    return { ...(this.shownLang && { lang: this.shownLang }), ...this.lookFile.read() };
+  }
+
+  /** Tabs that were left are told too: the user may come back to them. */
+  async changeLook(clientId: string, change: Look) {
+    await this.lookFile.save(change);
+    this.clients.forEach(({ send }, id) => id !== clientId && send({ type: 'look', look: change }));
+  }
+
+  /** A tab says what was chosen in its browser before, which only counts where nothing is known yet. */
+  async reportLook(clientId: string, chosen: Look, lang: Look['lang']) {
+    const { look } = this;
+    const isNews = (key: string) => look[key as keyof Look] === undefined;
+    const news: Look = Object.fromEntries(Object.entries(chosen).filter(([key, value]) => value && isNews(key)));
+    this.shownLang ??= look.lang ?? lang;
+    if (Object.keys(news).length > 0) await this.changeLook(clientId, news);
   }
 
   setView(clientId: string, session: string, view: View) {

@@ -1,10 +1,12 @@
 import type { Theme } from '../hooks/useTheme';
+import type { Look } from '../src/look';
 import type { RunOptions } from '../src/messages';
 import type { CaptionStyle } from './PlayerSettings';
 import type { Lang } from './text';
 
 // The local server gets a new port each time, which gives the page new, empty storage.
-// Cookies are shared between ports, so the choices made here survive.
+// Cookies are shared between ports, so the choices made here survive. Other browsers do not see them: what should be the
+// same everywhere also goes to the local server (`saveLook` in sync.ts).
 const read = (name: string) => new RegExp(`(?:^|; )captions_${name}=([^;]*)`).exec(document.cookie)?.[1];
 const write = (name: string, value: string) => {
   document.cookie = `captions_${name}=${value}; Max-Age=31536000; Path=/; SameSite=Strict`;
@@ -40,18 +42,24 @@ export const saveRunOptions = (options: RunOptions) => write('run', encodeURICom
 export const savedRunOptions = () => readObject<RunOptions>('run');
 
 export const saveCaptionStyle = (style: CaptionStyle) => write('caption', encodeURIComponent(JSON.stringify(style)));
-/** `latin` is from when Latin letters had a font of their own. */
-export const savedCaptionStyle = () => readObject<CaptionStyle & { latin: string }>('caption');
+/** Null until the user has chosen one here. `latin` is from when Latin letters had a font of their own. */
+export const savedCaptionStyle = () =>
+  read('caption') === undefined ? null : readObject<CaptionStyle & { latin: string }>('caption');
 
-/** Puts the saved theme where `useTheme` looks for it. */
-export function restoreTheme() {
-  const theme = read('theme');
-  if (theme === 'light' || theme === 'dark') localStorage.setItem('sublime-theme', theme);
+/** What was chosen in this browser. The local server has the choices of all of them; these are there before it answers. */
+export function savedLook(): Look {
+  const [lang, theme] = [read('lang'), read('theme')];
+  return {
+    ...(isLang(lang) && { lang }),
+    ...((theme === 'light' || theme === 'dark' || theme === 'system') && { theme }),
+  };
 }
+
+const isLang = (value?: string): value is Lang => value === 'en' || value === 'zh' || value === 'tw' || value === 'fr';
 
 export function initialLanguage(): Lang {
   const saved = read('lang');
-  if (saved === 'en' || saved === 'zh' || saved === 'tw' || saved === 'fr') return saved;
+  if (isLang(saved)) return saved;
   for (const language of navigator.languages) {
     if (/^zh\b.*\b(tw|hk|mo|hant)\b/i.test(language)) return 'tw';
     const match = /^(en|zh|fr)\b/i.exec(language);

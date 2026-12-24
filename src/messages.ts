@@ -1,6 +1,7 @@
 import type { Cue } from '../domain/subtitle/model';
 import type { ContextInfo } from '../types';
 import type { Carried } from './carry';
+import type { Look } from './look';
 import type { ProblemKind } from './problems';
 import type { RunContext, SessionData } from './session';
 import type { SaveFormat, Version } from './versions';
@@ -169,6 +170,8 @@ export type ServerMessage =
   | { type: 'activity'; activity: Activity }
   /** The editor has moved: to this tab, with what the other one showed, or away from it. */
   | { type: 'place'; isActive: boolean; view: View | null }
+  /** What the user has chosen in any browser. */
+  | { type: 'look'; look: Look }
   | { type: 'saved'; saved: SaveState }
   | { type: 'media'; media: MediaInfo }
   /** `order` comes when lines were added or taken out: the ids of all lines, in their order. */

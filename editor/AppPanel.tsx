@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import { ChevronDownIcon, ComputerIcon, MoonIcon, SunIcon, XMarkIcon } from '../components/ui/Icons';
 import { Dialog } from '../components/ui/Dialog';
 import { IconButton } from '../components/ui/IconButton';
-import { useTheme } from '../hooks/useTheme';
+import { setTheme, useTheme } from '../hooks/useTheme';
 import { MoreIcon } from './icons';
 import { PluginLogo } from './PluginLogo';
 import { saveLanguage, saveTheme } from './preferences';
+import { saveLook } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText, type Lang } from './text';
 
 const PANEL_WIDTH = 288;
@@ -21,7 +22,7 @@ const labelClasses = 'text-slate-600 dark:text-slate-300';
 export const AppPanel: React.FC = () => {
   const text = useText();
   const lang = useLanguage((state) => state.lang);
-  const { theme, setTheme } = useTheme();
+  const theme = useTheme();
   const id = React.useId();
   const [isOpen, setIsOpen] = useState(false);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
@@ -99,6 +100,7 @@ export const AppPanel: React.FC = () => {
                       onChange={() => {
                         setTheme(value);
                         saveTheme(value);
+                        saveLook({ theme: value });
                       }}
                       className="peer sr-only"
                     />
@@ -120,6 +122,7 @@ export const AppPanel: React.FC = () => {
                     const next = event.target.value as Lang;
                     useLanguage.setState({ lang: next });
                     saveLanguage(next);
+                    saveLook({ lang: next });
                   }}
                   className="h-9 w-[8.5rem] pl-3 pr-8 appearance-none cursor-pointer rounded-full bg-slate-100 dark:bg-slate-900 dark:[color-scheme:dark] text-slate-900 dark:text-slate-100"
                 >

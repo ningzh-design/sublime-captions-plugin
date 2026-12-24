@@ -313,6 +313,36 @@ describe('moving the editor to another browser', () => {
     expect(placeOf('Mozilla/5.0 Chrome/156 Safari/537.36', '?client=a')).toBe('external');
   });
 
+  const looks = (messages: ServerMessage[]) =>
+    messages.flatMap((message) => (message.type === 'look' ? [message.look] : []));
+
+  it('keeps the language when nobody has chosen one', async () => {
+    const { studio } = await setUp();
+    tab(studio, 'in', 'built-in');
+    await studio.reportLook('in', {}, 'zh');
+    await studio.move('in', 'external');
+    const outside = tab(studio, 'out', 'external');
+    expect(outside[0]).toEqual({ type: 'look', look: { lang: 'zh' } });
+    // An old choice of the other browser does not change what the user was just looking at.
+    await studio.reportLook('out', { lang: 'en', theme: 'dark' }, 'en');
+    expect(looks(tab(studio, 'later', 'external'))).toEqual([{ lang: 'zh', theme: 'dark' }]);
+  });
+
+  it('takes a choice to the other tabs and to later sessions', async () => {
+    const { folder, studio } = await setUp();
+    const inside = tab(studio, 'in', 'built-in');
+    await studio.reportLook('in', { theme: 'dark' }, 'en');
+    await studio.move('in', 'external');
+    const outside = tab(studio, 'out', 'external');
+    await Promise.all([studio.changeLook('out', { lang: 'fr' }), studio.changeLook('out', { theme: 'light' })]);
+    expect(looks(inside)).toEqual([{ lang: 'fr' }, { theme: 'light' }]);
+    expect(looks(outside)).toEqual([{ lang: 'en', theme: 'dark' }]);
+
+    const next = new Studio(path.join(folder, 'data'), new Inbox(path.join(folder, 'data', 'inbox')));
+    await next.openFile(path.join(folder, 'a.srt'), false);
+    expect(looks(tab(next, 'new', 'built-in'))).toEqual([{ lang: 'fr', theme: 'light' }]);
+  });
+
   it('gives the new tab what the old one showed, and keeps the run', async () => {
     const { studio } = await setUp();
     studio.startRun({ processingMode: 'optimize' });

@@ -4,6 +4,7 @@ import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import type { Carried } from '../src/carry';
 import type { ErrorCode } from '../src/errors';
+import type { Look } from '../src/look';
 import { BUILT_IN_QUERY, placeOf } from '../src/messages';
 import type {
   Activity,
@@ -216,8 +217,24 @@ export async function moveEditor(to: Place) {
 const isSameLine = (cue: Cue, other?: Cue) =>
   cue.source === other?.source && cue.start === other.start && cue.end === other.end;
 
+/** How the page takes over the look, and what it has itself. */
+interface LookSync {
+  apply: (look: Look) => void;
+  report: () => { chosen: Look; lang: NonNullable<Look['lang']> };
+}
+let look: LookSync | undefined;
+
+/** Keeps a choice for the other browsers. This one has it already. */
+export function saveLook(change: Look) {
+  void post('/api/look', { change }).catch(() => {});
+}
+
 function receive(message: ServerMessage) {
   const store = useEditorStore;
+  if (message.type === 'look') {
+    look?.apply(message.look);
+    return;
+  }
   if (message.type === 'media') {
     receiveMedia(message.media);
     return;
@@ -322,10 +339,14 @@ export async function removeLine(id: number): Promise<void> {
 }
 
 /** Keeps this tab and the local server in step. */
-export function connect() {
+export function connect(lookSync: LookSync) {
+  look = lookSync;
   const listen = () => {
     const events = new EventSource(`/api/events?client=${clientId}${HERE === 'built-in' ? `&${BUILT_IN_QUERY}` : ''}`);
-    events.onopen = () => useConnection.setState({ online: true });
+    events.onopen = () => {
+      useConnection.setState({ online: true });
+      void post('/api/look', { known: lookSync.report() }).catch(() => {});
+    };
     events.onerror = () => {
       useConnection.setState({ online: false });
       // Browsers try again by themselves, except after some kinds of errors.

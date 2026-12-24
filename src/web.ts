@@ -9,6 +9,7 @@ import { sendMedia } from './media';
 import { openInBrowser } from './browser';
 import { describeError, UserError } from './errors';
 import { BUILT_IN_QUERY, placeOf, type PickedFile, type Place, type RunControl, type View } from './messages';
+import { lookSchema } from './look';
 import type { SessionPatch } from './session';
 import { SAVE_FORMATS, VERSIONS } from './versions';
 import type { Studio } from './studio';
@@ -71,6 +72,12 @@ const saveRequest = z.object({
   format: z.enum(SAVE_FORMATS).optional(),
   name: z.string().max(250).optional(),
   folder: z.string().max(4000).optional(),
+});
+
+/** `change`: a choice of the user. `known`: what a tab has from before, and the language it shows. */
+const lookRequest = z.object({
+  change: lookSchema.optional(),
+  known: z.object({ chosen: lookSchema, lang: lookSchema.shape.lang.unwrap() }).optional(),
 });
 
 const formField = z.object({ title: z.string(), description: z.string() });
@@ -179,6 +186,12 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
       case 'POST /api/view':
         studio.setView(clientId, url.searchParams.get('session') ?? '', await readJson<View>(request));
         return json(response, 200, {});
+      case 'POST /api/look': {
+        const { change, known } = lookRequest.parse(await readJson(request));
+        if (change) await studio.changeLook(clientId, change);
+        if (known) await studio.reportLook(clientId, known.chosen, known.lang);
+        return json(response, 200, {});
+      }
       case 'POST /api/move': {
         const { to } = await readJson<{ to: Place }>(request);
         if (to !== 'built-in' && to !== 'external') throw new Error('Unknown browser.');
