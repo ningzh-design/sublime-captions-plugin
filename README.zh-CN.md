@@ -206,6 +206,10 @@ claude --plugin-dir plugin
 
 `npm run check` 依次运行 lint、格式检查、类型检查、测试和构建。版本号写在 `package.json`、`src/index.ts` 和三份清单里，有测试核对是否一致。改了 `src/` 或 `editor/` 以后，重新构建并把 `plugin/dist` 一起提交。
 
+## 支持
+
+如果这个插件帮到了你，可以[请我喝杯咖啡](https://buymeacoffee.com/ningzhang)。
+
 ## 许可证
 
 [MIT](LICENSE)。打包进 `plugin/dist` 的第三方代码和字体的许可证见 [THIRD_PARTY_LICENSES.txt](plugin/THIRD_PARTY_LICENSES.txt)。

@@ -206,6 +206,10 @@ claude --plugin-dir plugin
 
 `npm run check` runs lint, formatting, types, tests and the build. The version stands in `package.json`, `src/index.ts` and three manifests; a test compares them. After changing `src/` or `editor/`, rebuild and commit `plugin/dist` too.
 
+## Support
+
+If this plugin helped you, you can [buy me a coffee](https://buymeacoffee.com/ningzhang).
+
 ## License
 
 [MIT](LICENSE). Licences of the third-party code and font bundled in `plugin/dist` are in [THIRD_PARTY_LICENSES.txt](plugin/THIRD_PARTY_LICENSES.txt).
