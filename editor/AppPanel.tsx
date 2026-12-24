@@ -4,7 +4,7 @@ import { ChevronDownIcon, ComputerIcon, MoonIcon, SunIcon, XMarkIcon } from '../
 import { Dialog } from '../components/ui/Dialog';
 import { IconButton } from '../components/ui/IconButton';
 import { setTheme, useTheme } from '../hooks/useTheme';
-import { ArrowOutIcon, MoreIcon } from './icons';
+import { GitHubIcon, MoreIcon, PortfolioIcon } from './icons';
 import { PluginLogo } from './PluginLogo';
 import { saveLanguage, saveTheme } from './preferences';
 import { saveLook } from './sync';
@@ -15,7 +15,7 @@ const rowClasses = 'flex items-center justify-between gap-4';
 const labelClasses = 'text-slate-600 dark:text-slate-300';
 
 /**
- * What belongs to the app and not to the file: theme, language, privacy and the author's site. Rarely needed, so the button is as
+ * What belongs to the app and not to the file: theme, language, privacy and links. Rarely needed, so the button is as
  * quiet as the one that moves the editor.
  * A panel, not a menu: it stays open while the theme and language are tried out.
  */
@@ -35,6 +35,11 @@ export const AppPanel: React.FC = () => {
     { value: 'dark' as const, label: text.themeDark, Icon: MoonIcon },
     { value: 'system' as const, label: text.themeSystem, Icon: ComputerIcon },
   ];
+  const links = [
+    { href: 'https://github.com/ningzh-design/sublime-captions-plugin', label: 'GitHub', Icon: GitHubIcon },
+    { href: 'https://ningzh.design', label: text.portfolio, Icon: PortfolioIcon },
+  ];
+
   /** Under the button and inside the window. */
   const place = () => {
     const { left, bottom } = triggerRef.current!.getBoundingClientRect();
@@ -131,7 +136,7 @@ export const AppPanel: React.FC = () => {
               </span>
             </label>
 
-            <div className="mt-3 pt-1.5 -mb-2 flex flex-wrap justify-between gap-x-4 border-t border-slate-200 dark:border-slate-700 text-l4 text-slate-500 dark:text-slate-400">
+            <div className="mt-3 pt-1.5 -mb-2 flex items-center justify-between gap-4 border-t border-slate-200 dark:border-slate-700 text-l4 text-slate-500 dark:text-slate-400">
               <button
                 type="button"
                 title={text.privacy}
@@ -144,17 +149,23 @@ export const AppPanel: React.FC = () => {
               >
                 {text.privacyShort}
               </button>
-              <a
-                href="https://ningzh.design"
-                title="ningzh.design"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-1.5 inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white transition-colors"
-              >
-                {text.portfolio}
-                <ArrowOutIcon className="w-3 h-3" />
-                <span className="sr-only">{text.opensInNewTab}</span>
-              </a>
+              <span className="flex -mr-2">
+                {links.map(({ href, label, Icon }) => (
+                  <a
+                    key={href}
+                    href={href}
+                    title={label}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-8 h-8 flex items-center justify-center rounded-full hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                  >
+                    <Icon />
+                    <span className="sr-only">
+                      {label} {text.opensInNewTab}
+                    </span>
+                  </a>
+                ))}
+              </span>
             </div>
           </div>
 
