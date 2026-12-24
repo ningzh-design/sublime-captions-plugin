@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { currentText, editCue } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
-import { useEditorStore, type Inserting } from './store';
+import { isTyped, useEditorStore, type Inserting } from './store';
 import { changeOf, keepCue, revertCue, seconds, type ReviewCue } from '../src/changes';
 import { estimateEnd, formatTime } from './lineTime';
 import { isWaiting, nextWaiting, playLine, usePlayer } from './player';
@@ -73,20 +73,21 @@ export function settle(id: number, update: () => void) {
 
 /**
  * Leaves the line that is being edited without losing what was typed, and opens another one if given.
- * One update for both, so a video that waits for the edit does not start in between.
+ * One update for both, so a video that waits for the edit does not start in between. With a choice, the edit starts from
+ * that wording.
  */
-export function leaveEdit(nextId?: number) {
+export function leaveEdit(nextId?: number, choice?: string) {
   const { cues, editing } = useEditorStore.getState();
   const before = cues.find((cue) => cue.id === editing?.id);
   const wanted: ReviewCue | undefined = cues.find((cue) => cue.id === nextId);
   // An added line has times of its own to change, so it opens as the form it was made with.
   const next = wanted?.added ? undefined : wanted;
-  const isChanged = before !== undefined && editing !== null && editing.text !== currentText(before);
+  const isChanged = before !== undefined && editing !== null && isTyped(editing, before);
   const after = isChanged ? editCue(before, editing.text) : before;
   if (isChanged && after && isWaiting(before) && !isWaiting(after))
     useReview.setState(({ history }) => ({ history: [...history, { before, after }] }));
   useEditorStore.setState({
-    editing: next ? { id: next.id, text: currentText(next) } : null,
+    editing: next ? { id: next.id, text: choice ?? currentText(next), choice } : null,
     ...(isChanged && after && { cues: cues.map((cue) => (cue === before ? after : cue)) }),
     ...(wanted?.added && canAddLines() && { inserting: formOf(wanted) }),
   });

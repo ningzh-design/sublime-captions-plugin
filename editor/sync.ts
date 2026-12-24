@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { useEditorStore } from './store';
+import { isTyped, useEditorStore } from './store';
 import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import type { ErrorCode } from '../src/errors';
@@ -478,8 +478,9 @@ export function unsentLines(): { id: number; text: string }[] {
   const { cues, editing } = useEditorStore.getState();
   const unsent = new Set(unsentCues());
   return cues.flatMap((cue) => {
-    const text = editing?.id === cue.id ? editing.text : currentText(cue);
-    const isUnsent = unsent.has(cue) || text !== currentText(cue);
+    const isTypedInto = editing?.id === cue.id && isTyped(editing, cue);
+    const text = isTypedInto ? editing.text : currentText(cue);
+    const isUnsent = unsent.has(cue) || isTypedInto;
     return isUnsent ? [{ id: cue.id, text: cue.deleted ? '' : text }] : [];
   });
 }

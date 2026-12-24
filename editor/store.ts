@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { SetStateAction } from 'react';
-import { editCue, setDeleted } from '../domain/subtitle/cueOps';
+import { currentText, editCue, setDeleted } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import { createInitialContext } from '../features/session/initialContext';
 import type { SessionData } from '../src/session';
@@ -18,11 +18,19 @@ export interface Inserting {
   isEndSet: boolean;
 }
 
+/** The line that is being edited. */
+export interface Editing {
+  id: number;
+  text: string;
+  /** The wording it started from, when that is one of the choices for a line that waits for a decision. */
+  choice?: string;
+}
+
 interface EditorState extends Omit<SessionData, 'document'> {
   /** Null until a file is open. */
   document: SessionData['document'] | null;
   selectedIds: Set<number>;
-  editing: { id: number; text: string } | null;
+  editing: Editing | null;
   /** A line being added, or an added line being changed. It is no line of the list until it is saved. */
   inserting: Inserting | null;
 
@@ -77,6 +85,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       };
     }),
 }));
+
+/** Whether something was typed. An alternative differs from the line already, without being the user's decision. */
+export const isTyped = (editing: Editing, cue: Cue) => editing.text !== (editing.choice ?? currentText(cue));
 
 /** Actions are stable, so components can call them without subscribing. */
 export const editorActions = () => useEditorStore.getState();

@@ -33,7 +33,7 @@ import {
 } from '../src/changes';
 import { MARKS } from './marks';
 import { toggleLine, usePlayer } from './player';
-import { choicesOf, choose, leaveEdit, setCurrent } from './review';
+import { choicesOf, choose, leaveEdit, setCurrent, type Choice } from './review';
 import { removeLine, updateCues, useConnection } from './sync';
 import { useText } from './text';
 import { typed, useTyping } from './typing';
@@ -133,6 +133,64 @@ const MergedText: React.FC<MarksProps> = ({ segments, only }) =>
 const ChoiceText: React.FC<{ segments: Segment[] }> = ({ segments }) =>
   fitsOneLine(segments) ? <MergedText segments={segments} /> : <MarkedText segments={segments} side="after" />;
 
+interface ChoiceBoxProps {
+  choice: Choice;
+  /** The key that takes it, where the number keys work. */
+  number?: number;
+  disabled: boolean;
+  onChoose: () => void;
+  onEdit: () => void;
+  /** Its wording. */
+  children: React.ReactNode;
+}
+
+/** One choice. A press takes it; the pencil opens it for changes, as a wording is often only nearly right. */
+const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoose, onEdit, children }) => {
+  const text = useText();
+  // The original stands beside the choices, so its text is not repeated: that would look like a change.
+  const source = choice.source === 'original' ? null : text.choices[choice.source];
+  const isOriginal = source === null;
+  return (
+    <div className={`group/choice relative ${isOriginal ? 'self-start' : ''}`}>
+      <button
+        type="button"
+        data-choice
+        disabled={disabled}
+        onClick={onChoose}
+        className={`w-full flex items-baseline gap-2.5 rounded-[10px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1 text-left text-slate-900 dark:text-slate-100 enabled:hover:border-amber-500 enabled:hover:bg-slate-50 dark:enabled:hover:border-amber-400 dark:enabled:hover:bg-slate-800 disabled:opacity-60 transition-colors ${isOriginal ? '' : '[@media(hover:none)]:pr-10'}`}
+      >
+        {number !== undefined && (
+          <kbd aria-hidden="true" className="font-sans text-l4 text-slate-500 dark:text-slate-400 tabular-nums">
+            {number}
+          </kbd>
+        )}
+        {isOriginal ? (
+          <span className="text-sm font-medium">{text.keepOriginal}</span>
+        ) : (
+          <>
+            <span className="flex-1 min-w-0 text-sm sm:text-base font-medium">{children}</span>
+            {/* Gives its place to the pencil. Without a mouse, both are there. */}
+            <span
+              className={`flex-shrink-0 text-l4 text-slate-500 dark:text-slate-400 transition-opacity ${disabled ? '' : '[@media(hover:hover)]:group-hover/choice:opacity-0 [@media(hover:hover)]:group-has-[:focus-visible]/choice:opacity-0'}`}
+            >
+              {source}
+            </span>
+          </>
+        )}
+      </button>
+      {!isOriginal && !disabled && (
+        <IconButton
+          label={text.editChoice}
+          onClick={onEdit}
+          className={`absolute top-0.5 right-1.5 ${actionClasses} transition-opacity [@media(hover:hover)]:opacity-0 group-hover/choice:opacity-100 group-has-[:focus-visible]/choice:opacity-100`}
+        >
+          <PencilIcon className="w-4 h-4" />
+        </IconButton>
+      )}
+    </div>
+  );
+};
+
 const contextClasses = 'text-sm text-slate-500 dark:text-slate-400';
 
 /** One line: what it was, what it is now, and the mark that says why it differs. */
@@ -159,10 +217,11 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
   // The file has no such line: there is no original, and nothing to go back to.
   const isAdded = cue.added !== undefined;
   const text = useText();
-  const { isSelected, editText } = useEditorStore(
+  const { isSelected, editText, editedChoice } = useEditorStore(
     useShallow((state) => ({
       isSelected: state.selectedIds.has(cue.id),
       editText: state.editing?.id === cue.id ? state.editing.text : null,
+      editedChoice: state.editing?.id === cue.id ? state.editing.choice : undefined,
     })),
   );
   const hasMedia = usePlayer((state) => state.media !== null);
@@ -182,6 +241,9 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
   // The row's own label says that it is being worked on.
   const isBar = typing === 'next' || (isEmpty && (isUntouched || (isWaiting && isWorkedOn)));
   const needsCheck = kind === 'check' && !!cue.check;
+  const choices = needsCheck ? choicesOf(cue) : [];
+  /** One of the choices is edited in its place, with the others still there to compare. */
+  const isChoiceEdited = editText !== null && choices.some((choice) => choice.text === editedChoice);
   const hasMarks = segments.length > 0 && !reverted;
   // Where two columns do not fit, a small change is shown inside the line instead of repeating the whole line.
   const isMerged = hasMarks && now !== base && editText === null && fitsOneLine(segments);
@@ -319,41 +381,27 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
             )}
           </div>
 
-          {editText !== null ? (
+          {editText !== null && !isChoiceEdited ? (
             <LineEditor cue={cue} value={editText} />
           ) : needsCheck ? (
             <div role="group" aria-label={text.kinds.check.label} className="flex flex-col gap-1">
-              {choicesOf(cue).map((choice, index) => (
-                <button
-                  key={choice.text}
-                  type="button"
-                  data-choice
-                  onClick={() => choose(cue, choice)}
-                  className={`${choice.source === 'original' ? 'self-start' : 'w-full'} flex items-baseline gap-2.5 rounded-[10px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1 text-left text-slate-900 dark:text-slate-100 hover:border-amber-500 hover:bg-slate-50 dark:hover:border-amber-400 dark:hover:bg-slate-800 transition-colors`}
-                >
-                  {isListed && (
-                    <kbd
-                      aria-hidden="true"
-                      className="font-sans text-l4 text-slate-500 dark:text-slate-400 tabular-nums"
-                    >
-                      {index + 1}
-                    </kbd>
-                  )}
-                  {/* The original stands beside the choices, so its text is not repeated: that would look like a change. */}
-                  {choice.source === 'original' ? (
-                    <span className="text-sm font-medium">{text.keepOriginal}</span>
-                  ) : (
-                    <>
-                      <span className="flex-1 min-w-0 text-sm sm:text-base font-medium">
-                        {hasMarks ? <ChoiceText segments={markWords(compare(base, choice.text))} /> : choice.text}
-                      </span>
-                      <span className="flex-shrink-0 text-l4 text-slate-500 dark:text-slate-400">
-                        {text.choices[choice.source]}
-                      </span>
-                    </>
-                  )}
-                </button>
-              ))}
+              {choices.map((choice, index) =>
+                isChoiceEdited && choice.text === editedChoice ? (
+                  <LineEditor key={choice.text} cue={cue} value={editText} isChoice />
+                ) : (
+                  <ChoiceBox
+                    key={choice.text}
+                    choice={choice}
+                    number={isListed ? index + 1 : undefined}
+                    // Another choice would throw away what is being typed.
+                    disabled={isChoiceEdited}
+                    onChoose={() => choose(cue, choice)}
+                    onEdit={() => leaveEdit(cue.id, choice.text)}
+                  >
+                    {hasMarks ? <ChoiceText segments={markWords(compare(base, choice.text))} /> : choice.text}
+                  </ChoiceBox>
+                ),
+              )}
             </div>
           ) : (
             <div className="min-w-0 flex flex-col items-start gap-1">
