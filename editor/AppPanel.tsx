@@ -4,7 +4,7 @@ import { ChevronDownIcon, ComputerIcon, MoonIcon, SunIcon, XMarkIcon } from '../
 import { Dialog } from '../components/ui/Dialog';
 import { IconButton } from '../components/ui/IconButton';
 import { setTheme, useTheme } from '../hooks/useTheme';
-import { MoreIcon } from './icons';
+import { ArrowOutIcon, MoreIcon } from './icons';
 import { PluginLogo } from './PluginLogo';
 import { saveLanguage, saveTheme } from './preferences';
 import { saveLook } from './sync';
@@ -15,7 +15,7 @@ const rowClasses = 'flex items-center justify-between gap-4';
 const labelClasses = 'text-slate-600 dark:text-slate-300';
 
 /**
- * What belongs to the app and not to the file: theme, language, privacy and links. Rarely needed, so the button is as
+ * What belongs to the app and not to the file: theme, language, privacy and the author's site. Rarely needed, so the button is as
  * quiet as the one that moves the editor.
  * A panel, not a menu: it stays open while the theme and language are tried out.
  */
@@ -35,11 +35,6 @@ export const AppPanel: React.FC = () => {
     { value: 'dark' as const, label: text.themeDark, Icon: MoonIcon },
     { value: 'system' as const, label: text.themeSystem, Icon: ComputerIcon },
   ];
-  const links = [
-    { href: 'https://ningzh.design', label: text.madeBy, title: undefined },
-    { href: 'https://github.com/ChrisZhang0806/CoCap', label: 'CoCap', title: `CoCap${text.footerCocapNote}` },
-  ];
-
   /** Under the button and inside the window. */
   const place = () => {
     const { left, bottom } = triggerRef.current!.getBoundingClientRect();
@@ -136,7 +131,7 @@ export const AppPanel: React.FC = () => {
               </span>
             </label>
 
-            <div className="mt-3 pt-1.5 -mb-2 flex flex-wrap gap-x-4 border-t border-slate-200 dark:border-slate-700 text-l6 text-slate-500 dark:text-slate-400">
+            <div className="mt-3 pt-1.5 -mb-2 flex flex-wrap justify-between gap-x-4 border-t border-slate-200 dark:border-slate-700 text-l4 text-slate-500 dark:text-slate-400">
               <button
                 type="button"
                 title={text.privacy}
@@ -149,19 +144,17 @@ export const AppPanel: React.FC = () => {
               >
                 {text.privacyShort}
               </button>
-              {links.map(({ href, label, title }) => (
-                <a
-                  key={href}
-                  href={href}
-                  title={title}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-1.5 hover:text-slate-900 dark:hover:text-white transition-colors"
-                >
-                  {label}
-                  <span className="sr-only">{text.opensInNewTab}</span>
-                </a>
-              ))}
+              <a
+                href="https://ningzh.design"
+                title="ningzh.design"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-1.5 inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                {text.portfolio}
+                <ArrowOutIcon className="w-3 h-3" />
+                <span className="sr-only">{text.opensInNewTab}</span>
+              </a>
             </div>
           </div>
 
