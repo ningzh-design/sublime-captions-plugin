@@ -2,6 +2,7 @@ import React, { useId } from 'react';
 import { ChevronDownIcon, ChevronRightIcon } from '../components/ui/Icons';
 import { ChatIcon } from './icons';
 import { TRANSLATION_LANGUAGES } from '../shared/languages';
+import { currentText, isUsersText, lineStates, switchMode, taskProgress } from '../domain/subtitle/cueOps';
 import type { ReviewCue } from '../src/changes';
 import type { RunOptions } from '../src/messages';
 import { useEditorStore } from './store';
@@ -161,18 +162,22 @@ const RunNotes: React.FC<{ isRunning: boolean; onAsk?: () => void }> = ({ isRunn
 /** What a start with these options would do. Lines the user edited are kept in any case. */
 export function planRun(cues: ReviewCue[], options: RunOptions) {
   const { processingMode: mode, targetLanguage } = options;
-  const open = cues.filter((cue) => !cue.deleted && cue.revision.edited === undefined);
-  const hasResult = open.filter(({ revision }) => revision.status === 'done');
-  const done = hasResult.filter(
-    ({ revision }) => revision.mode === mode && (mode !== 'translate' || revision.targetLanguage === targetLanguage),
-  );
-  const left = open.length - done.length;
+  const task = { mode, targetLanguage };
+  const states = lineStates(cues, task);
+  const { left, untranslated, unproofread } = taskProgress(cues, task);
+  const done = cues.filter((cue, index) => states[index] === 'done' && !isUsersText(cue)).length;
   return {
     left,
-    isChoice: done.length > 0 && left > 0,
+    isChoice: done > 0 && left > 0,
     // With nothing left, the arrow does everything again.
-    redo: done.length > 0 && left === 0,
-    isNextStage: hasResult.some(({ revision }) => revision.mode !== mode),
+    redo: done > 0 && left === 0,
+    isNextStage: cues.some((cue, index) => {
+      if (states[index] !== 'left') return false;
+      const { input } = switchMode(cue, mode).revision;
+      return input !== cue.source && input === currentText(cue);
+    }),
+    untranslated,
+    unproofread,
   };
 }
 
@@ -270,6 +275,12 @@ export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, i
         <RunNotes isRunning={isRunning} onAsk={onAsk} />
         {!isRunning && (plan.redo || plan.isNextStage) && (
           <p className={labelClasses}>{plan.redo ? text.redoNote : text.nextStageNote}</p>
+        )}
+        {!isRunning && plan.unproofread > 0 && (
+          <p className={labelClasses}>{text.unproofreadNote.replace('{count}', String(plan.unproofread))}</p>
+        )}
+        {!isRunning && plan.untranslated > 0 && (
+          <p className={labelClasses}>{text.untranslatedNote.replace('{count}', String(plan.untranslated))}</p>
         )}
       </fieldset>
     </div>

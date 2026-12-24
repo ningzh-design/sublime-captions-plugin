@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckIcon, XMarkIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
-import { currentText } from '../domain/subtitle/cueOps';
+import { currentText, taskProgress } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import { defaultTargetLanguage } from '../features/session/initialContext';
 import type { RunOptions } from '../src/messages';
@@ -144,9 +144,14 @@ export const ReviewEditor: React.FC = () => {
   const pendingCount = cues.filter((cue) => cue.revision.status === 'queued').length;
   /** Lines without a result: the AI still has them to do, or was stopped before them. */
   const leftCount = pendingCount || stopped.size;
+  const leftOut = useMemo(
+    () => taskProgress(cues, { mode: context.processingMode, targetLanguage: context.targetLanguage }).untranslated,
+    [cues, context.processingMode, context.targetLanguage],
+  );
   // Of this run: the lines it was given, or every line with or without a result.
   // A run on the whole file counts lines the user did by hand as done, so it agrees with the line under the file name.
-  const runCount = context.lineCount ?? cues.filter((cue) => !cue.deleted).length;
+  // Lines that a proofread leaves out until they are translated are not part of it.
+  const runCount = context.lineCount ?? cues.filter((cue) => !cue.deleted).length - leftOut;
   const processedCount = Math.max(0, runCount - leftCount);
   const hasStarted = pendingCount > 0 || cues.some(isResult);
 

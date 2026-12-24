@@ -129,6 +129,60 @@ describe('CaptionSession', () => {
     expect(session.data.cues.map(currentText)).toEqual(['new 1', 'mine', 'new 3']);
   });
 
+  it('goes back and forth between the tasks without doing lines twice', () => {
+    const session = open(4);
+    session.startRun(translate);
+    session.submit([1, 2].map((id) => ({ id, text: `fr ${id}` })));
+    session.stopRun();
+
+    expect(session.startRun({ processingMode: 'optimize' })).toMatchObject({ queued: 2, leftOutUntilTranslated: 2 });
+    expect(session.nextBatch()).toMatchObject({
+      lines: [
+        { id: 1, text: 'fr 1' },
+        { id: 2, text: 'fr 2' },
+      ],
+    });
+    session.submit([1, 2].map((id) => ({ id, text: `fr ${id}!` })));
+
+    expect(session.startRun(translate).queued).toBe(2);
+    expect(session.nextBatch()?.lines.map(({ text }) => text)).toEqual(['line number 3', 'line number 4']);
+    session.submit([3, 4].map((id) => ({ id, text: `fr ${id}` })));
+    expect(session.data.cues.map(currentText)).toEqual(['fr 1!', 'fr 2!', 'fr 3', 'fr 4']);
+  });
+
+  it('puts one task in the place of another that is still on', () => {
+    const session = open();
+    session.startRun(translate);
+    session.submit([{ id: 1, text: 'fr 1' }]);
+    expect(session.startRun({ processingMode: 'optimize' })).toMatchObject({ queued: 1, leftOutUntilTranslated: 2 });
+    expect(session.data.cues.map(({ revision }) => revision.status)).toEqual(['queued', 'idle', 'idle']);
+    session.submit([{ id: 1, text: 'fr 1!' }]);
+    expect(session.startRun(translate).queued).toBe(2);
+  });
+
+  it('goes on with the lines of the same task when it is started again', () => {
+    const session = open();
+    session.startRun({ processingMode: 'optimize' });
+    session.submit([1, 2, 3].map((id) => ({ id, text: `new ${id}` })));
+    session.startRun({ processingMode: 'optimize', redo: true });
+    session.submit([{ id: 1, text: 'newer 1' }]);
+    expect(session.startRun({ processingMode: 'optimize' }).queued).toBe(2);
+  });
+
+  it('gives back a proofread translation when translating it again is stopped', () => {
+    const session = open();
+    session.startRun(translate);
+    session.submit([1, 2, 3].map((id) => ({ id, text: `fr ${id}` })));
+    session.startRun({ processingMode: 'optimize' });
+    session.submit([1, 2, 3].map((id) => ({ id, text: `fr ${id}!` })));
+    const before = session.data.cues;
+
+    expect(session.startRun({ ...translate, redo: true }).queued).toBe(3);
+    expect(session.nextBatch()?.lines[0].text).toBe('line number 1');
+    session.stopRun();
+    expect(session.data.cues).toEqual(before);
+  });
+
   it('keeps names and wishes for the file, and those for a few lines apart', () => {
     const session = open();
     session.setNotes({ terms: 'SubLime', wishes: 'casual' });

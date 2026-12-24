@@ -34423,6 +34423,7 @@ var import_node_path5 = __toESM(require("node:path"));
 
 // domain/subtitle/cueOps.ts
 var currentText = (cue) => cue.revision.edited ?? cue.revision.generated ?? cue.revision.input;
+var textChanged = (before, after) => before.trim() !== after.trim();
 var isModified = (cue) => cue.deleted || currentText(cue) !== cue.revision.input;
 var isTranslated = (revision) => revision.mode === "translate" && (revision.generated !== void 0 || revision.edited !== void 0);
 var isPostTranslationProofread = (cue) => cue.revision.mode === "optimize" && cue.history.some(isTranslated);
@@ -34432,35 +34433,85 @@ var withRevision = (cue, changes) => ({
 });
 var editCue = (cue, text) => withRevision(cue, { edited: text });
 var setDeleted = (cue, deleted) => cue.deleted === deleted ? cue : { ...cue, deleted };
+var textOf = (revision) => revision.edited ?? revision.generated ?? revision.input;
+var hasResult = (revision) => revision.generated !== void 0 || revision.edited !== void 0;
+var stagesOf = (cue) => [...cue.history, cue.revision].filter(hasResult);
+var translationIndex = (stages) => stages.reduce((found, stage, index) => stage.mode === "translate" ? index : found, -1);
 var switchMode = (cue, mode2) => {
-  if (cue.revision.mode === mode2) return cue;
+  const { revision } = cue;
+  if (revision.status === "queued" || revision.mode === mode2 && hasResult(revision)) return cue;
+  const stages = stagesOf(cue);
+  const last = stages.at(-1);
+  if (revision.mode === mode2 && last?.mode !== mode2) return cue;
+  const index = mode2 === "translate" ? translationIndex(stages) : last?.mode === mode2 ? stages.length - 1 : -1;
+  if (index === -1) {
+    return { ...cue, history: stages, revision: { mode: mode2, input: last ? textOf(last) : cue.source, status: "idle" } };
+  }
+  const stage = stages[index];
+  const text = currentText(cue);
   return {
     ...cue,
-    history: [...cue.history, cue.revision],
-    revision: { mode: mode2, input: currentText(cue), status: "idle" }
+    history: stages.slice(0, index),
+    revision: text === textOf(stage) ? stage : { ...stage, edited: text }
   };
 };
-function prepareRun(cues, { mode: mode2, targetLanguage, selectedIds }) {
+function lineStates(cues, { mode: mode2, targetLanguage }) {
+  const isBeingTranslated = cues.some(
+    (cue) => !cue.deleted && stagesOf(cue).some(
+      ({ mode: stage, input: input2, generated }) => stage === "translate" && generated !== void 0 && textChanged(input2, generated)
+    )
+  );
+  return cues.map((cue) => {
+    if (cue.deleted) return "deleted";
+    const stages = stagesOf(cue);
+    const last = stages.at(-1);
+    const translation = stages[translationIndex(stages)];
+    if (last && !cue.source.trim()) return "done";
+    if (mode2 === "translate") {
+      if (!translation) return "left";
+      return last?.edited !== void 0 || translation.targetLanguage === targetLanguage ? "done" : "left";
+    }
+    if (isBeingTranslated && !translation) return "untranslated";
+    return last?.mode === "optimize" || last?.edited !== void 0 ? "done" : "left";
+  });
+}
+var isUsersText = (cue) => stagesOf(cue).at(-1)?.edited !== void 0;
+function prepareRun(cues, { mode: mode2, targetLanguage, selectedIds, redo = false }) {
   const refine2 = !!selectedIds && selectedIds.size > 0;
   const queuedIds = [];
   const isTranslate = mode2 === "translate";
-  const target = isTranslate ? targetLanguage : void 0;
-  const next = cues.map((cue) => {
-    if (cue.deleted) return cue;
-    let revision = null;
-    if (refine2) {
-      if (!selectedIds.has(cue.id)) return cue;
-      revision = isTranslate ? { mode: mode2, input: cue.revision.input, status: "queued", targetLanguage: target } : { mode: mode2, input: currentText(cue), status: "queued" };
-    } else {
-      if (cue.revision.edited !== void 0) return cue;
-      const languageChanged = isTranslate && cue.revision.targetLanguage !== target;
-      if (cue.revision.status === "done" && !languageChanged) return cue;
-      revision = { mode: mode2, input: cue.revision.input, status: "queued", targetLanguage: target };
-    }
+  const states = lineStates(cues, { mode: mode2, targetLanguage });
+  const next = cues.map((cue, index) => {
+    const isWanted = refine2 ? selectedIds.has(cue.id) && !cue.deleted : states[index] === "left" || redo && states[index] === "done" && !isUsersText(cue);
+    if (!isWanted) return cue;
+    const staged = switchMode(cue, mode2);
+    const input2 = refine2 && !isTranslate ? currentText(cue) : staged.revision.input;
+    const revision = {
+      mode: mode2,
+      input: input2,
+      status: "queued",
+      targetLanguage: isTranslate ? targetLanguage : void 0
+    };
     queuedIds.push(cue.id);
-    return { ...cue, revision };
+    return { ...staged, revision };
   });
   return { cues: next, queuedIds };
+}
+function taskProgress(cues, task) {
+  const states = lineStates(cues, task);
+  const count = (state) => states.filter((item) => item === state).length;
+  const isProofread = (cue) => stagesOf(cue).some(({ mode: mode2 }) => mode2 === "optimize");
+  const left = cues.filter((_, index) => states[index] === "left");
+  const done = count("done");
+  return {
+    done,
+    left: left.length,
+    total: done + left.length,
+    /** Proofread: lines left out until they are translated. */
+    untranslated: count("untranslated"),
+    /** Translation: lines that would be translated without the proofread the others had. */
+    unproofread: task.mode === "translate" && cues.some(isProofread) ? left.filter((cue) => !isProofread(cue)).length : 0
+  };
 }
 function applyResults(cues, results) {
   const appliedIds = [];
@@ -35312,14 +35363,14 @@ function parseSubtitleFile(fileName, content) {
     cues: parsed.map((cue, index) => createCue(index + 1, cue))
   };
 }
-function serializeSubtitleFile(document, cues, textOf) {
+function serializeSubtitleFile(document, cues, textOf2) {
   if (document.format === "ass") {
     return serializeAss(
       document.originalContent,
-      cues.map((cue) => ({ text: textOf(cue), deleted: cue.deleted, format: cue.format }))
+      cues.map((cue) => ({ text: textOf2(cue), deleted: cue.deleted, format: cue.format }))
     );
   }
-  const kept = cues.filter((cue) => !cue.deleted).map((cue) => ({ ...cue, text: textOf(cue) }));
+  const kept = cues.filter((cue) => !cue.deleted).map((cue) => ({ ...cue, text: textOf2(cue) }));
   return document.format === "vtt" ? serializeVtt(document.vttHeader, kept) : serializeSrt(kept);
 }
 
@@ -35437,11 +35488,10 @@ var CaptionSession = class {
   /** The lines the run has not done yet, and what they go back to without it. */
   leftOvers() {
     return this.cuesById(this.pending).map((cue) => {
-      const before = this.beforeRun.get(cue.id)?.revision;
       const { mode: mode2, targetLanguage, edited } = cue.revision;
-      const isSameTask = before?.mode === mode2 && before.targetLanguage === targetLanguage;
-      const hadResult = before?.generated !== void 0 || before?.edited !== void 0;
-      const left = isSameTask && hadResult && edited === void 0 ? { ...cue, revision: before } : settleRun([cue])[0];
+      const before = this.beforeRun.get(cue.id);
+      const hadResult = !!before && lineStates([before], { mode: mode2, targetLanguage })[0] === "done";
+      const left = hadResult && edited === void 0 ? { ...cue, revision: before.revision, history: before.history } : settleRun([cue])[0];
       return { left, queued: cue };
     });
   }
@@ -35473,6 +35523,11 @@ var CaptionSession = class {
   startRun({ lineIds: lineIds2, redo = false, processingMode, userContext, wishes, ...options }) {
     const unknown2 = lineIds2?.filter((id) => !this.data.cues.some((cue) => cue.id === id)) ?? [];
     if (unknown2.length > 0) throw new Error(`Unknown line ids: ${unknown2.join(", ")}`);
+    if (this.pending.size > 0) {
+      if (this.data.context.processingMode === processingMode)
+        this.data = { ...this.data, cues: settleRun(this.data.cues) };
+      else this.stopRun();
+    }
     const previous = this.data.context;
     const context = {
       ...previous,
@@ -35483,15 +35538,9 @@ var CaptionSession = class {
       processingMode,
       lineCount: lineIds2?.length
     };
-    const prepared = prepareRun(
-      this.data.cues.map((cue) => {
-        if (cue.added && !lineIds2?.length) return cue;
-        const { mode: mode2, input: input2, status, edited } = cue.revision;
-        const isRedone = redo && mode2 === processingMode && status === "done" && edited === void 0 && !cue.deleted;
-        return isRedone ? { ...cue, revision: { mode: mode2, input: input2, status: "idle" } } : switchMode(cue, processingMode);
-      }),
-      { mode: processingMode, targetLanguage: context.targetLanguage, selectedIds: new Set(lineIds2) }
-    );
+    const task = { mode: processingMode, targetLanguage: context.targetLanguage };
+    const { untranslated } = taskProgress(this.data.cues, task);
+    const prepared = prepareRun(this.data.cues, { ...task, selectedIds: new Set(lineIds2), redo });
     const queued = new Set(prepared.queuedIds);
     const trivial = /* @__PURE__ */ new Map();
     for (const cue of prepared.cues) {
@@ -35505,6 +35554,8 @@ var CaptionSession = class {
     return {
       queued: this.pending.size,
       unchanged: trivial.size,
+      // The file is being translated, and a proofread is of the translation.
+      ...!lineIds2?.length && untranslated > 0 && { leftOutUntilTranslated: untranslated },
       keptUserEdits: lineIds2?.length ? 0 : this.data.cues.filter((cue) => !cue.deleted && cue.revision.edited !== void 0).length
     };
   }
@@ -35529,7 +35580,7 @@ var CaptionSession = class {
     return {
       lines,
       before: cues.slice(Math.max(0, start - CONTEXT_LINES), start).map(currentText),
-      after: cues.slice(end, end + CONTEXT_LINES).map((cue) => cue.revision.input)
+      after: cues.slice(end, end + CONTEXT_LINES).map((cue) => switchMode(cue, processingMode).revision.input)
     };
   }
   /** Records results for the current run. A line the user edited meanwhile keeps the user's text. */
@@ -44529,7 +44580,7 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
     "start_run",
     {
       title: "Start proofreading or translating",
-      description: "Start processing the open file as asked in the chat; for a run started in the editor use continue_run. You do the language work: this returns the first batch with rules; answer with submit_lines, which returns the next batch, until none is left. Leave out what the user did not say: it is then as chosen in the editor (panel in get_editor_state), and settings in the result says what counts. Without line_ids, lines the user edited are kept and finished ones are not done again.",
+      description: "Start processing the open file as asked in the chat; for a run started in the editor use continue_run. You do the language work: this returns the first batch with rules; answer with submit_lines, which returns the next batch, until none is left. Leave out what the user did not say: it is then as chosen in the editor (panel in get_editor_state), and settings in the result says what counts. Without line_ids, lines the user edited are kept and finished ones are not done again, also after another task in between. In a file that is only partly translated, proofread takes the translated lines (leftOutUntilTranslated counts the others).",
       annotations: REPLACES,
       inputSchema: {
         mode: external_exports.enum(["proofread", "translate"]),

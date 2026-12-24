@@ -14,10 +14,12 @@ import {
   currentText,
   editCue,
   isModified,
+  lineStates,
   prepareRun,
   setDeleted,
   settleRun,
   switchMode,
+  taskProgress,
 } from '../domain/subtitle/cueOps';
 
 const BATCH_LINES = 60;
@@ -213,13 +215,14 @@ export class CaptionSession {
   /** The lines the run has not done yet, and what they go back to without it. */
   private leftOvers(): LeftOver[] {
     return this.cuesById(this.pending).map((cue) => {
-      const before = this.beforeRun.get(cue.id)?.revision;
       const { mode, targetLanguage, edited } = cue.revision;
-      // An earlier result comes back, unless it was in another language or the user has typed something since.
-      const isSameTask = before?.mode === mode && before.targetLanguage === targetLanguage;
-      const hadResult = before?.generated !== undefined || before?.edited !== undefined;
+      // A line that had a result of this task gets it back, unless the user has typed something since.
+      const before = this.beforeRun.get(cue.id);
+      const hadResult = !!before && lineStates([before], { mode, targetLanguage })[0] === 'done';
       const left: Cue =
-        isSameTask && hadResult && edited === undefined ? { ...cue, revision: before } : settleRun([cue])[0];
+        hadResult && edited === undefined
+          ? { ...cue, revision: before.revision, history: before.history }
+          : settleRun([cue])[0];
       return { left, queued: cue };
     });
   }
@@ -255,6 +258,13 @@ export class CaptionSession {
     const unknown = lineIds?.filter((id) => !this.data.cues.some((cue) => cue.id === id)) ?? [];
     if (unknown.length > 0) throw new Error(`Unknown line ids: ${unknown.join(', ')}`);
 
+    // This run takes the place of one that is on: the same task goes on with its lines, another one leaves them as they were.
+    if (this.pending.size > 0) {
+      if (this.data.context.processingMode === processingMode)
+        this.data = { ...this.data, cues: settleRun(this.data.cues) };
+      else this.stopRun();
+    }
+
     const previous = this.data.context;
     const context: RunContext = {
       ...previous,
@@ -265,16 +275,9 @@ export class CaptionSession {
       processingMode,
       lineCount: lineIds?.length,
     };
-    const prepared = prepareRun(
-      this.data.cues.map((cue) => {
-        // A line the user added is theirs. Another task on the whole file would otherwise take it as a line of the file.
-        if ((cue as ReviewCue).added && !lineIds?.length) return cue;
-        const { mode, input, status, edited } = cue.revision;
-        const isRedone = redo && mode === processingMode && status === 'done' && edited === undefined && !cue.deleted;
-        return isRedone ? { ...cue, revision: { mode, input, status: 'idle' } } : switchMode(cue, processingMode);
-      }),
-      { mode: processingMode, targetLanguage: context.targetLanguage, selectedIds: new Set(lineIds) },
-    );
+    const task = { mode: processingMode, targetLanguage: context.targetLanguage };
+    const { untranslated } = taskProgress(this.data.cues, task);
+    const prepared = prepareRun(this.data.cues, { ...task, selectedIds: new Set(lineIds), redo });
 
     const queued = new Set(prepared.queuedIds);
     const trivial = new Map<number, string>();
@@ -290,6 +293,8 @@ export class CaptionSession {
     return {
       queued: this.pending.size,
       unchanged: trivial.size,
+      // The file is being translated, and a proofread is of the translation.
+      ...(!lineIds?.length && untranslated > 0 && { leftOutUntilTranslated: untranslated }),
       keptUserEdits: lineIds?.length
         ? 0
         : this.data.cues.filter((cue) => !cue.deleted && cue.revision.edited !== undefined).length,
@@ -318,7 +323,7 @@ export class CaptionSession {
     return {
       lines,
       before: cues.slice(Math.max(0, start - CONTEXT_LINES), start).map(currentText),
-      after: cues.slice(end, end + CONTEXT_LINES).map((cue) => cue.revision.input),
+      after: cues.slice(end, end + CONTEXT_LINES).map((cue) => switchMode(cue, processingMode).revision.input),
     };
   }
 

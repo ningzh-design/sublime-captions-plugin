@@ -23,3 +23,11 @@ If you cannot, or the user declines the command, do not ask again: tell them onc
 Both start the same run and share its settings. A whole-file `start_run` replaces a run in progress; finished lines are kept. A run from the chat shows in the menu with its settings, and the next one there starts from them. Wishes for some lines stay with those lines and do not change the menu.
 
 If `settings` in a result differs from what the user would expect from their message, say so in one sentence.
+
+## Going back and forth between the tasks
+
+Each line keeps its result of both tasks, so changing the task loses nothing:
+
+- Translating starts from the proofread text, or from the original where a line was not proofread.
+- Proofreading a translated file works on the translation. Lines without a translation are left out, and `leftOutUntilTranslated` in the result of `start_run` counts them. Tell the user.
+- Back to translating into the same language, only lines without a translation are done. Another language starts again from the text before the first translation.
