@@ -1,5 +1,6 @@
 import React from 'react';
 import { PlayIcon, TrashIcon } from '../components/ui/Icons';
+import { EditButton } from './EditButton';
 import { IconButton } from '../components/ui/IconButton';
 import { seconds } from '../src/changes';
 import { ClockIcon } from './icons';
@@ -17,13 +18,6 @@ const SAVE_KEYS = IS_MAC ? '⌘↵' : 'Ctrl+Enter';
 const NOW_KEYS = IS_MAC ? { start: '⌥[', end: '⌥]' } : { start: 'Alt+[', end: 'Alt+]' };
 
 type TimeField = 'start' | 'end';
-
-/** A shortcut on its button. Where buttons are cramped there is rarely a keyboard. */
-const Keys: React.FC<{ children: string }> = ({ children }) => (
-  <kbd aria-hidden="true" className="hidden md:inline ml-1.5 font-sans text-l4 font-normal opacity-80">
-    {children}
-  </kbd>
-);
 
 /** Changes the form, if it is still open. Setting the end by hand stops it from following the text. */
 function change(patch: Partial<Inserting>) {
@@ -281,38 +275,25 @@ export const InsertRow: React.FC = () => {
           </p>
         )}
 
-        <div className="flex items-center gap-2 pb-1">
-          <button
-            type="button"
-            onClick={save}
-            disabled={!canSave}
-            className="text-l5 px-3 py-1.5 rounded-lg font-medium bg-slate-700 hover:bg-slate-800 dark:bg-slate-200 dark:hover:bg-white text-white dark:text-slate-900 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
+        <div className="flex flex-wrap items-center gap-2 pb-1">
+          <EditButton variant="filled" keys={SAVE_KEYS} onClick={save} disabled={!canSave}>
             {isNew ? text.addBtn : text.saveBtn}
-            <Keys>{SAVE_KEYS}</Keys>
-          </button>
-          <button
-            type="button"
-            onClick={cancel}
-            disabled={isBusy}
-            className="text-l5 px-3 py-1.5 rounded-lg font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
+          </EditButton>
+          <EditButton variant="tonal" keys="Esc" onClick={cancel} disabled={isBusy}>
             {text.cancelBtn}
-            <Keys>Esc</Keys>
-          </button>
+          </EditButton>
           {hasMedia && (
-            <button
-              type="button"
+            <EditButton
+              variant="text"
+              keys={REPLAY_KEYS}
               // Keeps the cursor in the text.
               onPointerDown={(event) => event.preventDefault()}
               onClick={replay}
               title={`${text.replay} (${REPLAY_KEYS})`}
-              className="inline-flex items-center gap-1 text-l5 px-2 py-1.5 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
             >
-              <PlayIcon className="w-4 h-4" />
+              <PlayIcon className="w-4 h-4 mr-1" />
               {text.replay}
-              <Keys>{REPLAY_KEYS}</Keys>
-            </button>
+            </EditButton>
           )}
           {!isNew && (
             <IconButton

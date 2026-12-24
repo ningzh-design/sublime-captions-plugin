@@ -1,5 +1,6 @@
 import React from 'react';
 import { PlayIcon, TrashIcon } from '../components/ui/Icons';
+import { EditButton } from './EditButton';
 import { IconButton } from '../components/ui/IconButton';
 import type { Cue } from '../domain/subtitle/model';
 import { playLine, usePlayer } from './player';
@@ -10,13 +11,6 @@ import { useText } from './text';
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const REPLAY_KEYS = IS_MAC ? '⌥↵' : 'Alt+Enter';
 const SAVE_KEYS = IS_MAC ? '⌘↵' : 'Ctrl+Enter';
-
-/** A shortcut on its button. Where buttons are cramped there is rarely a keyboard. */
-const Keys: React.FC<{ children: string }> = ({ children }) => (
-  <kbd aria-hidden="true" className="hidden md:inline ml-1.5 font-sans text-l4 font-normal opacity-80">
-    {children}
-  </kbd>
-);
 
 interface LineEditorProps {
   cue: Cue;
@@ -63,36 +57,25 @@ export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, isChoice }) 
         }}
         rows={2}
       />
-      <div className="flex items-center gap-2 pb-1">
-        <button
-          type="button"
-          onClick={saveEdit}
-          className="text-l5 px-3 py-1.5 rounded-lg font-medium bg-slate-700 hover:bg-slate-800 dark:bg-slate-200 dark:hover:bg-white text-white dark:text-slate-900 transition-colors"
-        >
+      <div className="flex flex-wrap items-center gap-2 pb-1">
+        <EditButton variant="filled" keys={SAVE_KEYS} onClick={saveEdit}>
           {text.saveBtn}
-          <Keys>{SAVE_KEYS}</Keys>
-        </button>
-        <button
-          type="button"
-          onClick={cancelEdit}
-          className="text-l5 px-3 py-1.5 rounded-lg font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
-        >
+        </EditButton>
+        <EditButton variant="tonal" keys="Esc" onClick={cancelEdit}>
           {text.cancelBtn}
-          <Keys>Esc</Keys>
-        </button>
+        </EditButton>
         {hasMedia && (
-          <button
-            type="button"
+          <EditButton
+            variant="text"
+            keys={REPLAY_KEYS}
             // Keeps the cursor in the text.
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => playLine(cue)}
             title={`${text.replay} (${REPLAY_KEYS})`}
-            className="inline-flex items-center gap-1 text-l5 px-2 py-1.5 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
           >
-            <PlayIcon className="w-4 h-4" />
+            <PlayIcon className="w-4 h-4 mr-1" />
             {text.replay}
-            <Keys>{REPLAY_KEYS}</Keys>
-          </button>
+          </EditButton>
         )}
         {!isChoice && (
           <IconButton
