@@ -23,7 +23,7 @@ const EmptyEditor: React.FC = () => {
   const text = useText();
   return (
     <div inert aria-hidden="true" className="absolute inset-0 flex flex-col select-none">
-      <div className="flex-shrink-0 px-4 sm:px-6 pt-3 pb-2 flex flex-col gap-2">
+      <div className="flex-shrink-0 px-[--edge] pt-3 pb-2 flex flex-col gap-2">
         <div className="flex items-center gap-1 sm:gap-2">
           <div className="min-w-0 flex-1 flex flex-col gap-2.5 py-1.5">
             <span className={`${bar} h-3.5 w-56 max-w-full`} />
@@ -62,7 +62,7 @@ const EmptyEditor: React.FC = () => {
       </div>
       <div className="flex-1 min-h-0 overflow-hidden rounded-t-[24px] bg-white dark:bg-slate-950 divide-y divide-slate-200 dark:divide-slate-800">
         {ROWS.map((width, index) => (
-          <div key={index} className="h-[63px] flex items-center gap-4 sm:gap-6 px-4 sm:px-6">
+          <div key={index} className="h-[63px] flex items-center gap-[--edge] px-[--edge]">
             <span className="flex-shrink-0 w-4 h-4 rounded border border-slate-300 dark:border-slate-600" />
             <span className="flex-1 min-w-0 max-w-[72rem] flex flex-col gap-3">
               <span className={`${bar} h-1.5 w-36`} />

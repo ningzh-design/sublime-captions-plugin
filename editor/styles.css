@@ -4,6 +4,18 @@
 
 /* The editor's own part of the website's index.css; the classes keep their names and values. */
 
+/* The room at the edges and on both sides of the checkboxes. It shrinks with the window: 24px from 1024px on, 12px at 375px. */
+:root {
+  --edge: clamp(12px, 5px + 1.85vw, 24px);
+}
+
+/* Whole pixels keep the thin lines of the checkboxes sharp. */
+@supports (width: round(1.5px, 1px)) {
+  :root {
+    --edge: round(clamp(12px, 5px + 1.85vw, 24px), 1px);
+  }
+}
+
 /* Same colour as the page in main.tsx. */
 body {
   background-color: #e2e8f0;

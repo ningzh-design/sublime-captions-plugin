@@ -232,7 +232,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
       onPointerDown={() => isListed && setCurrent(cue.id)}
       onFocus={() => isListed && setCurrent(cue.id)}
       // Rows out of view are not laid out, which keeps thousands of lines quick. The browser can still find their text.
-      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-4 sm:gap-6 px-4 sm:px-6 py-1.5 transition-colors ${
+      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-[--edge] px-[--edge] py-1.5 transition-colors ${
         isActive ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900'
       } ${needsCheck && (isCurrent || !isListed) ? 'shadow-[inset_4px_0_0_#f59e0b]' : ''}`}
     >

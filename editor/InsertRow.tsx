@@ -215,7 +215,7 @@ export const InsertRow: React.FC = () => {
       onBlur={({ relatedTarget }) => {
         if (relatedTarget instanceof Element && !relatedTarget.closest('video, [data-insert-row]')) setArmed(null);
       }}
-      className="flex gap-4 sm:gap-6 px-4 sm:px-6 py-1.5 bg-slate-50 dark:bg-slate-900"
+      className="flex gap-[--edge] px-[--edge] py-1.5 bg-slate-50 dark:bg-slate-900"
     >
       {/* Where the other rows have their checkbox: a line that does not exist yet cannot be selected. */}
       <span aria-hidden="true" className="w-4 flex-shrink-0" />
