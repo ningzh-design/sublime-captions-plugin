@@ -194,7 +194,7 @@ const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoos
         className={`absolute inset-x-0 bottom-0 -top-2 min-w-0 px-3 rounded-[16px] border border-slate-500 peer-enabled:peer-hover:border-amber-500 dark:peer-enabled:peer-hover:border-amber-400 pointer-events-none transition-colors ${disabled ? 'opacity-60' : ''}`}
       >
         <legend className="px-1 text-l4 leading-4 text-slate-500 dark:text-slate-400 tabular-nums">
-          {number !== undefined && <kbd className="mr-1.5 font-sans">{number}</kbd>}
+          {number !== undefined && <kbd className="mr-[3px] font-sans">{number}</kbd>}
           {source}
         </legend>
       </fieldset>
