@@ -144,47 +144,67 @@ interface ChoiceBoxProps {
   children: React.ReactNode;
 }
 
-/** One choice. A press takes it; the pencil opens it for changes, as a wording is often only nearly right. */
+const choiceClasses =
+  'bg-white dark:bg-slate-900 enabled:hover:bg-slate-50 dark:enabled:hover:bg-slate-800 text-left text-slate-900 dark:text-slate-100 rounded-[10px] disabled:opacity-60 transition-colors';
+
+/**
+ * One choice. A press takes it; the pencil opens it for changes, as a wording is often only nearly right. Where it comes
+ * from stands in a gap of the border, like the label of a text field, and the pencil on the border, so that the wording
+ * has the whole width.
+ */
 const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoose, onEdit, children }) => {
   const text = useText();
   // The original stands beside the choices, so its text is not repeated: that would look like a change.
-  const source = choice.source === 'original' ? null : text.choices[choice.source];
-  const isOriginal = source === null;
-  return (
-    <div className={`group/choice relative ${isOriginal ? 'self-start' : ''}`}>
+  if (choice.source === 'original')
+    return (
       <button
         type="button"
         data-choice
         disabled={disabled}
         onClick={onChoose}
-        className={`w-full flex items-baseline gap-2.5 rounded-[10px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1 text-left text-slate-900 dark:text-slate-100 enabled:hover:border-amber-500 enabled:hover:bg-slate-50 dark:enabled:hover:border-amber-400 dark:enabled:hover:bg-slate-800 disabled:opacity-60 transition-colors ${isOriginal ? '' : '[@media(hover:none)]:pr-10'}`}
+        className={`${choiceClasses} self-start flex items-baseline gap-2 px-3 py-1 border border-slate-300 dark:border-slate-600 enabled:hover:border-amber-500 dark:enabled:hover:border-amber-400 text-sm font-medium`}
       >
         {number !== undefined && (
-          <kbd aria-hidden="true" className="font-sans text-l4 text-slate-500 dark:text-slate-400 tabular-nums">
+          <kbd
+            aria-hidden="true"
+            className="font-sans text-l4 font-normal text-slate-500 dark:text-slate-400 tabular-nums"
+          >
             {number}
           </kbd>
         )}
-        {isOriginal ? (
-          <span className="text-sm font-medium">{text.keepOriginal}</span>
-        ) : (
-          <>
-            <span className="flex-1 min-w-0 text-sm sm:text-base font-medium">{children}</span>
-            {/* Gives its place to the pencil. Without a mouse, both are there. */}
-            <span
-              className={`flex-shrink-0 text-l4 text-slate-500 dark:text-slate-400 transition-opacity ${disabled ? '' : '[@media(hover:hover)]:group-hover/choice:opacity-0 [@media(hover:hover)]:group-has-[:focus-visible]/choice:opacity-0'}`}
-            >
-              {source}
-            </span>
-          </>
-        )}
+        {text.keepOriginal}
       </button>
-      {!isOriginal && !disabled && (
+    );
+  const source = text.choices[choice.source];
+  return (
+    <div className="group/choice relative">
+      <button
+        type="button"
+        data-choice
+        disabled={disabled}
+        onClick={onChoose}
+        className={`${choiceClasses} peer block w-full px-3 pt-2 pb-1.5 text-sm sm:text-base font-medium`}
+      >
+        <span className="sr-only">{source}: </span>
+        {children}
+      </button>
+      {/* Only a fieldset leaves a gap in its border for a label, on any background. */}
+      <fieldset
+        aria-hidden="true"
+        className={`absolute inset-x-0 bottom-0 -top-2 min-w-0 px-2 rounded-[10px] border border-slate-300 dark:border-slate-600 peer-enabled:peer-hover:border-amber-500 dark:peer-enabled:peer-hover:border-amber-400 pointer-events-none transition-colors ${disabled ? 'opacity-60' : ''}`}
+      >
+        <legend className="px-1 text-l4 leading-4 text-slate-500 dark:text-slate-400 tabular-nums">
+          {number !== undefined && <kbd className="mr-1.5 font-sans">{number}</kbd>}
+          {source}
+        </legend>
+      </fieldset>
+      {!disabled && (
         <IconButton
           label={text.editChoice}
           onClick={onEdit}
-          className={`absolute top-0.5 right-1.5 ${actionClasses} transition-opacity [@media(hover:hover)]:opacity-0 group-hover/choice:opacity-100 group-has-[:focus-visible]/choice:opacity-100`}
+          className="absolute -top-3 right-2 w-6 h-6 flex items-center justify-center rounded-full border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-slate-400 transition [@media(hover:hover)]:opacity-0 group-hover/choice:opacity-100 group-has-[:focus-visible]/choice:opacity-100"
         >
-          <PencilIcon className="w-4 h-4" />
+          <PencilIcon className="w-3 h-3" />
         </IconButton>
       )}
     </div>
@@ -384,7 +404,11 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
           {editText !== null && !isChoiceEdited ? (
             <LineEditor cue={cue} value={editText} />
           ) : needsCheck ? (
-            <div role="group" aria-label={text.kinds.check.label} className="flex flex-col gap-1">
+            <div
+              role="group"
+              aria-label={text.kinds.check.label}
+              className="pt-1.5 max-[479px]:pt-3 flex flex-col gap-3"
+            >
               {choices.map((choice, index) =>
                 isChoiceEdited && choice.text === editedChoice ? (
                   <LineEditor key={choice.text} cue={cue} value={editText} isChoice />
