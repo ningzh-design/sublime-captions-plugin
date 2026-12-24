@@ -64,7 +64,7 @@ If your client cannot be woken by a background command, write "continue" in the 
 - Lists the lines the AI could not make out under "Needs review", with suggested readings.
 - Starts, stops and continues a run from the editor or the chat, and shows how far it is.
 - Adds a line that speech recognition missed, with its time taken from the video (SRT and VTT).
-- Saves a translation alone or as bilingual subtitles, with either language on top, and converts between SRT and VTT (ASS to both).
+- Saves a translation alone or as bilingual subtitles, with either language on top, under the name and in the folder you choose, and converts between SRT and VTT (ASS to both).
 - Works in the browser pane of the Claude desktop app or in your default browser; you can move the editor between them during a run.
 - Plays a line with sound and picture when a video is linked. A video with the same name in the same folder is linked automatically.
 - Editor in English, Simplified Chinese, Traditional Chinese and French.

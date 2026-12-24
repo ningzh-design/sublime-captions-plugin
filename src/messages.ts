@@ -36,6 +36,21 @@ export type SaveState = 'none' | 'unsaved' | 'saved';
 export interface SaveRequest {
   version?: Version;
   format?: SubtitleFormat;
+  /** Without the extension. */
+  name?: string;
+  folder?: string;
+}
+
+/** Where a file would be written. */
+export interface SaveTarget {
+  folder: string;
+  /** With a number when the name is taken. */
+  fileName: string;
+  /** Another file has the name that was asked for. */
+  isTaken: boolean;
+  /** The same version was saved there before, and is written anew. */
+  replaces: boolean;
+  canPickFolder: boolean;
 }
 
 /** Something the user should know about a saved file. The editor and the AI client word it themselves. */

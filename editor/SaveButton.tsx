@@ -1,155 +1,262 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { ChevronDownIcon } from '../components/ui/Icons';
-import { Menu } from '../components/ui/Menu';
-import type { SubtitleFormat } from '../domain/subtitle/model';
-import type { SaveRequest } from '../src/messages';
-import { formatsFor, isOriginalProofread, versionsOf } from '../src/versions';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Dialog } from '../components/ui/Dialog';
+import type { SaveRequest, SaveTarget } from '../src/messages';
+import { formatsFor, isOriginalProofread, versionName, versionsOf } from '../src/versions';
 import { SaveIcon } from './icons';
+import { labelClasses, Segments, smallButton } from './StartForm';
 import { useEditorStore } from './store';
-import { useConnection } from './sync';
+import { fetchSaveTarget, pickSaveFolder, useConnection } from './sync';
 import { useText } from './text';
 
-const partClasses =
-  'h-9 inline-flex items-center justify-center text-sm bg-primary-500 hover:bg-primary-600 text-white font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none';
+const TYPING_MS = 200;
 
-const itemClasses =
-  'flex-shrink-0 px-3 py-2.5 rounded-lg text-left text-l5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors';
+const fieldClasses =
+  'h-9 flex-1 min-w-0 px-3 rounded-full bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-slate-100 outline-none focus-visible:ring-2 focus-visible:ring-primary-500';
 
 interface SaveButtonProps {
   isSaving: boolean;
-  onSave: (request?: SaveRequest) => void;
+  /** Says what went wrong, if anything did. */
+  onSave: (request: SaveRequest) => Promise<string | undefined>;
 }
 
-/**
- * Two buttons in one shape. The first always saves the current text in the format of the file, whatever was chosen in
- * the menu of the second. That one is there from the start, so that the first never moves.
- */
+/** Opens a dialog with what to save, how and where. It keeps the choices for the next time, until another file is open. */
 export const SaveButton: React.FC<SaveButtonProps> = ({ isSaving, onSave }) => {
   const text = useText();
   const online = useConnection((state) => state.online);
   const saved = useConnection((state) => state.saved);
   const [isOpen, setIsOpen] = useState(false);
-  /** Stays for the next version, as the menu closes after each. */
-  const [format, setFormat] = useState<SubtitleFormat>();
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
 
   return (
-    <div className="relative flex-shrink-0 lg:flex-grow ml-1 sm:ml-0 flex">
+    <>
       <button
         type="button"
-        onClick={() => onSave()}
-        disabled={isSaving || !online}
-        aria-label={isSaving ? text.saving : text.save}
+        onClick={() => setIsOpen(true)}
+        disabled={!online}
+        aria-label={text.save}
+        aria-haspopup="dialog"
         title={saved === 'none' || saved === 'saved' ? text.save : `${text.save} · ${text.isUnsaved}`}
-        className={`${partClasses} w-9 lg:w-auto lg:flex-grow lg:pl-4 lg:pr-3 gap-1.5 rounded-l-full`}
+        className="flex-shrink-0 lg:flex-grow ml-1 sm:ml-0 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm bg-primary-500 hover:bg-primary-600 text-white rounded-full font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none"
       >
         <SaveIcon />
         {/* Narrow windows, such as the browser pane beside the chat, only have room for the icons. */}
         <span className="max-lg:hidden">{text.saveShort}</span>
       </button>
-      {/* Stays on while a file is written: the focus comes back to it from the menu. */}
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        disabled={!online}
-        aria-label={text.saveMore}
-        title={text.saveMore}
-        aria-haspopup="menu"
-        aria-expanded={isOpen}
-        className={`${partClasses} relative w-9 pr-0.5 rounded-r-full before:absolute before:left-0 before:inset-y-2 before:w-px before:bg-white/50`}
+      <Dialog
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        labelledBy={titleId}
+        dismissOnBackdrop
+        backdropClassName="backdrop:bg-black/60"
+        className="w-[min(100vw-2rem,26rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 bg-white dark:bg-slate-800 rounded-2xl shadow-2xl text-left text-l5"
       >
-        <ChevronDownIcon
-          className={`w-3 h-3 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
-        />
-      </button>
-
-      {isOpen && (
-        <Menu
+        <SaveForm
+          titleId={titleId}
+          isOpen={isOpen}
+          isSaving={isSaving}
+          onSave={onSave}
           onClose={() => setIsOpen(false)}
-          triggerRef={triggerRef}
-          aria-label={text.saveMore}
-          className="absolute top-full right-0 mt-2 flex flex-col w-max min-w-[13rem] max-w-[calc(100vw-2rem)] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
-        >
-          <Choices format={format} onFormat={setFormat} onSave={onSave} />
-        </Menu>
-      )}
-    </div>
+        />
+      </Dialog>
+    </>
   );
 };
 
-interface ChoicesProps {
-  format?: SubtitleFormat;
-  onFormat: (format: SubtitleFormat) => void;
-  onSave: (request: SaveRequest) => void;
+interface SaveFormProps extends SaveButtonProps {
+  titleId: string;
+  isOpen: boolean;
+  onClose: () => void;
 }
 
-/** Before there is a translation, only another format. After that, the versions, in the format chosen above them. */
-const Choices: React.FC<ChoicesProps> = ({ format: chosen, onFormat, onSave }) => {
+const SaveForm: React.FC<SaveFormProps> = ({ titleId, isOpen, isSaving, onSave, onClose }) => {
   const text = useText();
+  const online = useConnection((state) => state.online);
   const cues = useEditorStore((state) => state.cues);
-  const own = useEditorStore((state) => state.document!.format);
+  const { fileName, format: own } = useEditorStore((state) => state.document!);
+  const [choice, setChoice] = useState<SaveRequest>({});
+  const [target, setTarget] = useState<SaveTarget>();
+  const [error, setError] = useState<string>();
+  const [isPicking, setIsPicking] = useState(false);
+  const picking = useRef<AbortController>(undefined);
+  const radioName = useId();
+
   const versions = useMemo(() => versionsOf(cues), [cues]);
   const isProofread = useMemo(() => isOriginalProofread(cues), [cues]);
   const formats = formatsFor(own);
-  const format = chosen ?? own;
+  // The translation it was chosen for may be gone.
+  const version = choice.version && versions.includes(choice.version) ? choice.version : 'current';
+  const format = choice.format ?? own;
+  // Keeps .ssa, which the document knows as "ass".
+  const extension = format === own ? (/\.[^.]+$/.exec(fileName)?.[0] ?? `.${own}`) : `.${format}`;
+  const name = choice.name ?? versionName(fileName, cues, version);
+  const { folder } = choice;
 
-  if (versions.length === 1)
-    return formats.slice(1).map((item) => (
-      <button key={item} type="button" role="menuitem" onClick={() => onSave({ format: item })} className={itemClasses}>
-        {text.saveAs.replace('{format}', item.toUpperCase())}
-      </button>
-    ));
-
-  /** The formats stand in a row, so the keys for left and right move there too. */
-  const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    const { previousElementSibling: left, nextElementSibling: right } = event.currentTarget;
-    const next = event.key === 'ArrowLeft' ? left : event.key === 'ArrowRight' ? right : null;
-    if (!next) return;
-    event.preventDefault();
-    (next as HTMLElement).focus();
+  const set = (change: SaveRequest) => {
+    setError(undefined);
+    setChoice({ ...choice, ...change });
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let isCurrent = true;
+    const timer = setTimeout(() => {
+      fetchSaveTarget({ version, format, name, folder }).then(
+        (next) => {
+          if (!isCurrent) return;
+          setTarget(next);
+          setError(undefined);
+        },
+        (reason: Error) => isCurrent && setError(reason.message),
+      );
+    }, TYPING_MS);
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [isOpen, version, format, name, folder]);
+
+  // The window of the system goes with the dialog.
+  useEffect(() => {
+    if (!isOpen) picking.current?.abort();
+  }, [isOpen]);
+  useEffect(() => () => picking.current?.abort(), []);
+
+  const pick = async () => {
+    const controller = new AbortController();
+    picking.current = controller;
+    setIsPicking(true);
+    try {
+      const picked = await pickSaveFolder(text.savePick, folder, controller.signal);
+      if (picked) setChoice((before) => ({ ...before, folder: picked }));
+    } catch (reason) {
+      if (!controller.signal.aborted) setError((reason as Error).message);
+    } finally {
+      setIsPicking(false);
+    }
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isSaving || !online) return;
+    const problem = await onSave({ version, format, name, folder });
+    setError(problem);
+    if (!problem) onClose();
+  };
+
+  const note =
+    error ??
+    (target?.isTaken
+      ? text.saveTaken.replace('{name}', target.fileName)
+      : target?.replaces
+        ? text.saveReplaces
+        : undefined);
+
   return (
-    <>
-      <div
-        role="group"
-        aria-label={text.saveFormat}
-        className="flex-shrink-0 m-1 mb-1.5 flex p-0.5 rounded-full bg-slate-100 dark:bg-slate-900"
-      >
-        {formats.map((item) => (
-          <button
-            key={item}
-            type="button"
-            role="menuitemradio"
-            aria-checked={format === item}
-            onKeyDown={onKeyDown}
-            onClick={(event) => {
-              // The menu stays open for the version.
-              event.preventDefault();
-              onFormat(item);
-            }}
-            className={`flex-1 h-8 px-3 rounded-full text-l5 font-medium transition-colors ${
-              format === item
-                ? 'bg-white dark:bg-slate-600 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            {item.toUpperCase()}
-          </button>
-        ))}
+    <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+      <h2 id={titleId} className="text-l3 font-semibold text-slate-900 dark:text-slate-100">
+        {text.save}
+      </h2>
+
+      {versions.length > 1 && (
+        <fieldset className="min-w-0">
+          <legend className={`mb-1 ${labelClasses}`}>{text.saveContent}</legend>
+          {versions.map((item) => (
+            <label
+              key={item}
+              className="flex items-center gap-2.5 min-h-9 cursor-pointer text-slate-900 dark:text-slate-100"
+            >
+              <input
+                type="radio"
+                name={radioName}
+                value={item}
+                checked={version === item}
+                // A name that was typed was for the other version.
+                onChange={() => set({ version: item, name: undefined })}
+                className="peer sr-only"
+              />
+              <span
+                aria-hidden="true"
+                className="flex-shrink-0 w-4 h-4 rounded-full border-2 border-slate-300 dark:border-slate-500 peer-checked:border-[5px] peer-checked:border-primary-500 dark:peer-checked:border-primary-500 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 dark:peer-focus-visible:ring-offset-slate-800"
+              />
+              {item === 'original' && isProofread ? text.proofreadOriginal : text.versions[item]}
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      <div>
+        <p className={`mb-1.5 ${labelClasses}`}>{text.saveFormat}</p>
+        <Segments
+          label={text.saveFormat}
+          value={format}
+          options={formats.map((item) => [item, item.toUpperCase()])}
+          onChange={(value) => set({ format: value as SaveRequest['format'] })}
+        />
       </div>
-      {versions.map((version) => (
-        <button
-          key={version}
-          type="button"
-          role="menuitem"
-          onClick={() => onSave({ version, format })}
-          className={itemClasses}
-        >
-          {version === 'original' && isProofread ? text.proofreadOriginal : text.versions[version]}
+
+      <label>
+        <span className={`block mb-1.5 ${labelClasses}`}>{text.saveName}</span>
+        <span className="flex items-center gap-2">
+          <input
+            value={name}
+            onChange={(event) => set({ name: event.target.value })}
+            maxLength={200}
+            spellCheck={false}
+            autoComplete="off"
+            className={fieldClasses}
+          />
+          <span className={`flex-shrink-0 ${labelClasses}`}>{extension}</span>
+        </span>
+      </label>
+
+      <div>
+        <label htmlFor={`${titleId}-folder`} className={`block mb-1.5 ${labelClasses}`}>
+          {text.saveFolder}
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            id={`${titleId}-folder`}
+            value={folder ?? target?.folder ?? ''}
+            title={folder ?? target?.folder}
+            onChange={(event) => set({ folder: event.target.value })}
+            spellCheck={false}
+            autoComplete="off"
+            className={fieldClasses}
+          />
+          {target?.canPickFolder && (
+            <button
+              type="button"
+              onClick={() => void pick()}
+              disabled={isPicking}
+              className={`${smallButton} disabled:opacity-50`}
+            >
+              {text.saveChange}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Always there, so that the buttons below do not move. */}
+      <p
+        role="status"
+        className={`min-h-10 break-words ${error ? 'text-red-600 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`}
+      >
+        {note}
+      </p>
+
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className={smallButton}>
+          {text.cancelBtn}
         </button>
-      ))}
-    </>
+        <button
+          type="submit"
+          data-autofocus
+          disabled={isSaving || !online}
+          className="h-9 px-5 rounded-full font-medium bg-primary-500 hover:bg-primary-600 text-white transition-colors disabled:opacity-50 disabled:pointer-events-none"
+        >
+          {isSaving ? text.saving : text.saveShort}
+        </button>
+      </div>
+    </form>
   );
 };

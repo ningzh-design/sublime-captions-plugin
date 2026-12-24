@@ -16,6 +16,7 @@ import type {
   RunOptions,
   SaveRequest,
   SaveState,
+  SaveTarget,
   SaveWarning,
   ServerMessage,
   StartResult,
@@ -88,11 +89,12 @@ let sending: Promise<void> = Promise.resolve();
 
 const unsentCues = () => useEditorStore.getState().cues.filter((cue) => syncedCues.get(cue.id) !== cue);
 
-async function post<T>(path: string, body: unknown = {}): Promise<T> {
+async function post<T>(path: string, body: unknown = {}, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${path}?client=${clientId}&session=${sessionId}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   }).catch(() => {
     throw new Error(errorText({ error: 'Disconnected', code: 'offline' }));
   });
@@ -391,6 +393,24 @@ export async function saveFile(request: SaveRequest = {}): Promise<{ path: strin
   useEditorStore.getState().saveEdit();
   await flush();
   return post('/api/save', request);
+}
+
+/** Where that would write, or why it cannot. */
+export const fetchSaveTarget = (request: SaveRequest) => post<SaveTarget>('/api/save/target', request);
+
+/** Opens the system's window for a folder. Null when the user closes it. */
+export async function pickSaveFolder(
+  prompt: string,
+  folder: string | undefined,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const result = await post<{ folder: string | null } | { error: string; code?: ErrorCode }>(
+    '/api/save/folder',
+    { prompt, folder },
+    signal,
+  );
+  if ('error' in result) throw new Error(errorText(result));
+  return result.folder;
 }
 
 export async function fetchSubtitles(): Promise<SubtitleChoice[]> {

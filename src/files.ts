@@ -71,6 +71,33 @@ export function freePath(directory: string, name: string, ours: ReadonlySet<stri
   }
 }
 
+/** Short for people to read, and `resolvePath` takes it back. */
+export const shortPath = (file: string) => {
+  const inside = path.relative(homedir(), file);
+  if (inside === '') return '~';
+  return inside.startsWith('..') || path.isAbsolute(inside) ? file : path.join('~', inside);
+};
+
+/** The folder the user named for a file. It has to be there already. */
+export async function checkFolder(input: string): Promise<string> {
+  const typed = input.trim();
+  const folder = /^~(?=$|[\\/])/.test(typed) || path.isAbsolute(typed) ? resolvePath(typed) : undefined;
+  if (!folder || !(await stat(folder).catch(() => null))?.isDirectory())
+    throw new UserError('noFolder', `There is no folder ${typed}`);
+  return realpath(folder);
+}
+
+/** The name the user gave a file, without the extension, which goes with the format. */
+export function checkFileName(input: string, extension: string): string {
+  const typed = input.trim();
+  const name = typed.toLowerCase().endsWith(extension.toLowerCase()) ? typed.slice(0, -extension.length) : typed;
+  // Windows and macOS keep these characters for themselves.
+  // eslint-disable-next-line no-control-regex
+  if (!name || name.startsWith('.') || /[\\/:*?"<>|\u0000-\u001f]/.test(name))
+    throw new UserError('badName', 'This cannot be the name of a file.');
+  return name;
+}
+
 export async function checkOutputPath(
   input: string,
   {

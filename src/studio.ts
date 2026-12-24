@@ -6,15 +6,19 @@ import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import {
   Draft,
+  checkFileName,
+  checkFolder,
   checkOutputPath,
   downloadsFolder,
   freePath,
   importSubtitle,
   listSubtitles,
   readSubtitle,
+  shortPath,
   subtitleBeside,
   writeAtomically,
 } from './files';
+import { canPickFolder, pickFolder } from './folder';
 import type { Inbox } from './inbox';
 import { UserError } from './errors';
 import { compareLength, lastEnd } from './length';
@@ -32,6 +36,7 @@ import type {
   RunOptions,
   SaveRequest,
   SaveState,
+  SaveTarget,
   ServerMessage,
   StartResult,
   SubtitleChoice,
@@ -662,22 +667,17 @@ export class Studio {
   async save({
     path: output,
     overwrite = false,
-    version = 'current',
-    format,
+    ...request
   }: SaveRequest & { path?: string; overwrite?: boolean } = {}) {
     const { open } = this;
-    const { session, source, outputDirectory, written } = open;
-    const { document, cues } = session.data;
-    const isOwnFormat = !format || format === document.format;
+    const { session, source, written } = open;
+    const { version = 'current', format } = request;
+    const { cues } = session.data;
     const { content, lines, warnings } = session.serialize(version, format);
-    // Keeps .ssa for SSA sources; the document only knows "ass".
-    const extension = isOwnFormat ? path.extname(source) : `.${format}`;
-    // Saving again replaces the file from before, but never one with something else in it.
-    const contents = `${version} ${format ?? document.format}`;
-    const ours = new Set([...written].filter(([, other]) => other === contents).map(([file]) => file));
+    const { contents, extension, isOwnFormat, ours } = this.describeOutput(request);
     const file = output
       ? await checkOutputPath(output, { source, extension, overwrite, ours })
-      : freePath(outputDirectory, versionName(document.fileName, cues, version) + extension, ours);
+      : (await this.outputPath(request)).file;
     await writeAtomically(file, content);
     written.set(file, contents);
     if (version === 'current' && isOwnFormat) open.saved = { path: file, cues };
@@ -685,6 +685,53 @@ export class Studio {
     else if (open.saved?.path === file) open.saved = undefined;
     this.tellSaved();
     return { path: file, lines, warnings };
+  }
+
+  private describeOutput({ version = 'current', format }: SaveRequest) {
+    const { session, source, written } = this.open;
+    const own = session.data.document.format;
+    const isOwnFormat = !format || format === own;
+    const contents = `${version} ${format ?? own}`;
+    return {
+      contents,
+      isOwnFormat,
+      // Keeps .ssa for SSA sources; the document only knows "ass".
+      extension: isOwnFormat ? path.extname(source) : `.${format}`,
+      // Saving again replaces the file from before, but never one with something else in it.
+      ours: new Set([...written].filter(([, other]) => other === contents).map(([file]) => file)),
+    };
+  }
+
+  /** A name that is free, or the file from before. */
+  private async outputPath(request: SaveRequest) {
+    const { session, outputDirectory } = this.open;
+    const { document, cues } = session.data;
+    const { extension, ours } = this.describeOutput(request);
+    const folder = request.folder === undefined ? outputDirectory : await checkFolder(request.folder);
+    const name =
+      request.name === undefined
+        ? versionName(document.fileName, cues, request.version ?? 'current')
+        : checkFileName(request.name, extension);
+    return { file: freePath(folder, name + extension, ours), wanted: name + extension };
+  }
+
+  /** What the editor shows before it saves. */
+  async saveTarget(request: SaveRequest): Promise<SaveTarget> {
+    const { file, wanted } = await this.outputPath(request);
+    return {
+      folder: shortPath(path.dirname(file)),
+      fileName: path.basename(file),
+      isTaken: path.basename(file) !== wanted,
+      replaces: existsSync(file),
+      canPickFolder,
+    };
+  }
+
+  /** Lets the user pick a folder in a window of the system. It opens where the file would go now. */
+  async pickSaveFolder(prompt: string, folder: string | undefined, signal: AbortSignal): Promise<string | null> {
+    const start = await checkFolder(folder ?? '').catch(() => this.open.outputDirectory);
+    const picked = await pickFolder(prompt, start, signal);
+    return picked && shortPath(await checkFolder(picked));
   }
 
   /** The user adds a line that the file misses, changes one they added, or takes it out again. */

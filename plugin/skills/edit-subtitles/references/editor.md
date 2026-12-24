@@ -37,7 +37,7 @@ The progress button above the list shows the task, “Proofread” (校对) or �
 
 ## Saving
 
-“Save” (保存) writes the current text in the format of the file. The arrow beside it, “More ways to save” (其他保存方式), saves the text in another format, and once there is a translation also these versions: the translation only, both languages with either on top, the original, and the translation before it was proofread. Each choice writes an extra file at once and changes nothing about what “Save” does. “Saved” (已保存) under the file name is only about the file that “Save” writes.
+“Save” (保存) opens a dialog with the file format, the file name and the location, which is the folder of the original unless the user changes it. Once there is a translation, it also has the content: the translation only, both languages with either on top, the original, and the translation before it was proofread. The dialog keeps the choices while the file is open. A name that is taken gets a number, which the dialog says before. “Saved” (已保存) under the file name is only about the current text in the format of the file; everything else is an extra file.
 
 ## Adding a line
 

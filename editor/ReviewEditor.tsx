@@ -87,6 +87,7 @@ export const ReviewEditor: React.FC = () => {
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const online = useConnection((state) => state.online);
   const saved = useConnection((state) => state.saved);
+  const session = useConnection((state) => state.session);
   const openError = useConnection((state) => state.openError);
   /** What another browser showed, when the editor has just moved here. */
   const [restored] = useState(arrivingView);
@@ -405,8 +406,8 @@ export const ReviewEditor: React.FC = () => {
     goTo(id);
   }, []);
 
-  const save = async (request: SaveRequest = {}) => {
-    if (isSaving) return;
+  /** Says what went wrong, if anything did. */
+  const save = async (request: SaveRequest): Promise<string | undefined> => {
     setIsSaving(true);
     setNotice(null);
     try {
@@ -427,8 +428,7 @@ export const ReviewEditor: React.FC = () => {
         message: [text.saved.replace('{path}', path), ...notes].join(' '),
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setNotice({ kind: 'error', message: text.saveFailed.replace('{error}', message) });
+      return text.saveFailed.replace('{error}', error instanceof Error ? error.message : String(error));
     } finally {
       setIsSaving(false);
     }
@@ -573,7 +573,7 @@ export const ReviewEditor: React.FC = () => {
             <div className="ml-1 sm:ml-0 flex-shrink-0 lg:flex-grow">
               <FileMenu />
             </div>
-            <SaveButton isSaving={isSaving} onSave={(request) => void save(request)} />
+            <SaveButton key={session} isSaving={isSaving} onSave={save} />
           </div>
         </div>
 

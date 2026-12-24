@@ -12,6 +12,8 @@ export type ErrorCode =
   | 'timeOrder'
   | 'noText'
   | 'timingChanged'
+  | 'noFolder'
+  | 'badName'
   | 'offline';
 
 export class UserError extends Error {

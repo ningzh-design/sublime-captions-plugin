@@ -34608,6 +34608,25 @@ function freePath(directory, name, ours) {
     if (ours.has(candidate) || !(0, import_node_fs2.existsSync)(candidate)) return candidate;
   }
 }
+var shortPath = (file2) => {
+  const inside = import_node_path2.default.relative((0, import_node_os.homedir)(), file2);
+  if (inside === "") return "~";
+  return inside.startsWith("..") || import_node_path2.default.isAbsolute(inside) ? file2 : import_node_path2.default.join("~", inside);
+};
+async function checkFolder(input2) {
+  const typed = input2.trim();
+  const folder = /^~(?=$|[\\/])/.test(typed) || import_node_path2.default.isAbsolute(typed) ? resolvePath(typed) : void 0;
+  if (!folder || !(await (0, import_promises.stat)(folder).catch(() => null))?.isDirectory())
+    throw new UserError("noFolder", `There is no folder ${typed}`);
+  return (0, import_promises.realpath)(folder);
+}
+function checkFileName(input2, extension) {
+  const typed = input2.trim();
+  const name = typed.toLowerCase().endsWith(extension.toLowerCase()) ? typed.slice(0, -extension.length) : typed;
+  if (!name || name.startsWith(".") || /[\\/:*?"<>|\u0000-\u001f]/.test(name))
+    throw new UserError("badName", "This cannot be the name of a file.");
+  return name;
+}
 async function checkOutputPath(input2, {
   source,
   extension,
@@ -34659,6 +34678,21 @@ var Draft = class {
     await (0, import_promises.rm)(this.file, { force: true });
   }
 };
+
+// src/folder.ts
+var import_node_child_process = require("node:child_process");
+var canPickFolder = process.platform === "darwin";
+var SCRIPT = `on run argv
+  activate
+  POSIX path of (choose folder with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))
+end run`;
+var pickFolder = (prompt, start, signal) => new Promise((resolve, reject) => {
+  (0, import_node_child_process.execFile)("osascript", ["-e", SCRIPT, prompt, start], { signal }, (error62, stdout, stderr) => {
+    if (!error62) resolve(stdout.trimEnd());
+    else if (signal.aborted || stderr.includes("-128")) resolve(null);
+    else reject(new Error(stderr.trim() || error62.message));
+  });
+});
 
 // src/changes.ts
 var CHANGE_KINDS = [
@@ -34883,7 +34917,7 @@ function compareLength(subtitles, recording) {
 }
 
 // src/locate.ts
-var import_node_child_process = require("node:child_process");
+var import_node_child_process2 = require("node:child_process");
 var import_node_crypto2 = require("node:crypto");
 var import_promises2 = require("node:fs/promises");
 var import_node_os2 = require("node:os");
@@ -34924,7 +34958,7 @@ async function isPicked(file2, { size, sample }) {
 }
 async function searchIndex(size) {
   if (process.platform !== "darwin") return [];
-  const { stdout } = await (0, import_node_util.promisify)(import_node_child_process.execFile)("mdfind", ["-0", `kMDItemFSSize == ${size}`], {
+  const { stdout } = await (0, import_node_util.promisify)(import_node_child_process2.execFile)("mdfind", ["-0", `kMDItemFSSize == ${size}`], {
     timeout: SEARCH_MS
   }).catch(() => ({ stdout: "" }));
   return stdout.split("\0").filter(Boolean);
@@ -36305,24 +36339,61 @@ var Studio = class {
   async save({
     path: output2,
     overwrite = false,
-    version: version2 = "current",
-    format
+    ...request
   } = {}) {
     const { open: open4 } = this;
-    const { session, source, outputDirectory, written } = open4;
-    const { document, cues } = session.data;
-    const isOwnFormat = !format || format === document.format;
+    const { session, source, written } = open4;
+    const { version: version2 = "current", format } = request;
+    const { cues } = session.data;
     const { content, lines, warnings } = session.serialize(version2, format);
-    const extension = isOwnFormat ? import_node_path5.default.extname(source) : `.${format}`;
-    const contents = `${version2} ${format ?? document.format}`;
-    const ours = new Set([...written].filter(([, other]) => other === contents).map(([file3]) => file3));
-    const file2 = output2 ? await checkOutputPath(output2, { source, extension, overwrite, ours }) : freePath(outputDirectory, versionName(document.fileName, cues, version2) + extension, ours);
+    const { contents, extension, isOwnFormat, ours } = this.describeOutput(request);
+    const file2 = output2 ? await checkOutputPath(output2, { source, extension, overwrite, ours }) : (await this.outputPath(request)).file;
     await writeAtomically(file2, content);
     written.set(file2, contents);
     if (version2 === "current" && isOwnFormat) open4.saved = { path: file2, cues };
     else if (open4.saved?.path === file2) open4.saved = void 0;
     this.tellSaved();
     return { path: file2, lines, warnings };
+  }
+  describeOutput({ version: version2 = "current", format }) {
+    const { session, source, written } = this.open;
+    const own2 = session.data.document.format;
+    const isOwnFormat = !format || format === own2;
+    const contents = `${version2} ${format ?? own2}`;
+    return {
+      contents,
+      isOwnFormat,
+      // Keeps .ssa for SSA sources; the document only knows "ass".
+      extension: isOwnFormat ? import_node_path5.default.extname(source) : `.${format}`,
+      // Saving again replaces the file from before, but never one with something else in it.
+      ours: new Set([...written].filter(([, other]) => other === contents).map(([file2]) => file2))
+    };
+  }
+  /** A name that is free, or the file from before. */
+  async outputPath(request) {
+    const { session, outputDirectory } = this.open;
+    const { document, cues } = session.data;
+    const { extension, ours } = this.describeOutput(request);
+    const folder = request.folder === void 0 ? outputDirectory : await checkFolder(request.folder);
+    const name = request.name === void 0 ? versionName(document.fileName, cues, request.version ?? "current") : checkFileName(request.name, extension);
+    return { file: freePath(folder, name + extension, ours), wanted: name + extension };
+  }
+  /** What the editor shows before it saves. */
+  async saveTarget(request) {
+    const { file: file2, wanted } = await this.outputPath(request);
+    return {
+      folder: shortPath(import_node_path5.default.dirname(file2)),
+      fileName: import_node_path5.default.basename(file2),
+      isTaken: import_node_path5.default.basename(file2) !== wanted,
+      replaces: (0, import_node_fs4.existsSync)(file2),
+      canPickFolder
+    };
+  }
+  /** Lets the user pick a folder in a window of the system. It opens where the file would go now. */
+  async pickSaveFolder(prompt, folder, signal) {
+    const start = await checkFolder(folder ?? "").catch(() => this.open.outputDirectory);
+    const picked = await pickFolder(prompt, start, signal);
+    return picked && shortPath(await checkFolder(picked));
   }
   /** The user adds a line that the file misses, changes one they added, or takes it out again. */
   editAdded(sessionId, edit) {
@@ -44487,10 +44558,10 @@ function rulesFor(context) {
 }
 
 // src/browser.ts
-var import_node_child_process2 = require("node:child_process");
+var import_node_child_process3 = require("node:child_process");
 function openInBrowser(url2) {
   const [command, args] = process.platform === "darwin" ? ["open", [url2]] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url2]] : ["xdg-open", [url2]];
-  const child = (0, import_node_child_process2.spawn)(command, args, { stdio: "ignore", detached: true });
+  const child = (0, import_node_child_process3.spawn)(command, args, { stdio: "ignore", detached: true });
   child.on("error", () => {
   });
   child.unref();
@@ -45047,7 +45118,12 @@ var lineRequest = external_exports.object({
   id: external_exports.number().int().optional(),
   line: external_exports.object({ start: external_exports.string().max(20), end: external_exports.string().max(20), text: external_exports.string().max(2e3) }).optional()
 }).refine(({ id, line }) => id !== void 0 || line !== void 0);
-var saveRequest = external_exports.object({ version: external_exports.enum(VERSIONS).optional(), format: external_exports.enum(FORMATS).optional() });
+var saveRequest = external_exports.object({
+  version: external_exports.enum(VERSIONS).optional(),
+  format: external_exports.enum(FORMATS).optional(),
+  name: external_exports.string().max(250).optional(),
+  folder: external_exports.string().max(4e3).optional()
+});
 var formField = external_exports.object({ title: external_exports.string(), description: external_exports.string() });
 var askRequest = external_exports.object({
   options: startRequest,
@@ -45187,6 +45263,16 @@ async function startWebServer(studio2, editorDirectory, addressFile) {
           throw new UserError("otherFile", "Another file has been opened.");
         studio2.setNotes({ [drop]: "" });
         return json2(response, 200, {});
+      }
+      case "POST /api/save/target":
+        return json2(response, 200, await studio2.saveTarget(saveRequest.parse(await readJson(request))));
+      case "POST /api/save/folder": {
+        const { prompt, folder } = external_exports.object({ prompt: external_exports.string().max(200), folder: external_exports.string().optional() }).parse(await readJson(request));
+        response.writeHead(200, { "Content-Type": "application/json" }).flushHeaders();
+        const closed = new AbortController();
+        response.on("close", () => closed.abort());
+        const result = await studio2.pickSaveFolder(prompt, folder, closed.signal).then((picked) => ({ folder: picked }), describeError);
+        return response.end(JSON.stringify(result));
       }
       case "POST /api/save":
         return json2(response, 200, await studio2.save(saveRequest.parse(await readJson(request))));

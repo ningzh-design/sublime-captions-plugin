@@ -66,7 +66,12 @@ const lineRequest = z
   })
   .refine(({ id, line }) => id !== undefined || line !== undefined);
 
-const saveRequest = z.object({ version: z.enum(VERSIONS).optional(), format: z.enum(FORMATS).optional() });
+const saveRequest = z.object({
+  version: z.enum(VERSIONS).optional(),
+  format: z.enum(FORMATS).optional(),
+  name: z.string().max(250).optional(),
+  folder: z.string().max(4000).optional(),
+});
 
 const formField = z.object({ title: z.string(), description: z.string() });
 const askRequest = z.object({
@@ -232,6 +237,21 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
           throw new UserError('otherFile', 'Another file has been opened.');
         studio.setNotes({ [drop]: '' });
         return json(response, 200, {});
+      }
+      case 'POST /api/save/target':
+        return json(response, 200, await studio.saveTarget(saveRequest.parse(await readJson(request))));
+      case 'POST /api/save/folder': {
+        const { prompt, folder } = z
+          .object({ prompt: z.string().max(200), folder: z.string().optional() })
+          .parse(await readJson(request));
+        // As with the form in the chat, the answer takes as long as the user does.
+        response.writeHead(200, { 'Content-Type': 'application/json' }).flushHeaders();
+        const closed = new AbortController();
+        response.on('close', () => closed.abort());
+        const result = await studio
+          .pickSaveFolder(prompt, folder, closed.signal)
+          .then((picked) => ({ folder: picked }), describeError);
+        return response.end(JSON.stringify(result));
       }
       case 'POST /api/save':
         return json(response, 200, await studio.save(saveRequest.parse(await readJson(request))));

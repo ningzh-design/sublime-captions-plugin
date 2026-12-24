@@ -195,7 +195,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
       {/* As wide as the buttons above it, so the edges line up. A run in progress may need more. */}
       <div
         ref={pillRef}
-        className="h-9 min-w-[10.75rem] min-[480px]:min-w-[11.75rem] flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap"
+        className="h-9 min-w-[8.5rem] min-[480px]:min-w-[9.5rem] flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap"
       >
         {isUnfinished && (
           <span

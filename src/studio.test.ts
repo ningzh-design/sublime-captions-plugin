@@ -575,4 +575,32 @@ describe('saving versions', () => {
     const wrong = path.join(folder, 'mine.ssa');
     await expect(studio.save({ path: wrong, format: 'vtt' })).rejects.toThrow(/ending in \.vtt/);
   });
+
+  it('writes under the name and in the folder of the user, and says before where', async () => {
+    const { folder, studio } = await setUp();
+    translate(studio);
+    const other = path.join(folder, 'final');
+    mkdirSync(other);
+    writeFileSync(path.join(other, 'mine.srt'), 'of the user');
+    expect(await studio.saveTarget({})).toMatchObject({ fileName: 'a_DE.srt', isTaken: false, replaces: false });
+
+    const request = { version: 'original', name: 'mine.srt', folder: other } as const;
+    const target = { fileName: 'mine (2).srt', isTaken: true };
+    expect(await studio.saveTarget(request)).toMatchObject({ ...target, replaces: false });
+    expect((await studio.save(request)).path).toBe(path.join(other, 'mine (2).srt'));
+    expect(await studio.saveTarget(request)).toMatchObject({ ...target, replaces: true });
+    expect(read(path.join(other, 'mine.srt'))).toBe('of the user');
+
+    // The source is a file like any other, so it is never replaced.
+    expect((await studio.save({ name: 'a' })).path).toBe(path.join(folder, 'a (2).srt'));
+    expect(studio.saveState).toBe('saved');
+  });
+
+  it('refuses a folder that is not there and a name that leads elsewhere', async () => {
+    const { folder, studio } = await setUp();
+    for (const wrong of ['', 'final', path.join(folder, 'none'), path.join(folder, 'a.srt')])
+      await expect(studio.save({ folder: wrong })).rejects.toMatchObject({ code: 'noFolder' });
+    for (const wrong of ['', ' ', '.srt', '../b', 'a/b', 'a\\b', '.hidden'])
+      await expect(studio.save({ name: wrong })).rejects.toMatchObject({ code: 'badName' });
+  });
 });
