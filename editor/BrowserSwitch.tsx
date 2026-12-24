@@ -22,7 +22,7 @@ export const BrowserSwitch: React.FC = () => {
       aria-label={label}
       title={label}
       onClick={() => void moveEditor(THERE)}
-      className="flex-shrink-0 w-6 h-6 -outline-offset-2 inline-flex items-center justify-center rounded text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors disabled:opacity-50"
+      className="flex-shrink-0 w-8 h-8 max-[479px]:w-6 -outline-offset-2 inline-flex items-center justify-center rounded text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors disabled:opacity-50"
     >
       <MoveIcon to={THERE} />
     </button>

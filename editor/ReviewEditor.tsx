@@ -526,16 +526,7 @@ export const ReviewEditor: React.FC = () => {
           <div className="contents lg:flex lg:items-center lg:gap-2">
             <div className="min-w-0 flex-1">
               <div role="heading" aria-level={1} aria-label={fileName} className="flex">
-                <SmartFileName
-                  fileName={fileName}
-                  className="font-semibold text-slate-900 dark:text-slate-100"
-                  suffix={
-                    <span className="flex">
-                      <BrowserSwitch />
-                      <AppPanel />
-                    </span>
-                  }
-                />
+                <SmartFileName fileName={fileName} className="font-semibold text-slate-900 dark:text-slate-100" />
               </div>
               <div className="flex text-l4 text-slate-600 dark:text-slate-300">
                 <p className="truncate">
@@ -568,9 +559,14 @@ export const ReviewEditor: React.FC = () => {
                 )}
               </div>
             </div>
+            {/* Away from the name, where they would look like a menu of the file and move with its length. */}
+            <div className="flex-shrink-0 flex">
+              <BrowserSwitch />
+              <AppPanel />
+            </div>
           </div>
           <div className="contents lg:flex lg:items-center lg:gap-2">
-            <div className="ml-2 lg:ml-0 flex-shrink-0 lg:flex-grow">
+            <div className="ml-1 sm:ml-0 flex-shrink-0 lg:flex-grow">
               <FileMenu />
             </div>
             <button

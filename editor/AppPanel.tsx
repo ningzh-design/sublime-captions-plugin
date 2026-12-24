@@ -39,7 +39,7 @@ export const AppPanel: React.FC = () => {
     { href: 'https://github.com/ChrisZhang0806/CoCap', label: 'CoCap', title: `CoCap${text.footerCocapNote}` },
   ];
 
-  /** Under the button, which stands after a name of any length, and inside the window. */
+  /** Under the button and inside the window. */
   const place = () => {
     const { left, bottom } = triggerRef.current!.getBoundingClientRect();
     setPosition({ left: Math.max(16, Math.min(left - 16, window.innerWidth - PANEL_WIDTH - 16)), top: bottom + 8 });
@@ -67,7 +67,7 @@ export const AppPanel: React.FC = () => {
         aria-expanded={isOpen}
         title={text.options}
         onClick={place}
-        className="flex-shrink-0 w-6 h-6 -outline-offset-2 inline-flex items-center justify-center rounded text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white aria-expanded:text-slate-900 dark:aria-expanded:text-white transition-colors"
+        className="flex-shrink-0 w-8 h-8 max-[479px]:w-6 -outline-offset-2 inline-flex items-center justify-center rounded text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white aria-expanded:text-slate-900 dark:aria-expanded:text-white transition-colors"
       >
         <MoreIcon />
       </IconButton>
