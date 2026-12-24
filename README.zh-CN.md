@@ -113,10 +113,10 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 
 ### 重新导出后接着做
 
-- 字幕重新导出后，再打开同一个文件，文字相同的行会沿用之前的校对、翻译、手动修改和待确认标记，时间以新文件为准。
+- 重新导出字幕后，打开同一个文件就能接着做。文字相同的行会保留之前的校对、翻译、手动修改和待确认标记，时间以新文件为准。
 - 编辑器的“打开”菜单会标出重新导出过的文件，点一下就换到新版。
-- 你改过、但在新文件里找不到的行会列出来。
-- 如果导出时换了文件名，告诉 AI 它对应之前的哪份字幕。
+- 你改过的行如果在新文件里找不到，会单独列出来。
+- 导出时换了文件名的话，告诉 AI 它对应之前的哪份字幕。
 
 ### 翻译和双语字幕
 
@@ -127,7 +127,7 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 ### 保存和成片前检查
 
 - 保存为新文件，格式、文件名和位置都可以选。SRT 和 VTT 可以互转，ASS 可以转成这两种。
-- 可以存成 Final Cut Pro 用的 `.fcpxml`（每句是一个可编辑的标题），或 After Effects 用的 `.jsx` 脚本（每句是一个文字图层）。DaVinci Resolve 和 Premiere Pro 直接导入 SRT。
+- 要在剪辑软件里用，可以存成 Final Cut Pro 的 `.fcpxml`（每句是一个可编辑的标题），或 After Effects 的 `.jsx` 脚本（每句是一个文字图层）。DaVinci Resolve 和 Premiere Pro 直接导入 SRT 就行。
 - 有译文时，可以只存译文，或存双语（哪种语言在上都行）、原文、校对前的译文。
 - 列出字数过多、时间重叠、显示不到半秒和没有文字的行。
 - 在编辑器里保存后，AI 客户端会收到通知，接着做你交代过的下一步。
@@ -177,8 +177,9 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 - 能否播放取决于浏览器支持的编码。放不了时，换成 H.264 编码的 MP4。
 - 改动分类主要用中文测试过。
 - ASS 和 SSA 不能新增行。整句换掉时（例如翻译），句子中间的样式标签会丢失，保存时会列出这些行。
-- ASS 里的矢量图形不当作字幕处理，会原样保留。只改个别字时，行内样式也会保留。
-- `.fcpxml` 和 `.jsx` 只有文字和时间，不带原来的样式，也不能再用插件打开。Final Cut Pro 项目的尺寸和帧率取自关联的 MP4 或 MOV，读不到时用 1920 × 1080、30 帧。这两种文件还没有在 Final Cut Pro 和 After Effects 里实际导入测试过。
+- ASS 里的矢量图形不算字幕，会原样留在文件里。只改个别字时，行内样式也不会丢。
+- `.fcpxml` 和 `.jsx` 只有文字和时间，不带原来的样式，存好后也不能再用插件打开。两种文件都还没在 Final Cut Pro 和 After Effects 里实际导入测试过。
+- Final Cut Pro 项目的尺寸和帧率取自关联的 MP4 或 MOV，读不到时用 1920 × 1080、30 帧。
 - 选择保存文件夹的系统窗口目前只有 macOS 有，其他系统直接输入路径。
 - 保存结果统一为 UTF-8 和 LF 换行。字幕文件不能超过 10 MB。
 - 每个 AI 会话同时只打开一个文件。

@@ -113,10 +113,10 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 
 ### Picking up after a new export
 
-- When you export the subtitles again and open the same file, lines with the same text keep their proofreading, translation, edits and review marks. The times come from the new file.
-- The editor's "Open" menu marks a file that was exported again. Click it to switch to the new version.
-- Lines you edited that are not in the new file are listed.
-- If the new export has another name, tell the AI which earlier subtitles it belongs to.
+- Export the subtitles again, open the same file and carry on. Lines with the same text keep their proofreading, translation, edits and review marks, and the times come from the new file.
+- The "Open" menu in the editor shows when the file was exported again. Click it there to switch to the new version.
+- If a line you edited is missing from the new file, you get a list of what was lost.
+- If you changed the file name, tell the AI which earlier subtitles the new file belongs to.
 
 ### Translation and bilingual subtitles
 
@@ -127,7 +127,7 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 ### Saving and checking before the render
 
 - Saves a new file with the format, name and folder you choose. Converts between SRT and VTT, and from ASS to either.
-- Saves a file for Final Cut Pro (`.fcpxml`, one editable title for each line) or After Effects (`.jsx`, a script that adds one text layer for each line). DaVinci Resolve and Premiere Pro can import the SRT file.
+- For your editing software, saves a Final Cut Pro file (`.fcpxml`, with an editable title for each line) or an After Effects script (`.jsx`, which adds a text layer for each line). DaVinci Resolve and Premiere Pro can import the SRT file.
 - Once there is a translation, saves it alone or as bilingual subtitles with either language on top. The original and the translation before proofreading can be saved too.
 - Lists lines that are too fast to read, overlap, show for less than half a second or have no text.
 - Tells the AI client when you save in the editor, so that it can go on with a step you asked for.
@@ -177,8 +177,9 @@ If your client cannot be woken by a background command, write "continue" in the 
 - Playback depends on the codecs your browser supports. If a video does not play, use an MP4 with H.264.
 - Sorting changes by kind has been tested mainly with Chinese.
 - ASS and SSA files cannot get new lines. When a whole line is reworded, as in a translation, style tags inside it are lost; saving lists the lines affected.
-- Vector drawings in ASS files are not treated as subtitles and stay as they are. Style tags inside a line are kept when only a few words change.
-- `.fcpxml` and `.jsx` files hold only text and times, without the original styles, and the plugin cannot open them again. A Final Cut Pro project takes its size and frame rate from the linked MP4 or MOV, or uses 1920 × 1080 at 30 fps if they cannot be read. Importing these files into Final Cut Pro and After Effects has not been tested yet.
+- Vector drawings in ASS files do not count as subtitles and stay in the file unchanged. If only a few words of a line change, its style tags stay too.
+- `.fcpxml` and `.jsx` files have the text and times but not the original styles, and the plugin cannot open them again. We have not yet tried importing them into Final Cut Pro or After Effects.
+- A Final Cut Pro project takes its size and frame rate from the linked MP4 or MOV. If they cannot be read, it uses 1920 × 1080 at 30 fps.
 - The system dialog for choosing a folder is available on macOS only. Elsewhere, type the path.
 - Results are saved as UTF-8 with LF line endings. Subtitle files can be up to 10 MB.
 - Each AI session has one file open at a time.
