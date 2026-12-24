@@ -55,7 +55,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
     <div
       data-cue-id={cue.id}
       onPointerEnter={() => selection.onDragEnter(cue.id)}
-      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-3 min-[480px]:gap-4 px-4 sm:px-6 py-1.5 transition-colors ${
+      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-4 sm:gap-6 px-4 sm:px-6 py-1.5 transition-colors ${
         isActive ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900'
       }`}
     >

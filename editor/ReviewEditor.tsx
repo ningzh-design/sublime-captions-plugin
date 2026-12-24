@@ -587,7 +587,8 @@ export const ReviewEditor: React.FC = () => {
           <div className="relative min-w-0 max-w-full max-[579px]:mr-auto flex items-center gap-2 max-[479px]:gap-1">
             {/* Nothing is selected in the preview, but the buttons must not move. */}
             <label
-              className={`flex h-8 w-8 -ml-2 items-center justify-center cursor-pointer flex-shrink-0`}
+              // The box has the same room on both sides as in the rows, so the buttons start where the text does.
+              className="flex h-8 w-8 -ml-2 max-[479px]:mr-1 sm:mr-2 items-center justify-center cursor-pointer flex-shrink-0"
               title={allSelected ? text.actionDeselect : text.btnSelectAll}
             >
               <input
