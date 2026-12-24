@@ -187,7 +187,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
 
   return (
     <div ref={rootRef} className="relative max-[579px]:order-last max-[579px]:ml-auto flex-shrink-0 lg:flex-grow">
-      <div className="h-9 flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap">
+      {/* As wide as the four buttons above it, so the edges line up. A run in progress may need more. */}
+      <div className="h-9 min-w-[8.5rem] min-[480px]:min-w-[9.5rem] flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap">
         {isUnfinished && (
           <span
             role="progressbar"
@@ -206,7 +207,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           aria-expanded={isOpen}
           title={isUnfinished ? `${label} · ${processed}` : text.startTitle}
           onClick={toggle}
-          className={`h-9 ${isUnfinished ? 'pl-2' : 'pl-3.5'} lg:flex-grow flex items-center gap-1.5 rounded-full font-medium hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors pr-2 ${isOpen ? 'bg-slate-100 dark:bg-slate-600' : ''}`}
+          className={`h-9 ${isUnfinished ? 'pl-2' : 'pl-3.5'} flex-grow flex items-center gap-1.5 rounded-full font-medium hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors pr-2 ${isOpen ? 'bg-slate-100 dark:bg-slate-600' : ''}`}
         >
           {/* Only for a run that is on or was stopped: a full ring from the last one would say that the file is done. */}
           {isUnfinished && (
@@ -240,7 +241,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           <span>{name}</span>
           <ChevronDownIcon
             aria-hidden="true"
-            className={`w-3 h-3 lg:ml-auto flex-shrink-0 opacity-80 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
+            className={`w-3 h-3 ml-auto flex-shrink-0 opacity-80 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
           />
         </button>
         {onFollow && (
