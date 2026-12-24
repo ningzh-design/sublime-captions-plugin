@@ -532,35 +532,37 @@ export const ReviewEditor: React.FC = () => {
                   }
                 />
               </div>
-              <p className="text-l4 text-slate-600 dark:text-slate-300 truncate">
-                {hasStarted ? (
-                  <>
-                    <span className={`font-medium transition-colors ${taskColor}`}>
-                      {isTranslation ? text.translation : text.proofreading}
+              <div className="flex text-l4 text-slate-600 dark:text-slate-300">
+                <p className="truncate">
+                  {hasStarted ? (
+                    <>
+                      <span className={`font-medium transition-colors ${taskColor}`}>
+                        {isTranslation ? text.translation : text.proofreading}
+                      </span>
+                      {' · '}
+                      {stoppedAt && `${text.stoppedAt.replace('{line}', String(stoppedAt.id))} · `}
+                      <span className="tabular-nums">
+                        {doneCount} / {kept.length}
+                      </span>
+                    </>
+                  ) : (
+                    text.lines.replace('{count}', String(kept.length))
+                  )}
+                </p>
+                {saved === 'saved' ? (
+                  <p className="flex-shrink-0 flex items-center">
+                    <span aria-hidden="true" className="whitespace-pre">
+                      {' · '}
                     </span>
-                    {' · '}
-                    {stoppedAt && `${text.stoppedAt.replace('{line}', String(stoppedAt.id))} · `}
-                    <span className="tabular-nums">
-                      {doneCount} / {kept.length}
-                    </span>
-                  </>
+                    <CheckIcon className="w-3.5 h-3.5 mr-1" />
+                    {text.isSaved}
+                  </p>
                 ) : (
-                  text.lines.replace('{count}', String(kept.length))
+                  // The usual state while reviewing, so nothing marks it; the save button says it on hover.
+                  saved !== 'none' && <p className="sr-only">{text.isUnsaved}</p>
                 )}
-              </p>
+              </div>
             </div>
-            {saved === 'saved' ? (
-              <p
-                title={text.isSaved}
-                className="flex-shrink-0 ml-2 flex items-center gap-1.5 text-l4 text-slate-600 dark:text-slate-300"
-              >
-                <CheckIcon className="w-3.5 h-3.5" />
-                <span className="sr-only sm:not-sr-only">{text.isSaved}</span>
-              </p>
-            ) : (
-              // The usual state while reviewing, so nothing marks it; the button beside it says it on hover.
-              saved !== 'none' && <p className="sr-only">{text.isUnsaved}</p>
-            )}
           </div>
           <div className="contents lg:flex lg:items-center lg:gap-2">
             <div className="ml-2 lg:ml-0 flex-shrink-0 lg:flex-grow">
