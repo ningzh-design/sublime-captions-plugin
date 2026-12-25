@@ -70,6 +70,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   /** Some lines are done and some are left: the arrow goes on with those, and the small button does all again. */
   const canRedo = !isRunning && plan.isChoice;
   const canContinue = isStopped && !isChanged;
+  /** Otherwise the button would only do everything again, so it steps back behind the save button. */
+  const hasWork = canContinue || plan.left > 0;
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -274,8 +276,9 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           className={`flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
             isRunning
               ? 'bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50'
-              : // Lighter than the save button, which is the main one.
-                'bg-primary-100 dark:bg-primary-500/20 hover:bg-primary-200 dark:hover:bg-primary-500/30 text-primary-700 dark:text-primary-400'
+              : hasWork
+                ? 'bg-primary-500 hover:bg-primary-600 text-white'
+                : 'bg-primary-100 dark:bg-primary-500/20 hover:bg-primary-200 dark:hover:bg-primary-500/30 text-primary-700 dark:text-primary-400'
           }`}
         >
           {/* An arrow, not a triangle: that one plays the video. */}

@@ -2,7 +2,8 @@ import React from 'react';
 import { AppPanel } from './AppPanel';
 import { BrowserSwitch, MoveStatus } from './BrowserSwitch';
 import { FileMenu } from './FileMenu';
-import { FolderIcon, SaveIcon } from './icons';
+import { DownloadIcon } from '../components/ui/Icons';
+import { FolderIcon } from './icons';
 import { ReviewFilters } from './ReviewFilters';
 import { SearchField } from './SearchField';
 import { useConnection } from './sync';
@@ -33,8 +34,8 @@ const EmptyEditor: React.FC = () => {
             <FolderIcon />
             <span className="max-lg:hidden">{text.openShort}</span>
           </span>
-          <span className="flex-shrink-0 ml-1 sm:ml-0 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm bg-primary-500 text-white rounded-full font-medium">
-            <SaveIcon />
+          <span className="flex-shrink-0 ml-1 sm:ml-0 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-full font-medium shadow-sm">
+            <DownloadIcon className="w-4 h-4 flex-shrink-0 text-primary-500" />
             <span className="max-lg:hidden">{text.saveShort}</span>
           </span>
         </div>

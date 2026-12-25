@@ -1,9 +1,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Dialog } from '../components/ui/Dialog';
-import { ChevronDownIcon } from '../components/ui/Icons';
+import { ChevronDownIcon, DownloadIcon } from '../components/ui/Icons';
 import type { SaveRequest, SaveTarget } from '../src/messages';
 import { formatsFor, isHandoff, isOriginalProofread, versionName, versionsOf, type Handoff } from '../src/versions';
-import { SaveIcon } from './icons';
 import { labelClasses, smallButton } from './StartForm';
 import { useEditorStore } from './store';
 import { fetchSaveTarget, pickSaveFolder, useConnection } from './sync';
@@ -28,6 +27,7 @@ export const SaveButton: React.FC<SaveButtonProps> = ({ isSaving, onSave }) => {
   const saved = useConnection((state) => state.saved);
   const [isOpen, setIsOpen] = useState(false);
   const titleId = useId();
+  const isUnsaved = saved === 'unsaved';
 
   return (
     <>
@@ -37,10 +37,17 @@ export const SaveButton: React.FC<SaveButtonProps> = ({ isSaving, onSave }) => {
         disabled={!online}
         aria-label={text.save}
         aria-haspopup="dialog"
-        title={saved === 'none' || saved === 'saved' ? text.save : `${text.save} · ${text.isUnsaved}`}
-        className="flex-shrink-0 lg:flex-grow ml-1 sm:ml-0 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm bg-primary-500 hover:bg-primary-600 text-white rounded-full font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none"
+        title={isUnsaved ? `${text.save} · ${text.isUnsaved}` : text.save}
+        // Filled only while something is left to save. Otherwise white, but not off: another format can still be saved.
+        className={`group/save flex-shrink-0 lg:flex-grow ml-1 sm:ml-0 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm rounded-full font-medium shadow-sm transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+          isUnsaved
+            ? 'bg-primary-500 hover:bg-primary-600 text-white'
+            : 'bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-primary-500 dark:hover:bg-primary-500 hover:text-white dark:hover:text-white'
+        }`}
       >
-        <SaveIcon />
+        <DownloadIcon
+          className={`w-4 h-4 flex-shrink-0 transition-colors ${isUnsaved ? '' : 'text-primary-500 group-hover/save:text-white'}`}
+        />
         {/* Narrow windows, such as the browser pane beside the chat, only have room for the icons. */}
         <span className="max-lg:hidden">{text.saveShort}</span>
       </button>

@@ -1655,6 +1655,46 @@ describe('Editor: reviewing', () => {
 });
 
 describe('Editor: files', () => {
+  it('fills the button for what comes next: first the start, then the save button until all is saved', async () => {
+    const [solid, white, light] = ['rgb(50, 205, 50)', 'rgb(255, 255, 255)', 'rgb(220, 252, 231)'];
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(['helo', 'fine', 'godo'])) });
+    const page = await openEditor(ai);
+    const { ui } = page;
+    await ui.row(1).waitFor();
+    await ui.closeRunMenu();
+    const run = page.locator('header').getByRole('button', { name: /^(Start|Continue|Stop)/ });
+    const save = ui.button('Save file');
+    const groundOf = (button) => button.evaluate((item) => getComputedStyle(item).backgroundColor);
+    const shows = async (name, start, saving) => {
+      await page.mouse.move(5, 700);
+      await until(`${name}: ${start}, ${saving}`, async () => {
+        const grounds = [await groundOf(run), await groundOf(save)];
+        return (start === null || grounds[0] === start) && grounds[1] === saving;
+      });
+    };
+    await shows('just opened', solid, white);
+    // It can be pressed all the same, and shows it.
+    assert.ok(await save.isEnabled());
+    await save.hover();
+    await until('the pointer', async () => (await groundOf(save)) === solid);
+    const { next } = await ai.call('start_run', { mode: 'proofread' });
+    await shows('no result yet', null, white);
+    await ai.work(next, ({ text }) => text.replace('helo', 'hello').replace('godo', 'good'));
+    await shows('all done', light, solid);
+    await ui.save();
+    await shows('saved', light, white);
+    await ui.edit(2, 'fine too');
+    await shows('changed', light, solid);
+    await ui.edit(2, 'fine');
+    await shows('changed back', light, white);
+    // Another task has all of its lines left.
+    await ui.openRunMenu();
+    await ui.panel().getByText('Translate').click();
+    await ui.closeRunMenu();
+    await shows('another task', solid, white);
+    assert.deepEqual(page.problems, []);
+  });
   it('starts without a file, and opens one from the disk', async () => {
     const ai = await startAi();
     const { watch: command } = await ai.call('open_editor', { browser: 'built-in' });
