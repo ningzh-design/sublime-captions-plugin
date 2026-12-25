@@ -260,41 +260,10 @@ interface StartFormProps {
   isRunning: boolean;
   /** Opens a form in the chat, if the AI client has one. */
   onAsk?: () => void;
-  /** With a selection: whether the run is only for these lines. */
-  scope?: { name: string; isAll: boolean; onChange: (isAll: boolean) => void };
 }
 
-/** Which lines a run is for. While it folds away, it still says what it said. */
-const Scope: React.FC<{ scope: StartFormProps['scope']; isOpen: boolean }> = ({ scope, isOpen }) => {
-  const text = useText();
-  const [shown, setShown] = useState(scope);
-  if (scope && scope.name !== shown?.name) setShown(scope);
-  const { name, isAll, onChange } = scope ?? shown ?? {};
-  return (
-    <Fold isRow isOpen={isOpen}>
-      {name && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <span className={labelClasses}>{text.scopeLabel}</span>
-          <div className="flex-1 max-w-56 min-w-fit">
-            <Segments
-              label={text.scopeLabel}
-              value={isAll ? 'all' : 'selected'}
-              options={[
-                ['selected', name],
-                ['all', text.selectedAll],
-              ]}
-              onChange={(value) => onChange?.(value === 'all')}
-              isFitted
-            />
-          </div>
-        </div>
-      )}
-    </Fold>
-  );
-};
-
 /** The choices for a run, in the menu of the progress. The arrow beside the progress starts it. */
-export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, isRunning, onAsk, scope }) => {
+export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, isRunning, onAsk }) => {
   const text = useText();
   const { targetLanguage, uiLanguage } = options;
   const isTranslation = options.processingMode === 'translate';
@@ -303,7 +272,6 @@ export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, i
   return (
     <div className="text-left text-l5">
       <fieldset disabled={isRunning} className="min-w-0 flex flex-col gap-2.5 disabled:opacity-70">
-        <Scope scope={scope} isOpen={scope !== undefined && !isRunning} />
         <Segments
           label={text.startTitle}
           value={options.processingMode}

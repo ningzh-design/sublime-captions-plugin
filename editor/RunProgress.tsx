@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightIcon, ChevronDownIcon, RestartIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
+import { getInputModality } from '../components/ui/inputModality';
 import type { RunOptions } from '../src/messages';
 import { saveRunOptions } from './preferences';
 import { Fold } from './Fold';
@@ -68,11 +69,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   /** Doing everything again replaces results, so its button asks before it starts. */
   const [isAsking, setIsAsking] = useState(false);
   const selectedIds = useEditorStore((state) => state.selectedIds);
-  const selectionName = useSelectionName(selectedIds, true);
-  /** The user wants the whole file in spite of the selection. This holds until nothing is selected. */
-  const [isForAll, setIsForAll] = useState(false);
-  if (isForAll && selectedIds.size === 0) setIsForAll(false);
-  const isSelection = selectedIds.size > 0 && !isForAll;
+  const selectionName = useSelectionName(selectedIds);
+  const isSelection = selectedIds.size > 0;
   /** What was selected when a run for some lines began. After a stop it goes on, unless it is something else now. */
   const [runIds, setRunIds] = useState(lineCount === undefined ? null : selectedIds);
   const plan = useMemo(
@@ -177,8 +175,10 @@ export const RunProgress: React.FC<RunProgressProps> = ({
     if (!isOpen) {
       requestAnimationFrame(() => {
         const panel = panelRef.current;
-        // While a run is on, the choices are off, so there is none to go to.
-        const first = isRunning ? null : panel?.querySelector<HTMLElement>('input:checked');
+        // While a run is on, the choices are off, so there is none to go to. After a click none is marked either: the next
+        // key, such as Shift for a screenshot, would draw a ring around it.
+        const isByKeyboard = getInputModality() === 'keyboard';
+        const first = isRunning || !isByKeyboard ? null : panel?.querySelector<HTMLElement>('input:checked');
         (first ?? panel)?.focus({ preventScroll: true });
       });
     }
@@ -331,13 +331,23 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           inert={!isOpen}
           role="dialog"
           aria-labelledby="start-title"
+          aria-describedby="start-scope"
           tabIndex={-1}
           className="appear origin-top-right absolute top-full right-0 mt-2 z-50 w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100dvh-9rem)] overflow-y-auto custom-scrollbar p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none"
         >
           <div className="flex items-center justify-between gap-2">
-            <h2 id="start-title" className="min-w-0 text-l3 font-semibold text-slate-900 dark:text-slate-100">
+            <h2 id="start-title" className="min-w-0 mr-auto text-l3 font-semibold text-slate-900 dark:text-slate-100">
               {text.startTitle}
             </h2>
+            {/* Which lines the arrow is for. The line below says it when only some are left. */}
+            {!isRunning && (isSelection || (!isUnfinished && !canRedo)) && (
+              <p
+                id="start-scope"
+                className={`flex-shrink-0 text-l5 font-medium tabular-nums ${isSelection ? 'text-primary-700 dark:text-primary-400' : 'text-slate-500 dark:text-slate-400'}`}
+              >
+                {isSelection ? selectionName : text.selectedAll}
+              </p>
+            )}
             {canRedo && (
               <IconButton
                 ref={redoRef}
@@ -407,7 +417,6 @@ export const RunProgress: React.FC<RunProgressProps> = ({
               plan={plan}
               isRunning={isRunning}
               onAsk={canAsk && online ? () => void ask() : undefined}
-              scope={selectedIds.size > 0 ? { name: selectionName, isAll: isForAll, onChange: setIsForAll } : undefined}
             />
           </div>
         </div>

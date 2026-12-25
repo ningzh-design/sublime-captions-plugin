@@ -2164,8 +2164,14 @@ describe('Editor: reviewing', () => {
     await wait(700);
     const menuButton = page.locator('header button[aria-haspopup="dialog"][aria-expanded]').last();
     const says = (name) => until(name, async () => (await menuButton.innerText()).trim() === name);
-    const scope = page.getByRole('radiogroup', { name: 'Apply to' });
+    const scope = page.locator('#start-scope');
     await says('Proofread');
+    await ui.openRunMenu();
+    assert.equal(await scope.innerText(), 'All lines');
+    // Opened with the mouse, no choice is marked, also not after a key such as the one for a screenshot.
+    await page.keyboard.press('Shift');
+    assert.equal(await page.locator('[aria-labelledby="start-title"] input:focus').count(), 0);
+    await ui.closeRunMenu();
     await ui.button('Select line #5').click();
     await says('Proofread 1 line');
     await ui.button('Select line #6').click();
@@ -2175,14 +2181,7 @@ describe('Editor: reviewing', () => {
     await ui.button('Start proofreading · Lines 5–6').click();
     await page.getByText('Lines you edited are done again too.').waitFor();
     assert.equal((await ai.state()).startAsked, undefined);
-    assert.ok(await scope.getByRole('radio', { name: 'Lines 5–6' }).isChecked());
-
-    // The menu can go back to the whole file, and the button follows.
-    await scope.getByText('All lines').click();
-    await says('Proofread');
-    await page.getByText('Lines you edited stay as they are.').waitFor();
-    await scope.getByText('Lines 5–6').click();
-    await says('Proofread 2 lines');
+    assert.equal(await scope.innerText(), 'Lines 5–6');
 
     await ui.button('Start proofreading · Lines 5–6').click();
     assert.match(await watcher.message(), /only these proofread \(2 in all\)/);
