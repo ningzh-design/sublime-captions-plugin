@@ -2620,6 +2620,42 @@ describe('Editor: video', () => {
     needsVideo,
   );
   it(
+    'plays the lines before and after an open line, which keeps its turn',
+    async () => {
+      const ending = ({ id, text }) =>
+        id === 2 || id === 4 ? { text, check: { reason: '?', options: [`${text}!`] } } : text;
+      const { page, ui, time, isPaused, window } = await start(ending);
+      await ui.filter(/^Needs review/);
+      await ui.act(2, 'After: Play line 3');
+      await ui.button('After: Pause line 3', ui.row(2)).waitFor();
+      await until('the line after', async () => (await time()) > 2.2);
+      assert.match(await window.innerText(), /three/);
+      assert.equal(await ui.button('Pause line 2', ui.row(2)).count(), 0, 'only one button shows that it plays');
+      const lefts = await ui
+        .row(2)
+        .getByRole('button', { name: /^(Before|After): / })
+        .evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().left));
+      assert.equal(lefts.length, 2);
+      assert.equal(lefts[0], lefts[1], 'the two buttons stand below each other');
+      await until('its end', isPaused);
+      const stopped = await time();
+      assert.ok(stopped >= 2.9 && stopped < 3.4, `it stopped at ${stopped}`);
+      await ui.button('Before: Play line 1', ui.row(2)).click();
+      await until('the line before', async () => (await time()) < 1.2 && !(await isPaused()));
+      await ui.button('Before: Pause line 1', ui.row(2)).click();
+      await until('the pause', isPaused);
+      // While reviewing by ear, the decision is still about the open line, and the next one follows.
+      await ui.button('Review by ear').click();
+      await ui.button('Pause line 2', ui.row(2)).waitFor();
+      await ui.button('Before: Play line 1', ui.row(2)).click();
+      await ui.button('Before: Pause line 1', ui.row(2)).waitFor();
+      await page.keyboard.press('1');
+      await until('the next open line', async () => (await time()) >= 4.6);
+      await ui.button('Pause line 4', ui.row(4)).waitFor();
+    },
+    needsVideo,
+  );
+  it(
     'adds a line where the video stands',
     async () => {
       const { ai, page, ui, window } = await start();

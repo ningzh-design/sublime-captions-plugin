@@ -382,9 +382,8 @@ export const ReviewEditor: React.FC = () => {
   const neighbours = useMemo(() => {
     if (!isDeciding) return null;
     const kept = cues.filter((cue) => !cue.deleted);
-    const textOf = (cue?: Cue) => cue && (isTranslation ? cue.source : currentText(cue));
-    return new Map(kept.map((cue, index) => [cue.id, [textOf(kept[index - 1]), textOf(kept[index + 1])] as const]));
-  }, [cues, isDeciding, isTranslation]);
+    return new Map(kept.map((cue, index) => [cue.id, [kept[index - 1], kept[index + 1]] as const]));
+  }, [cues, isDeciding]);
 
   // A line the file misses can be added where the list has every line that is saved, in the order of the file.
   const isAss = useEditorStore((state) => state.document?.format === 'ass');
@@ -961,6 +960,7 @@ export const ReviewEditor: React.FC = () => {
                         isListed={isDeciding}
                         before={neighbours?.get(cue.id)?.[0]}
                         after={neighbours?.get(cue.id)?.[1]}
+                        isContextSource={isTranslation}
                         isUntouched={isUntouched}
                         only={editKind}
                         onInsert={canInsert ? insertBelow : undefined}

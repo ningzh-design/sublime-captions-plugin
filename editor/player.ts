@@ -17,6 +17,8 @@ interface PlayerState {
   isPlaying: boolean;
   /** The line being heard. */
   activeId: number | null;
+  /** The line before or after it that is heard in its place, to understand it. The active line stays the one in turn. */
+  besideId: number | null;
   /** True while only one line is played, false while the video simply runs. */
   isSingleLine: boolean;
   /** Going through the lines that wait for a decision: each decision plays the next one. */
@@ -33,6 +35,7 @@ const nothing = {
   isOpen: false,
   isPlaying: false,
   activeId: null,
+  besideId: null,
   isSingleLine: false,
   isReviewing: false,
   isChoosing: false,
@@ -93,7 +96,8 @@ const setLine = (next: typeof line) => {
 /** Marks the line that belongs to the current picture. */
 function findLine() {
   const activeId = cueAt(video!.currentTime)?.id ?? null;
-  if (activeId !== usePlayer.getState().activeId) usePlayer.setState({ activeId });
+  const now = usePlayer.getState();
+  if (activeId !== now.activeId || now.besideId !== null) usePlayer.setState({ activeId, besideId: null });
 }
 
 /** Stops at the end of a single line, which stays marked; otherwise keeps up with the video. */
@@ -153,7 +157,7 @@ export function attachVideo(element: HTMLVideoElement) {
     if (video === element) video = null;
     line = null;
     isPausedForEdit = false;
-    usePlayer.setState({ isPlaying: false, activeId: null, isSingleLine: false, isReviewing: false });
+    usePlayer.setState({ isPlaying: false, activeId: null, besideId: null, isSingleLine: false, isReviewing: false });
   };
 }
 
@@ -168,21 +172,25 @@ function rangeOf(cue: Cue) {
   return { start: Math.max(0, start - room(before)), end: end + room(after) };
 }
 
-/** Plays one line from its beginning and stops. */
-export function playLine(cue: Cue) {
+/** Plays one line from its beginning and stops. With `beside`, that line is heard, but `cue` stays the active one. */
+export function playLine(cue: Cue, beside?: Cue) {
   if (!video) return;
-  setLine(rangeOf(cue));
-  usePlayer.setState({ activeId: cue.id, ...(!wasClosed && !document.pictureInPictureElement && { isOpen: true }) });
+  setLine(rangeOf(beside ?? cue));
+  usePlayer.setState({
+    activeId: cue.id,
+    besideId: beside?.id ?? null,
+    ...(!wasClosed && !document.pictureInPictureElement && { isOpen: true }),
+  });
   video.currentTime = line!.start;
   // Files the browser cannot play report an error event, which the window shows.
   void video.play().catch(() => {});
 }
 
 /** Plays one line; a second press stops it early. */
-export function toggleLine(cue: Cue) {
-  const { isPlaying, activeId } = usePlayer.getState();
-  if (isPlaying && activeId === cue.id) video?.pause();
-  else playLine(cue);
+export function toggleLine(cue: Cue, beside?: Cue) {
+  const { isPlaying, activeId, besideId } = usePlayer.getState();
+  if (isPlaying && activeId === cue.id && besideId === (beside?.id ?? null)) video?.pause();
+  else playLine(cue, beside);
 }
 
 export const isWaiting = (cue: Cue | undefined) => cue !== undefined && changeOf(cue).kind === 'check';
@@ -254,7 +262,11 @@ export function showTime(time: number) {
 export function playStretch(start: number, end: number) {
   if (!video) return;
   setLine({ start: Math.max(0, start), end });
-  usePlayer.setState({ activeId: null, ...(!wasClosed && !document.pictureInPictureElement && { isOpen: true }) });
+  usePlayer.setState({
+    activeId: null,
+    besideId: null,
+    ...(!wasClosed && !document.pictureInPictureElement && { isOpen: true }),
+  });
   video.currentTime = line!.start;
   void video.play().catch(() => {});
 }

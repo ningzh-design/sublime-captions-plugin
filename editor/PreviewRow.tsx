@@ -41,7 +41,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
   const [timesSlot, setTimesSlot] = React.useState<HTMLElement | null>(null);
   const hasMedia = usePlayer((state) => state.media !== null);
   const isActive = usePlayer((state) => state.activeId === cue.id);
-  const isPlaying = usePlayer((state) => state.isPlaying && state.activeId === cue.id);
+  const isPlaying = usePlayer((state) => state.isPlaying && state.activeId === cue.id && state.besideId === null);
   const isSource = side === 'source';
   const label = labelOf(cue);
   const isLeft = !isSource && !isUntouched && isUnprocessed(cue);

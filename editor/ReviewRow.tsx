@@ -231,8 +231,10 @@ interface ReviewRowProps {
   isCurrent: boolean;
   isListed: boolean;
   /** What is said before and after it, when the lines beside it are not in the list. */
-  before?: string;
-  after?: string;
+  before?: ReviewCue;
+  after?: ReviewCue;
+  /** Those two show the text of the file, as the line itself does while its translation is decided on. */
+  isContextSource: boolean;
   /** Nothing has run yet, so the task is unknown: a bar stands in for the result. */
   isUntouched: boolean;
   /** The kind of change the list is narrowed to. */
@@ -242,7 +244,7 @@ interface ReviewRowProps {
 }
 
 export const ReviewRow = React.memo<ReviewRowProps>((props) => {
-  const { cue, selection, isCurrent, isListed, before, after, isUntouched, only, onInsert } = props;
+  const { cue, selection, isCurrent, isListed, before, after, isContextSource, isUntouched, only, onInsert } = props;
   const label = labelOf(cue);
   // The file has no such line: there is no original, and nothing to go back to.
   const isAdded = cue.added !== undefined;
@@ -257,7 +259,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
   const [timesSlot, setTimesSlot] = React.useState<HTMLElement | null>(null);
   const hasMedia = usePlayer((state) => state.media !== null);
   const isActive = usePlayer((state) => state.activeId === cue.id);
-  const isPlaying = usePlayer((state) => state.isPlaying && state.activeId === cue.id);
+  const isPlaying = usePlayer((state) => state.isPlaying && state.activeId === cue.id && state.besideId === null);
   const isWorkedOn = useConnection((state) => state.working.has(cue.id) && !state.isPaused && state.online);
   /** Its new text is here: being typed, or behind the lines above it. */
   const typing = useTyping(({ ids }) => (ids[0] === cue.id ? 'now' : ids.includes(cue.id) ? 'next' : null));
@@ -324,8 +326,17 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
   const startEdit = () => editText === null && useConnection.getState().online && leaveEdit(cue.id);
   const baseClasses = `line-text text-sm sm:text-base ${isKept || needsCheck ? 'font-medium text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`;
   const resultClasses = 'self-stretch line-text text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100';
-  const lineBefore = before && needsCheck && <ContextLine side="before">{before}</ContextLine>;
-  const lineAfter = after && needsCheck && <ContextLine side="after">{after}</ContextLine>;
+  const contextLine = (side: 'before' | 'after', beside: ReviewCue | undefined) => {
+    const words = beside && (isContextSource ? beside.source : currentText(beside));
+    if (!words || !needsCheck) return null;
+    return (
+      <ContextLine side={side} cue={cue} beside={beside}>
+        {words}
+      </ContextLine>
+    );
+  };
+  const lineBefore = contextLine('before', before);
+  const lineAfter = contextLine('after', after);
   // The first choice stands beside the original, as that is what it is compared with, and the label over it beside the
   // line before. That one can take several lines, so the two columns share their rows.
   // The ground of the choices takes the gap between the columns, so the left one leaves some room.

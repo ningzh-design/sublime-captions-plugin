@@ -106,9 +106,10 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
   const isOpen = usePlayer((state) => state.isOpen);
   const isPlaying = usePlayer((state) => state.isPlaying);
   const activeId = usePlayer((state) => state.activeId);
+  const heardId = usePlayer((state) => state.besideId ?? state.activeId);
   const version = useCaptionVersion();
   const caption = useEditorStore((state) => {
-    const cue = activeId === null ? undefined : state.cues.find((item) => item.id === activeId);
+    const cue = heardId === null ? undefined : state.cues.find((item) => item.id === heardId);
     return cue && !cue.deleted ? versionText(cue, version) : '';
   });
   const isAss = useEditorStore((state) => state.document?.format === 'ass');
