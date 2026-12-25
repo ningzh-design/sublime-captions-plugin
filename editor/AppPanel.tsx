@@ -12,6 +12,7 @@ import { SelectField } from './StartForm';
 import { saveLook } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText, type Lang } from './text';
 import { setTextSize, TEXT_SIZES, USUAL_SIZE, useTextSize } from './textSize';
+import { Thumb, useSlidingThumb } from './Thumb';
 
 const PANEL_WIDTH = 288;
 const rowClasses = 'flex items-center justify-between gap-4';
@@ -26,6 +27,7 @@ export const AppPanel: React.FC = () => {
   const text = useText();
   const lang = useLanguage((state) => state.lang);
   const theme = useTheme();
+  const themesRef = useSlidingThumb<HTMLFieldSetElement>(theme);
   const textSize = useTextSize();
   const id = React.useId();
   const [isOpen, setIsOpen] = useState(false);
@@ -92,10 +94,10 @@ export const AppPanel: React.FC = () => {
           >
             <div className={rowClasses}>
               <PluginLogo className="h-6 w-auto" />
-              <fieldset className="flex p-0.5 rounded-full bg-slate-100 dark:bg-slate-900">
+              <fieldset ref={themesRef} className="isolate flex p-0.5 rounded-full bg-slate-100 dark:bg-slate-900">
                 <legend className="sr-only">{text.theme}</legend>
                 {themes.map(({ value, label, Icon }) => (
-                  <label key={value} title={label} className="cursor-pointer">
+                  <label key={value} title={label} className="relative cursor-pointer">
                     <input
                       type="radio"
                       name="theme"
@@ -108,7 +110,8 @@ export const AppPanel: React.FC = () => {
                       }}
                       className="peer sr-only"
                     />
-                    <span className="flex h-8 w-9 items-center justify-center rounded-full text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white peer-checked:bg-white dark:peer-checked:bg-slate-600 peer-checked:text-slate-900 dark:peer-checked:text-white peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 transition-colors">
+                    {theme === value && <Thumb />}
+                    <span className="relative z-10 flex h-8 w-9 items-center justify-center rounded-full text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white peer-checked:text-slate-900 dark:peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 transition-colors">
                       <Icon className="w-4 h-4" />
                       <span className="sr-only">{label}</span>
                     </span>

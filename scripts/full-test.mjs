@@ -1111,6 +1111,44 @@ describe('Editor: runs', () => {
       }),
     );
   });
+  it('slides the ground of a choice to the next one, and goes on from there when it is pressed again', async () => {
+    const { page } = await start(['one', 'two']);
+    const group = page.locator('[aria-labelledby="start-title"] [role="radiogroup"]').first();
+    /** Presses a choice and stops the slide at some point, to see where the thumb is between the two. */
+    const press = (value, time) =>
+      group.evaluate(
+        async (element, [value, time]) => {
+          const thumbAt = () => {
+            const thumb = element.querySelector('[data-thumb]').getBoundingClientRect();
+            const [first, last] = [...element.querySelectorAll('label')].map(
+              (item) => item.getBoundingClientRect().left,
+            );
+            return (thumb.left - first) / (last - first);
+          };
+          const before = thumbAt();
+          element.querySelector(`input[value="${value}"]`).click();
+          await Promise.resolve();
+          const [slide] = element.querySelector('[data-thumb]').getAnimations();
+          if (!slide) return { before, at: thumbAt(), hasSlide: false };
+          slide.pause();
+          slide.currentTime = 0;
+          const start = thumbAt();
+          slide.currentTime = time;
+          return { before, start, at: thumbAt(), hasSlide: true };
+        },
+        [value, time],
+      );
+    const there = await press('translate', 60);
+    assert.ok(Math.abs(there.start) < 0.01 && there.at > 0.1 && there.at < 0.9, JSON.stringify(there));
+    const back = await press('optimize', 199.9);
+    assert.ok(Math.abs(back.start - there.at) < 0.01 && Math.abs(back.at) < 0.02, JSON.stringify({ there, back }));
+    // At once for those who want less motion.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const still = await press('translate', 0);
+    assert.deepEqual([still.hasSlide, Math.round(still.at * 100)], [false, 100]);
+    assert.ok(await group.locator('input[value="translate"]').isChecked());
+    assert.deepEqual(page.problems, []);
+  });
   it('asks for instructions in a form of the chat', async () => {
     const asked = [];
     const onAsk = (params) => {

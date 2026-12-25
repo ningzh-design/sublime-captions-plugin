@@ -8,6 +8,7 @@ import type { RunOptions } from '../src/messages';
 import { useEditorStore } from './store';
 import { dropNotes } from './sync';
 import { LANGUAGE_NAMES, useText } from './text';
+import { Thumb, useSlidingThumb } from './Thumb';
 
 /** Traditional Chinese is not a language of its own in the run settings, but it is a choice here. */
 const TRADITIONAL = 'zh-Hant';
@@ -95,10 +96,16 @@ interface SegmentsProps {
 
 export const Segments: React.FC<SegmentsProps> = ({ label, value, options, onChange, isFitted }) => {
   const name = useId();
+  const ref = useSlidingThumb<HTMLDivElement>(value);
   return (
-    <div role="radiogroup" aria-label={label} className="flex p-0.5 rounded-full bg-slate-100 dark:bg-slate-900">
+    <div
+      ref={ref}
+      role="radiogroup"
+      aria-label={label}
+      className="isolate flex p-0.5 rounded-full bg-slate-100 dark:bg-slate-900"
+    >
       {options.map(([key, text]) => (
-        <label key={key} className={`${isFitted ? 'flex-auto' : 'flex-1'} min-w-0 cursor-pointer`}>
+        <label key={key} className={`${isFitted ? 'flex-auto' : 'flex-1'} relative grid min-w-0 cursor-pointer`}>
           <input
             type="radio"
             name={name}
@@ -107,7 +114,8 @@ export const Segments: React.FC<SegmentsProps> = ({ label, value, options, onCha
             onChange={() => onChange(key)}
             className="peer sr-only"
           />
-          <span className="min-h-8 px-1 py-1 flex items-center justify-center rounded-full text-center font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white peer-checked:bg-white dark:peer-checked:bg-slate-600 peer-checked:text-slate-900 dark:peer-checked:text-white peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 transition-colors">
+          {value === key && <Thumb />}
+          <span className="relative z-10 min-h-8 px-1 py-1 flex items-center justify-center rounded-full text-center font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white peer-checked:text-slate-900 dark:peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 transition-colors">
             {text}
           </span>
         </label>
