@@ -18,6 +18,11 @@ const NOW_KEYS = IS_MAC ? { start: '⌥[', end: '⌥]' } : { start: 'Alt+[', end
 
 type TimeField = 'start' | 'end';
 
+/** What a pixel of a drag on a time is worth, in seconds: a hand's movement is a word, not a scene. */
+const DRAG_STEP = 0.02;
+/** A press that moves less than this is a click. */
+const DRAG_START = 3;
+
 /** Changes the form, if it is still open. Setting the end by hand stops it from following the text. */
 function change(patch: Partial<Inserting>) {
   const { inserting } = useEditorStore.getState();
@@ -46,6 +51,11 @@ export const InsertRow: React.FC = () => {
   const rowRef = React.useRef<HTMLDivElement>(null);
   /** Where this form has just sent the video to play; that move is no time the user chose. */
   const ownSeek = React.useRef<string | null>(null);
+  /** The time this form last showed. The news of it can come after the user has typed another one. */
+  const shown = React.useRef<string | null>(null);
+  /** A time that is dragged with the mouse. `time` keeps what rounding and the start of the file cut off. */
+  const drag = React.useRef<{ x: number; time: number; isMoving: boolean } | null>(null);
+  const [dragged, setDragged] = React.useState<TimeField | null>(null);
   const messageId = React.useId();
 
   // The row has just appeared, and its buttons should show too.
@@ -63,7 +73,8 @@ export const InsertRow: React.FC = () => {
         ownSeek.current = null;
         if (isOwn) return;
       }
-      // Showing the time of the field moves the video too, and comes back here with the same time.
+      // Showing the time of the field moves the video too, and comes back here.
+      if (value === shown.current) return;
       if (useEditorStore.getState().inserting?.[armed] !== value) change({ [armed]: value });
     });
   }, [armed, hasMedia]);
@@ -134,6 +145,11 @@ export const InsertRow: React.FC = () => {
     playStretch(seconds(inserting.start), seconds(end));
   };
 
+  const show = (time: number) => {
+    shown.current = formatTime(time);
+    showTime(time);
+  };
+
   const takeVideoTime = (field: TimeField) => {
     const time = videoTime();
     if (time !== null) change({ [field]: formatTime(time) });
@@ -161,14 +177,50 @@ export const InsertRow: React.FC = () => {
       const time = Math.max(0, seconds(inserting[field]) + step);
       change({ [field]: formatTime(time) });
       // The picture follows, so the time can be set by eye.
-      showTime(time);
+      show(time);
     }
   };
+
+  /** To the right is later. A click without a move still puts the cursor in the text. */
+  const dragHandlers = (field: TimeField): React.InputHTMLAttributes<HTMLInputElement> => ({
+    onPointerDown: ({ button, pointerType, clientX }) => {
+      // A finger scrolls the list.
+      if (button !== 0 || pointerType === 'touch' || !isTime(inserting[field])) return;
+      drag.current = { x: clientX, time: seconds(inserting[field]), isMoving: false };
+    },
+    onPointerMove: (event) => {
+      const { current } = drag;
+      if (!current) return;
+      const distance = event.clientX - current.x;
+      if (!current.isMoving) {
+        if (Math.abs(distance) < DRAG_START) return;
+        current.isMoving = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setDragged(field);
+      }
+      current.x = event.clientX;
+      // From move to move, so that pressing Shift on the way makes no jump.
+      current.time = Math.max(0, current.time + distance * DRAG_STEP * (event.shiftKey ? 10 : 1));
+      change({ [field]: formatTime(current.time) });
+      // The picture follows, so the time can be set by eye.
+      show(current.time);
+    },
+    onPointerUp: () => (drag.current = null),
+    onPointerCancel: () => (drag.current = null),
+    onLostPointerCapture: ({ currentTarget }) => {
+      drag.current = null;
+      setDragged(null);
+      // The browser has marked text on the way.
+      currentTarget.setSelectionRange(currentTarget.value.length, currentTarget.value.length);
+    },
+    // Marked text would be carried away instead.
+    onDragStart: (event) => event.preventDefault(),
+  });
 
   const timeInput = (field: TimeField) => {
     const value = inserting[field];
     const isWrong = hasText && (!isTime(value) || (field === 'end' && !isOrdered));
-    const show = () => isTime(value) && showTime(seconds(value));
+    const showValue = () => isTime(value) && show(seconds(value));
     return (
       <input
         type="text"
@@ -183,9 +235,10 @@ export const InsertRow: React.FC = () => {
         title={text.timeHint}
         onChange={(event) => change({ [field]: event.target.value })}
         onKeyDown={onKeyDown}
-        onFocus={show}
-        onClick={show}
-        className={`${timeClasses} ${
+        onFocus={showValue}
+        onClick={showValue}
+        {...dragHandlers(field)}
+        className={`${timeClasses} cursor-ew-resize ${dragged === field ? 'selection:bg-transparent' : 'focus:cursor-text'} ${
           armed === field
             ? 'border-primary-500 ring-2 ring-primary-500'
             : isWrong

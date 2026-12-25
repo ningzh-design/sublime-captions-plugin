@@ -1552,6 +1552,49 @@ describe('Editor: video', () => {
     needsVideo,
   );
   it(
+    'changes a time of the form by dragging it to the side',
+    async () => {
+      const { page, ui, window, time } = await start();
+      await ui.button('Show video').click();
+      await page.locator('video').evaluate((video) => (video.currentTime = 3.5));
+      await ui.button('Add a subtitle here', window).click();
+      const form = page.locator('[data-insert-row]');
+      const field = (name) => form.getByLabel(name, { exact: true });
+      const drag = async (name, distance) => {
+        const box = await field(name).boundingBox();
+        const [x, y] = [box.x + 30, box.y + box.height / 2];
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + distance, y, { steps: 8 });
+        await page.mouse.up();
+      };
+      await drag('Start', 20);
+      assert.equal(await field('Start').inputValue(), stamp(3.9));
+      await until('the picture', async () => Math.abs((await time()) - 3.9) < 0.05);
+      await drag('Start', -10);
+      assert.equal(await field('Start').inputValue(), stamp(3.7));
+      const end = await field('End').inputValue();
+      await page.keyboard.down('Shift');
+      await drag('End', 5);
+      await page.keyboard.up('Shift');
+      const later = await field('End').inputValue();
+      const toSeconds = (value) => Number(value.slice(6).replace(',', '.'));
+      assert.ok(Math.abs(toSeconds(later) - toSeconds(end) - 1) < 0.002, `${end} became ${later}`);
+      await page.keyboard.down('Shift');
+      await drag('Start', -30);
+      await page.keyboard.up('Shift');
+      assert.equal(await field('Start').inputValue(), stamp(0), 'it stops at the start of the video');
+      // A click is still a click: the text can be typed.
+      await field('Start').click();
+      assert.equal(await field('Start').inputValue(), stamp(0));
+      await field('Start').fill(stamp(3.2));
+      await wait(200);
+      assert.equal(await field('Start').inputValue(), stamp(3.2));
+      assert.deepEqual(page.problems, []);
+    },
+    needsVideo,
+  );
+  it(
     'has controls that work with the mouse and the keyboard, in the language of the editor',
     async () => {
       const { page, ui, window, time, isPaused } = await start();
@@ -1568,6 +1611,7 @@ describe('Editor: video', () => {
       await until('the pause', isPaused);
       await video.evaluate((item) => (item.currentTime = 3));
       const bar = window.getByRole('slider', { name: 'Seek' });
+      await until('the bar', async () => Math.round(Number(await bar.getAttribute('aria-valuenow'))) === 3);
       await bar.focus();
       await page.keyboard.press('ArrowRight');
       await until('a second later', async () => Math.abs((await time()) - 4) < 0.05);
