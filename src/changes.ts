@@ -1,5 +1,5 @@
 import type { Cue } from '../domain/subtitle/model';
-import { currentText, editCue, isPostTranslationProofread, restoreCue } from '../domain/subtitle/cueOps';
+import { currentText, editCue, isPostTranslationProofread, restoreCue, switchMode } from '../domain/subtitle/cueOps';
 
 /** Why the AI wants the user to decide on a line. */
 export interface Check {
@@ -460,3 +460,10 @@ export const isUnprocessed = (cue: ReviewCue): boolean =>
 
 export const keepCue = (cue: ReviewCue): ReviewCue =>
   cue.check ? { ...cue, check: { ...cue.check, done: true } } : cue;
+
+/**
+ * A line the user chose can be done, also if it has a result. Not one that was added and written as a translation: it has
+ * no text to translate, and an empty result would replace it.
+ */
+export const canRedo = (cue: Cue, mode: Cue['revision']['mode']): boolean =>
+  !cue.deleted && (!currentText(cue).trim() || Boolean(switchMode(cue, mode).revision.input.trim()));

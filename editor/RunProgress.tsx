@@ -1,15 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightIcon, ChevronDownIcon, RestartIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
 import type { RunOptions } from '../src/messages';
 import { saveRunOptions } from './preferences';
 import { Fold } from './Fold';
 import { useSmoothWidth } from './SmoothButton';
-import { labelClasses, planRun, smallButton, StartForm } from './StartForm';
+import { labelClasses, noteOf, planRun, planSelection, smallButton, StartForm } from './StartForm';
 import { useEditorStore } from './store';
 import { askThenStart, controlRun, startRun, useConnection } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText } from './text';
 import { usePresence } from './usePresence';
+import { useSelectionName } from './useSelectionName';
 
 const RADIUS = 7;
 const LENGTH = 2 * Math.PI * RADIUS;
@@ -23,7 +24,7 @@ interface RunProgressProps {
   /** Lines are waiting for the AI, or it was stopped before them. */
   isUnfinished: boolean;
   isTranslation: boolean;
-  /** Set when the run is only for some lines, which happens in the chat. */
+  /** Set when the run is only for some lines, selected here or named in the chat. */
   lineCount?: number;
   /** Nothing was done with this file yet, so the menu is open from the start. */
   isNew: boolean;
@@ -34,12 +35,13 @@ interface RunProgressProps {
    * Tells how a start went: how many lines wait for the AI now, that it asks in the chat first, that instructions were
    * kept without a start, or what went wrong. `failed` is a whole sentence.
    */
-  onStarted: (result: StartOutcome) => void;
+  onStarted: (result: StartOutcome, isSelection: boolean) => void;
 }
 
 /**
  * How far the AI has come, with one button that starts, stops and continues it. In the toolbar, so it takes no height of
- * its own. Its menu has the settings, so it is there before and after a run too.
+ * its own. Its menu has the settings, so it is there before and after a run too. While lines are selected, the button is
+ * for these and says so.
  */
 export const RunProgress: React.FC<RunProgressProps> = ({
   done,
@@ -65,10 +67,21 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   const [isSending, setIsSending] = useState(false);
   /** Doing everything again replaces results, so its button asks before it starts. */
   const [isAsking, setIsAsking] = useState(false);
-  const plan = planRun(cues, options);
+  const selectedIds = useEditorStore((state) => state.selectedIds);
+  const selectionName = useSelectionName(selectedIds, true);
+  /** The user wants the whole file in spite of the selection. This holds until nothing is selected. */
+  const [isForAll, setIsForAll] = useState(false);
+  if (isForAll && selectedIds.size === 0) setIsForAll(false);
+  const isSelection = selectedIds.size > 0 && !isForAll;
+  /** What was selected when a run for some lines began. After a stop it goes on, unless it is something else now. */
+  const [runIds, setRunIds] = useState(lineCount === undefined ? null : selectedIds);
+  const plan = useMemo(
+    () => (isSelection ? planSelection(cues, options, selectedIds) : planRun(cues, options)),
+    [cues, options, isSelection, selectedIds],
+  );
   /** Some lines are done and some are left: the arrow goes on with those, and the small button does all again. */
   const canRedo = !isRunning && plan.isChoice;
-  const canContinue = isStopped && !isChanged;
+  const canContinue = isStopped && !isChanged && (!isSelection || selectedIds === runIds);
   /** Otherwise the button would only do everything again, so it steps back behind the save button. */
   const hasWork = canContinue || plan.left > 0;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -106,7 +119,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   useEffect(() => {
     if (!isRunning) return;
     setIsChanged(false);
-  }, [isRunning]);
+    setRunIds(lineCount === undefined ? null : useEditorStore.getState().selectedIds);
+  }, [isRunning, lineCount]);
 
   useEffect(() => {
     // Not before the menu has gone, so it does not change while it fades out.
@@ -114,32 +128,37 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   }, [isShown, canRedo]);
 
   const start = async (redo = plan.redo) => {
+    const { selected } = plan;
+    if (selected?.ids.length === 0) return onStarted({ queued: 0 }, true);
     setIsSending(true);
-    const result = await startRun({ ...options, redo });
+    const result = await startRun({ ...options, redo, lineIds: selected?.ids });
     setIsSending(false);
     if ('queued' in result) {
       saveRunOptions(options);
       setIsOpen(false);
     }
-    onStarted(result);
+    onStarted(result, isSelection);
   };
 
   const ask = async () => {
+    const { selected } = plan;
+    if (selected?.ids.length === 0) return onStarted({ queued: 0 }, true);
+    const note = (plan.redo || selected) && noteOf(plan, options.processingMode === 'translate', text);
     // It goes on in the chat, so the menu is no longer needed.
     setIsOpen(false);
     triggerRef.current?.focus();
     const result = await askThenStart(
-      { ...options, redo: plan.redo },
+      { ...options, redo: plan.redo, lineIds: selected?.ids },
       {
         language: LANGUAGE_NAMES[useLanguage.getState().lang],
-        message: plan.redo ? `${text.askMessage} ${text.redoNote}` : text.askMessage,
+        message: note ? `${text.askMessage} ${note}` : text.askMessage,
         instructions: { title: text.instructions, description: text.instructionsExample },
         then: { title: text.thenTitle, start: text.saveAndStart, save: text.saveOnly },
       },
     );
     if ('cancelled' in result) return;
     if ('queued' in result) saveRunOptions(options);
-    onStarted('unavailable' in result ? { failed: text.askFailed } : result);
+    onStarted('unavailable' in result ? { failed: text.askFailed } : result, isSelection);
   };
 
   const act = (event: React.MouseEvent) => {
@@ -147,8 +166,9 @@ export const RunProgress: React.FC<RunProgressProps> = ({
     if (isSending || event.detail > 1) return;
     if (isRunning) void controlRun('stop');
     else if (canContinue) void controlRun('continue');
-    // Everything has a result: say in the menu that it would be replaced. The arrow there does it.
-    else if (plan.redo && !isOpen) toggle();
+    // Everything has a result, or the user wrote some of it: say in the menu that it would be replaced. The arrow there
+    // does it.
+    else if ((plan.redo || plan.selected?.mayLose) && !isOpen) toggle();
     else void start();
   };
 
@@ -175,8 +195,13 @@ export const RunProgress: React.FC<RunProgressProps> = ({
 
   /** The task, also after a stop: the ring and the arrow say that it can go on. The numbers are under the file name. */
   const startsTranslation = canContinue ? isTranslation : options.processingMode === 'translate';
+  const task = text[startsTranslation ? 'translate' : 'proofreadTask'];
+  const count = plan.selected?.ids.length;
+  const isCounted = !isRunning && count !== undefined && !canContinue;
   const name = !isRunning
-    ? text[startsTranslation ? 'translate' : 'proofreadTask']
+    ? !isCounted
+      ? task
+      : text[count === 1 ? 'runLine' : 'runLines'].replace('{task}', task).replace('{count}', String(count))
     : isPaused || resuming
       ? text.waitingShort
       : label;
@@ -184,13 +209,14 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   // The ring comes and goes too.
   useSmoothWidth(pillRef, `${name} ${isUnfinished}`);
 
+  const startLabel = options.processingMode === 'translate' ? text.startTranslating : text.startProofreading;
   const actionLabel = isRunning
     ? text.stopRun
     : canContinue
       ? text.continueRun
-      : options.processingMode === 'translate'
-        ? text.startTranslating
-        : text.startProofreading;
+      : isSelection
+        ? `${startLabel} · ${selectionName}`
+        : startLabel;
 
   return (
     <div ref={rootRef} className="relative max-[579px]:order-last max-[579px]:ml-auto flex-shrink-0 lg:flex-grow">
@@ -250,7 +276,17 @@ export const RunProgress: React.FC<RunProgressProps> = ({
             </svg>
           )}
           {/* Cut while the width moves, so the buttons at the end stay in the shape. */}
-          <span className="min-w-0 overflow-hidden">{name}</span>
+          {isCounted ? (
+            <span className="min-w-0 overflow-hidden">
+              <span className="max-sm:sr-only">{name}</span>
+              {/* In a narrow window the whole name would need a line of its own, and the list would jump. */}
+              <span aria-hidden="true" className="sm:hidden tabular-nums">
+                {task} {count}
+              </span>
+            </span>
+          ) : (
+            <span className="min-w-0 overflow-hidden">{name}</span>
+          )}
           <ChevronDownIcon
             aria-hidden="true"
             className={`w-3 h-3 flex-shrink-0 opacity-80 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
@@ -371,6 +407,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
               plan={plan}
               isRunning={isRunning}
               onAsk={canAsk && online ? () => void ask() : undefined}
+              scope={selectedIds.size > 0 ? { name: selectionName, isAll: isForAll, onChange: setIsForAll } : undefined}
             />
           </div>
         </div>

@@ -749,7 +749,7 @@ export class Studio {
     const quoted = (value: string) => JSON.stringify(value);
     this.inbox.put(
       [
-        `In the editor, the user asked to give instructions of their own for ${quoted(path.basename(this.current.source))}. Say nothing before you ask.`,
+        `In the editor, the user asked to give instructions of their own for ${quoted(path.basename(this.current.source))}${request.lineIds ? ', and then to have only the lines done that are selected there' : ''}. Say nothing before you ask.`,
         '1. Call get_editor_state. It has the terms and notes known so far. Only after it can the watch command run again: run it.',
         `2. Ask two questions in one go, with selectable options if you have a tool for that (AskUserQuestion in Claude Code), otherwise as a numbered list. Write all of it in ${language}, the language of the editor, whatever language the chat was in.`,
         `   First question, short label ${quoted(instructions.title)}. It says in substance: ${quoted(message)} (${instructions.description}). Make clear that they type their own answer and that none is needed. Options: no instructions (you work out names and terms yourself and mark what you cannot resolve); keep the known ones, if there are any; one or two short examples that fit this file.`,

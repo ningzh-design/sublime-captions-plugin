@@ -34934,6 +34934,7 @@ function countChanges(cues) {
   return counts;
 }
 var hasNoResult = (cue) => !cue.deleted && !cue.check && [cue.revision, ...cue.history].every(({ generated, edited }) => generated === void 0 && edited === void 0);
+var canRedo = (cue, mode2) => !cue.deleted && (!currentText(cue).trim() || Boolean(switchMode(cue, mode2).revision.input.trim()));
 
 // src/match.ts
 var MAX_CELLS = 4e6;
@@ -35833,9 +35834,7 @@ var CaptionSession = class {
   startRun({ lineIds: lineIds2, redo = false, processingMode, userContext, wishes, ...options }) {
     const unknown2 = lineIds2?.filter((id) => !this.data.cues.some((cue) => cue.id === id)) ?? [];
     if (unknown2.length > 0) throw new Error(`Unknown line ids: ${unknown2.join(", ")}`);
-    const chosen = this.cuesById(lineIds2 ?? []).filter(
-      (cue) => !cue.deleted && (!currentText(cue).trim() || switchMode(cue, processingMode).revision.input.trim())
-    ).map((cue) => cue.id);
+    const chosen = this.cuesById(lineIds2 ?? []).filter((cue) => canRedo(cue, processingMode)).map((cue) => cue.id);
     if (lineIds2?.length && chosen.length === 0) return { queued: 0, unchanged: 0, keptUserEdits: 0 };
     if (this.pending.size > 0) {
       if (this.data.context.processingMode === processingMode)
@@ -37100,7 +37099,7 @@ var Studio = class {
     const quoted = (value) => JSON.stringify(value);
     this.inbox.put(
       [
-        `In the editor, the user asked to give instructions of their own for ${quoted(import_node_path7.default.basename(this.current.source))}. Say nothing before you ask.`,
+        `In the editor, the user asked to give instructions of their own for ${quoted(import_node_path7.default.basename(this.current.source))}${request.lineIds ? ", and then to have only the lines done that are selected there" : ""}. Say nothing before you ask.`,
         "1. Call get_editor_state. It has the terms and notes known so far. Only after it can the watch command run again: run it.",
         `2. Ask two questions in one go, with selectable options if you have a tool for that (AskUserQuestion in Claude Code), otherwise as a numbered list. Write all of it in ${language}, the language of the editor, whatever language the chat was in.`,
         `   First question, short label ${quoted(instructions.title)}. It says in substance: ${quoted(message)} (${instructions.description}). Make clear that they type their own answer and that none is needed. Options: no instructions (you work out names and terms yourself and mark what you cannot resolve); keep the known ones, if there are any; one or two short examples that fit this file.`,
@@ -46102,9 +46101,10 @@ var startRequest = external_exports.object({
   targetLanguage: external_exports.enum(TRANSLATION_LANGUAGES.map(({ code }) => code)),
   uiLanguage: external_exports.enum(["zh", "tw"]),
   translationStyleLevel: external_exports.union([external_exports.literal(1), external_exports.literal(2), external_exports.literal(3)]),
-  redo: external_exports.boolean()
+  redo: external_exports.boolean(),
+  /** Only these lines, also those that have a result. */
+  lineIds: external_exports.array(external_exports.number().int()).min(1).optional()
 });
-var startLinesRequest = startRequest.extend({ lineIds: external_exports.array(external_exports.number().int()).min(1).optional() });
 var same2 = (a, b) => a.length === b.length && (0, import_node_crypto4.timingSafeEqual)(Buffer.from(a), Buffer.from(b));
 async function readJson(request) {
   const chunks = [];
@@ -46257,7 +46257,7 @@ async function startWebServer(studio2, editorDirectory, addressFile) {
         return json2(response, 200, {});
       }
       case "POST /api/start": {
-        const options = startLinesRequest.parse(await readJson(request));
+        const options = startRequest.parse(await readJson(request));
         return json2(response, 200, studio2.startFromEditor(url2.searchParams.get("session") ?? "", options));
       }
       case "POST /api/ask": {

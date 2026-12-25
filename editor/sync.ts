@@ -420,7 +420,7 @@ export async function startRun(
 
 /** Opens a form for names and wishes in the chat. The run starts when the user submits it, which can take a while. */
 export async function askThenStart(
-  options: RunOptions & { redo: boolean },
+  options: RunOptions & { redo: boolean; lineIds?: number[] },
   form: NotesForm,
 ): Promise<StartResult | { error: string }> {
   finishTyping();

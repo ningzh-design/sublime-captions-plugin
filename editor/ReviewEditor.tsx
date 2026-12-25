@@ -345,32 +345,27 @@ export const ReviewEditor: React.FC = () => {
     const { context: current, cues: lines } = useEditorStore.getState();
     setRunOptions(initialOptions(current, lines));
   }, [isRunning, context.lineCount]);
-  const handleStarted = (result: StartOutcome) => {
+  const handleStarted = (result: StartOutcome, isSelection: boolean) => {
     if ('failed' in result) return setNotice({ kind: 'error', message: result.failed });
     if ('error' in result)
       return setNotice({ kind: 'error', message: text.startFailed.replace('{error}', result.error) });
-    if ('asked' in result) return setNotice({ kind: 'done', message: text.askedInChat });
-    if ('saved' in result) return setNotice({ kind: 'done', message: text.notesSaved });
-    setNotice(result.queued > 0 ? null : { kind: 'done', message: text.startNothing });
+    // An `error` with a selection, as other messages wait behind it.
+    const kind = selectedIds.size > 0 ? 'error' : 'done';
+    if ('asked' in result) return setNotice({ kind, message: text.askedInChat });
+    if ('saved' in result) return setNotice({ kind, message: text.notesSaved });
+    setNotice(result.queued > 0 ? null : { kind, message: text.startNothing });
     if (result.queued === 0) return;
+    // The list stays where it is for selected lines, unless they are about to leave it.
+    if (isSelection && (filter === 'all' || filter === 'preview') && !query) return;
     // The lines that wait are in this list.
     setFilter('all');
     setQuery('');
     setIsFollowing(true);
+    const first = isSelection && cues.find((cue) => selectedIds.has(cue.id) && !cue.deleted);
+    if (first) requestAnimationFrame(() => jumpTo(first.id));
   };
   const jumpTo = (id: number) =>
     scrollRef.current?.querySelector(`[data-cue-id="${id}"]`)?.scrollIntoView({ block: 'center' });
-  const handleSelectionStarted = (result: StartOutcome) => {
-    // An `error`, as other messages wait behind the selection.
-    if ('queued' in result && result.queued === 0) return setNotice({ kind: 'error', message: text.startNothing });
-    // The list stays where it is, unless the lines are about to leave it.
-    const isInPlace = (filter === 'all' || filter === 'preview') && !query;
-    if (isInPlace && 'queued' in result) return setNotice(null);
-    handleStarted(result);
-    if (!('queued' in result)) return;
-    const first = cues.find((cue) => selectedIds.has(cue.id) && !cue.deleted);
-    if (first) requestAnimationFrame(() => jumpTo(first.id));
-  };
   const isNew = useMemo(() => cues.every(hasNoResult), [cues]) && isUntouched;
   useEffect(() => {
     const list = scrollRef.current;
@@ -674,12 +669,9 @@ export const ReviewEditor: React.FC = () => {
       <SelectionBar
         selectedIds={selectedIds}
         shownIds={shownIds}
-        options={runOptions}
-        isRunning={isRunning}
         undone={undone}
         onUndone={setUndone}
         onJump={jumpTo}
-        onStarted={handleSelectionStarted}
       />
     );
 

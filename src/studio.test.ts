@@ -97,6 +97,14 @@ describe('opening a file in the editor', () => {
     expect(studio.open.session.data.context.userContext).toBe('Li');
     expect(ask.mock.calls[3][2].aborted).toBe(false);
     void first;
+
+    // Asked for with a selection, the start is only for these lines, also when they are done.
+    studio.nextBatch();
+    studio.submit([{ id: 1, text: 'A' }]);
+    ask.mockReset().mockResolvedValue({ wishes: 'casual', start: true });
+    expect(await studio.askThenStart(id, options, form)).toEqual({ queued: 0 });
+    expect(await studio.askThenStart(id, { ...options, lineIds: [1] }, form)).toEqual({ queued: 1 });
+    expect(studio.open.session.data.context.lineCount).toBe(1);
   });
 
   it('has the AI client ask in the chat when it listens, and starts with its answers or only keeps them', async () => {

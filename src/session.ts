@@ -13,6 +13,7 @@ import { DEFAULT_FRAME, toAfterEffects, toFcpxml, withoutMarkup, type VideoFrame
 import { formatsFor, isHandoff, versionName, versionsOf, versionText, type SaveFormat, type Version } from './versions';
 import { findProblems, type Problems } from './problems';
 import {
+  canRedo,
   changeOf,
   readableLength,
   seconds,
@@ -312,11 +313,8 @@ export class CaptionSession {
   startRun({ lineIds, redo = false, processingMode, userContext, wishes, ...options }: RunRequest) {
     const unknown = lineIds?.filter((id) => !this.data.cues.some((cue) => cue.id === id)) ?? [];
     if (unknown.length > 0) throw new Error(`Unknown line ids: ${unknown.join(', ')}`);
-    // An added line that the user wrote as a translation has no text to translate, and an empty result would replace it.
     const chosen = this.cuesById(lineIds ?? [])
-      .filter(
-        (cue) => !cue.deleted && (!currentText(cue).trim() || switchMode(cue, processingMode).revision.input.trim()),
-      )
+      .filter((cue) => canRedo(cue, processingMode))
       .map((cue) => cue.id);
     if (lineIds?.length && chosen.length === 0) return { queued: 0, unchanged: 0, keptUserEdits: 0 };
 

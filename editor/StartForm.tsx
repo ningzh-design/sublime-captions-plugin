@@ -4,11 +4,11 @@ import { Fold } from './Fold';
 import { ToChatIcon } from './icons';
 import { TRANSLATION_LANGUAGES } from '../shared/languages';
 import { currentText, isUsersText, lineStates, switchMode, taskProgress } from '../domain/subtitle/cueOps';
-import type { ReviewCue } from '../src/changes';
+import { canRedo, type ReviewCue } from '../src/changes';
 import type { RunOptions } from '../src/messages';
 import { useEditorStore } from './store';
 import { dropNotes } from './sync';
-import { LANGUAGE_NAMES, useText } from './text';
+import { LANGUAGE_NAMES, useText, type EditorText } from './text';
 import { Thumb, useSlidingThumb } from './Thumb';
 
 /** Traditional Chinese is not a language of its own in the run settings, but it is a choice here. */
@@ -200,8 +200,40 @@ export function planRun(cues: ReviewCue[], options: RunOptions) {
     }),
     untranslated,
     unproofread,
+    /** Only for selected lines. */
+    selected: null,
   };
 }
+
+/** The same for the selected lines: these are done in any case, also when they have a result or the user edited them. */
+export function planSelection(
+  cues: ReviewCue[],
+  options: RunOptions,
+  selectedIds: ReadonlySet<number>,
+): Omit<ReturnType<typeof planRun>, 'selected'> & { selected: { ids: number[]; isAgain: boolean; mayLose: boolean } } {
+  const { processingMode: mode, targetLanguage } = options;
+  const chosen = cues.filter((cue) => selectedIds.has(cue.id) && canRedo(cue, mode));
+  const states = lineStates(cues, { mode, targetLanguage });
+  const done = cues.filter((cue, index) => states[index] === 'done' && selectedIds.has(cue.id) && canRedo(cue, mode));
+  const isEverything = chosen.length === cues.filter((cue) => canRedo(cue, mode)).length;
+  const { isNextStage, unproofread } = planRun(chosen, options);
+  return {
+    left: chosen.length - done.length,
+    isChoice: false,
+    redo: false,
+    isNextStage,
+    untranslated: 0,
+    unproofread,
+    selected: {
+      ids: chosen.map((cue) => cue.id),
+      isAgain: done.length > 0,
+      // What the user wrote, or the results of the whole file.
+      mayLose: chosen.some(isUsersText) || (isEverything && done.length > 0),
+    },
+  };
+}
+
+export type RunPlan = ReturnType<typeof planRun> | ReturnType<typeof planSelection>;
 
 /** A remark that not both tasks have. While it folds away, it still says what it said. */
 const Note: React.FC<{ children: string | false }> = ({ children }) => {
@@ -214,18 +246,55 @@ const Note: React.FC<{ children: string | false }> = ({ children }) => {
   );
 };
 
+/** What becomes of the text that is there. */
+export const noteOf = ({ redo, isNextStage, selected }: RunPlan, isTranslation: boolean, text: EditorText) => {
+  if (selected?.isAgain) return isTranslation ? text.selectedTranslateNote : text.selectedProofreadNote;
+  return redo ? text.redoNote : isNextStage && text.nextStageNote;
+};
+
 interface StartFormProps {
   options: RunOptions;
   onChange: (options: RunOptions) => void;
-  plan: ReturnType<typeof planRun>;
+  plan: RunPlan;
   /** Shows the settings of the run, which cannot be changed until it ends or is stopped. */
   isRunning: boolean;
   /** Opens a form in the chat, if the AI client has one. */
   onAsk?: () => void;
+  /** With a selection: whether the run is only for these lines. */
+  scope?: { name: string; isAll: boolean; onChange: (isAll: boolean) => void };
 }
 
+/** Which lines a run is for. While it folds away, it still says what it said. */
+const Scope: React.FC<{ scope: StartFormProps['scope']; isOpen: boolean }> = ({ scope, isOpen }) => {
+  const text = useText();
+  const [shown, setShown] = useState(scope);
+  if (scope && scope.name !== shown?.name) setShown(scope);
+  const { name, isAll, onChange } = scope ?? shown ?? {};
+  return (
+    <Fold isRow isOpen={isOpen}>
+      {name && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <span className={labelClasses}>{text.scopeLabel}</span>
+          <div className="flex-1 max-w-56 min-w-fit">
+            <Segments
+              label={text.scopeLabel}
+              value={isAll ? 'all' : 'selected'}
+              options={[
+                ['selected', name],
+                ['all', text.selectedAll],
+              ]}
+              onChange={(value) => onChange?.(value === 'all')}
+              isFitted
+            />
+          </div>
+        </div>
+      )}
+    </Fold>
+  );
+};
+
 /** The choices for a run, in the menu of the progress. The arrow beside the progress starts it. */
-export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, isRunning, onAsk }) => {
+export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, isRunning, onAsk, scope }) => {
   const text = useText();
   const { targetLanguage, uiLanguage } = options;
   const isTranslation = options.processingMode === 'translate';
@@ -234,6 +303,7 @@ export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, i
   return (
     <div className="text-left text-l5">
       <fieldset disabled={isRunning} className="min-w-0 flex flex-col gap-2.5 disabled:opacity-70">
+        <Scope scope={scope} isOpen={scope !== undefined && !isRunning} />
         <Segments
           label={text.startTitle}
           value={options.processingMode}
@@ -302,7 +372,7 @@ export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, i
           />
         </Fold>
         <RunNotes isRunning={isRunning} onAsk={onAsk} />
-        <Note>{!isRunning && (plan.redo || plan.isNextStage) && (plan.redo ? text.redoNote : text.nextStageNote)}</Note>
+        <Note>{!isRunning && noteOf(plan, isTranslation, text)}</Note>
         <Note>
           {!isRunning && plan.unproofread > 0 && text.unproofreadNote.replace('{count}', String(plan.unproofread))}
         </Note>

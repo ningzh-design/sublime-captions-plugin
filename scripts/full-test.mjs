@@ -2155,20 +2155,37 @@ describe('Editor: reviewing', () => {
     );
     assert.deepEqual(page.problems, []);
   });
-  it('has only the selected lines done again, with the settings of the menu', async () => {
+  it('has only the selected lines done with the arrow, and says so in its button and its menu', async () => {
     const { ai, page, ui } = await start();
     const before = await ai.texts();
     await ui.edit(5, 'typed by hand');
     const { watch: command } = await ai.call('open_editor');
     const watcher = watch(command);
     await wait(700);
+    const menuButton = page.locator('header button[aria-haspopup="dialog"][aria-expanded]').last();
+    const says = (name) => until(name, async () => (await menuButton.innerText()).trim() === name);
+    const scope = page.getByRole('radiogroup', { name: 'Apply to' });
+    await says('Proofread');
     await ui.button('Select line #5').click();
+    await says('Proofread 1 line');
     await ui.button('Select line #6').click();
-    await ui.button('Lines 5–6').waitFor();
-    await ui.button('Proofread again').click();
+    await says('Proofread 2 lines');
+
+    // One of them was edited by hand, so the first press only opens the menu, which says what becomes of it.
+    await ui.button('Start proofreading · Lines 5–6').click();
+    await page.getByText('Lines you edited are done again too.').waitFor();
+    assert.equal((await ai.state()).startAsked, undefined);
+    assert.ok(await scope.getByRole('radio', { name: 'Lines 5–6' }).isChecked());
+
+    // The menu can go back to the whole file, and the button follows.
+    await scope.getByText('All lines').click();
+    await says('Proofread');
+    await page.getByText('Lines you edited stay as they are.').waitFor();
+    await scope.getByText('Lines 5–6').click();
+    await says('Proofread 2 lines');
+
+    await ui.button('Start proofreading · Lines 5–6').click();
     assert.match(await watcher.message(), /only these proofread \(2 in all\)/);
-    // The button cannot start a second run.
-    await until('the run', () => ui.button('Proofread again').isDisabled());
     const run = await ai.call('continue_run');
     assert.equal(run.first, undefined);
     assert.deepEqual(
@@ -2177,8 +2194,34 @@ describe('Editor: reviewing', () => {
     );
     assert.equal(run.next.lines[0].text, 'typed by hand');
     await ai.work(run.next, ({ id }) => `again ${id}`);
-    await until('the end', () => ui.button('Proofread again').isEnabled());
+    await says('Proofread 2 lines');
     assert.deepEqual(await ai.texts(), [...before.slice(0, 4), 'again 5', 'again 6']);
+
+    await ui.button('Clear selection').click();
+    await says('Proofread');
+    assert.deepEqual(page.problems, []);
+  });
+  it('goes on with the selected lines after a stop, or starts with others', async () => {
+    const { ai, page, ui } = await start();
+    const next = async () => {
+      await until('the request', async () => (await ai.state()).continueAsked);
+      return (await ai.call('continue_run')).next.lines.map(({ id }) => id);
+    };
+    await ui.closeRunMenu();
+    await ui.button('Select line #1').click();
+    await ui.button('Select line #2').click();
+    // Nothing of it is by hand, so it starts at once.
+    await ui.button('Start proofreading · Lines 1–2').click();
+    assert.deepEqual(await next(), [1, 2]);
+    await ai.call('submit_lines', { lines: [{ id: 1, text: 'one' }] });
+    await ui.button('Stop').click();
+    await ui.button('Continue').click();
+    assert.deepEqual(await next(), [2]);
+    await ui.button('Stop').click();
+    await ui.button('Continue').waitFor();
+    await ui.button('Select line #3').click();
+    await ui.button('Start proofreading · Lines 1–3').click();
+    assert.deepEqual(await next(), [1, 2, 3]);
     assert.deepEqual(page.problems, []);
   });
   it('goes to the selected lines group by group, and takes back an undo of all of them', async () => {
