@@ -1463,6 +1463,44 @@ describe('Editor: video', () => {
     needsVideo,
   );
   it(
+    'has the button for a new line beside the time, or above it without room',
+    async () => {
+      const { page, ui, window } = await start();
+      await ui.button('Show video').click();
+      const seek = (time) => page.locator('video').evaluate((video, to) => (video.currentTime = to), time);
+      await seek(3.5);
+      await ui.button('Player settings', window).click();
+      await page.getByText('Bottom', { exact: true }).click();
+      await page.keyboard.press('Escape');
+      const add = ui.button('Add a subtitle here', window);
+      /** From the left and the lower edge of the picture to the middle of the button. */
+      const place = async () => {
+        const [picture, button] = [await page.locator('video').boundingBox(), await add.boundingBox()];
+        return {
+          left: button.x - picture.x,
+          right: picture.x + picture.width - button.x - button.width,
+          up: picture.y + picture.height - button.y - button.height / 2,
+        };
+      };
+      const small = await place();
+      assert.ok(small.left > 115 && small.left < 125, `it stands at ${small.left}`);
+      assert.ok(small.right >= 144, 'it is clear of the buttons at the right');
+      assert.equal(small.up, 48);
+      await seek(9.8);
+      await add.waitFor();
+      assert.deepEqual(await place(), small, 'it stays while the time changes');
+      await ui.button('Larger', window).click();
+      await until('the large picture', async () => (await place()).right > small.right + 200);
+      assert.equal((await place()).left, small.left);
+      await ui.button('Smaller', window).click();
+      await until('the small picture', async () => (await place()).right === small.right);
+      await ui.button(/Resize the video/, window).focus();
+      for (let step = 0; step < 5; step++) await page.keyboard.press('ArrowRight');
+      await until('the place above the controls', async () => (await place()).up > 72);
+    },
+    needsVideo,
+  );
+  it(
     'changes how the caption looks',
     async () => {
       const { page, ui, window } = await start();

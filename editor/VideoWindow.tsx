@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CollapseIcon, ExpandIcon, PlusIcon, XMarkIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
+import { BESIDE_TIME_BOTTOM, usePlaceBesideTime } from './besideTime';
 import { useEditorStore } from './store';
 import { compareLength, lastEnd } from '../src/length';
 import { versionText } from '../src/versions';
@@ -43,6 +44,10 @@ const addBelowClasses =
 /** On the picture: only the icon, which needs a ground of its own to be seen. */
 const addOnPictureClasses =
   'pointer-events-auto p-1.5 rounded-full bg-slate-900/60 text-slate-200 hover:text-white focus-visible:text-white hover:bg-slate-900/90 focus-visible:bg-slate-900/90 transition-colors';
+
+/** Among the player's own buttons, which it looks like. They have a dark ground of their own. */
+const addBesideTimeClasses =
+  'absolute p-1 rounded-full text-white hover:bg-white/20 focus-visible:bg-white/20 transition-colors';
 
 /** Opens the form for a new line at the picture the video stands at. The list shows the form. */
 function addLineHere() {
@@ -137,6 +142,8 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => attachVideo(videoRef.current!), []);
+
+  const besideTime = usePlaceBesideTime(videoRef, isLoaded);
 
   const captionStyle = useCaptionStyle();
   /** Two languages take two lines. Their room is kept while there is no line, so the window does not jump. */
@@ -340,8 +347,19 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
             {caption}
           </p>
         )}
-        {/* Where the caption would be, clear of the controls, which show while the video stands still. */}
-        {isOnPicture && canAdd && (
+        {/* The controls show while the video stands still. */}
+        {isOnPicture && canAdd && besideTime.left !== null && (
+          <IconButton
+            label={text.addHere}
+            onClick={addLineHere}
+            style={{ left: besideTime.left, bottom: BESIDE_TIME_BOTTOM }}
+            className={`${isBeside ? 'max-sm:hidden' : ''} ${besideTime.isCovered ? 'invisible' : ''} ${addBesideTimeClasses}`}
+          >
+            <PlusIcon className="w-5 h-5" />
+          </IconButton>
+        )}
+        {/* Without room beside the time: where the caption would be, clear of the controls. */}
+        {isOnPicture && canAdd && besideTime.left === null && (
           <div
             className={`${isBeside ? 'max-sm:hidden' : ''} absolute inset-x-2 flex justify-center pointer-events-none ${
               captionStyle.position === 'top' ? 'top-2' : 'bottom-20'
