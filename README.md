@@ -99,6 +99,7 @@ Early version (0.3).
 ### Listening against the video
 
 - Plays any line with sound and picture in a small window that you can move and resize, or float above other apps in browsers that support it.
+- When you hear something wrong, the button beside the time of the video pauses it and takes you to that line in the list.
 - In a line that needs review, press "Before" or "After" to hear the line before or after it.
 - "Review by ear" plays the lines that need review one after another, moving on each time you decide.
 - Links a video or audio file with the same name in the same folder automatically. You can also choose one, drop it in, or give the AI its path. If its length clearly does not match the subtitles, you get a warning, as it may be the raw footage.

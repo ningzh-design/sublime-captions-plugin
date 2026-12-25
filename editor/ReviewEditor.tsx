@@ -33,9 +33,18 @@ import { SaveButton } from './SaveButton';
 import { SearchField } from './SearchField';
 import { SelectMenu } from './SelectMenu';
 import { SelectionBar, type UndoneSelection } from './SelectionBar';
-import { goTo, handleReviewKey, leaveEdit, startInsert, undoDecision, useReview } from './review';
+import { goTo, handleReviewKey, leaveEdit, pointOut, startInsert, undoDecision, useReview } from './review';
 import { savedRunOptions } from './preferences';
-import { chooseVideo, playerView, restorePlayer, startReview, stopReview, usePlayer } from './player';
+import {
+  chooseVideo,
+  lineAtVideo,
+  pauseVideo,
+  playerView,
+  restorePlayer,
+  startReview,
+  stopReview,
+  usePlayer,
+} from './player';
 import { reportView, saveFile, unsentLines, updateCues, useConnection } from './sync';
 import { useLanguage, useText } from './text';
 import { SmoothButton } from './SmoothButton';
@@ -542,6 +551,21 @@ export const ReviewEditor: React.FC = () => {
     goTo(id);
   }, []);
 
+  /** From the video to its line. The video waits there, as the line is what the user wants to work on now. */
+  const findLine = async () => {
+    const line = lineAtVideo();
+    if (!line) return;
+    pauseVideo();
+    if (document.fullscreenElement) await document.exitFullscreen();
+    setIsFollowing(false);
+    if (!shownIds.includes(line.id)) {
+      stopReview();
+      setFilter('all');
+      setQuery('');
+    }
+    pointOut(line.id);
+  };
+
   /** Says what went wrong, if anything did. */
   const save = async (request: SaveRequest): Promise<string | undefined> => {
     setIsSaving(true);
@@ -787,7 +811,7 @@ export const ReviewEditor: React.FC = () => {
         </div>
       </header>
 
-      <VideoWindow />
+      <VideoWindow onFind={() => void findLine()} />
 
       <main
         className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[24px] bg-white dark:bg-slate-950 ${isWorking ? 'workspace-shadow-breathe' : ''}`}

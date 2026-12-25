@@ -74,6 +74,22 @@
   .player-duration {
     display: none;
   }
+
+  /* The buttons have room of their own around the icons. */
+  .player-row {
+    gap: 0;
+  }
+
+  .player-time {
+    padding: 0;
+  }
+}
+
+/* The smallest upright video, with a time over an hour. The computer has a volume of its own. */
+@container player (max-width: 139px) {
+  .player-mute {
+    display: none;
+  }
 }
 
 /* In the full screen the lines grow with the picture. */

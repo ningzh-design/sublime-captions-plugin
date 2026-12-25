@@ -95,13 +95,13 @@ const grips: { x: -1 | 0 | 1; y: -1 | 0 | 1; className: string }[] = [
  * The video in a small window above the list. It can be moved, resized or sent out of the browser.
  * In a narrow window it would cover what the user decides on, so there it has a place of its own over the list.
  */
-export const VideoWindow: React.FC = () => {
+export const VideoWindow: React.FC<{ onFind: () => void }> = ({ onFind }) => {
   const media = usePlayer((state) => state.media);
   // A new file starts with a new element, so nothing of the old one is left.
-  return media && <Window key={media.src} src={media.src} name={media.name} />;
+  return media && <Window key={media.src} src={media.src} name={media.name} onFind={onFind} />;
 };
 
-const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
+const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ src, name, onFind }) => {
   const text = useText();
   const isOpen = usePlayer((state) => state.isOpen);
   const isPlaying = usePlayer((state) => state.isPlaying);
@@ -340,6 +340,7 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
         {problem !== 'unplayable' && (
           <PlayerControls
             hasPicture={hasPicture}
+            onFind={onFind}
             onAdd={hasPicture && canAdd ? addLineHere : undefined}
             // A small picture in a narrow window has words beside it instead.
             addClassName={isBeside ? 'max-sm:hidden' : ''}

@@ -20,7 +20,7 @@ import '@videojs/react/i18n/locales/zh-TW/register';
 import { videoFeatures } from '@videojs/react/video';
 import { PauseIcon, PlayIcon, PlusIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
-import { FullscreenIcon, LeaveFullscreenIcon, MutedIcon, SoundIcon } from './icons';
+import { FollowIcon, FullscreenIcon, LeaveFullscreenIcon, MutedIcon, SoundIcon } from './icons';
 import { useLanguage, useText } from './text';
 
 // The parts come from Video.js, which brings what they do, their keys and their names. The look is all from here.
@@ -65,11 +65,12 @@ export const PlayerFrame: React.FC<{ className: string; children: React.ReactNod
 };
 
 /** They show while the video stands still or is used. With `onAdd`, a button for a new line goes along with the dot. */
-export const PlayerControls: React.FC<{ hasPicture: boolean; onAdd?: () => void; addClassName?: string }> = ({
-  hasPicture,
-  onAdd,
-  addClassName = '',
-}) => {
+export const PlayerControls: React.FC<{
+  hasPicture: boolean;
+  onFind: () => void;
+  onAdd?: () => void;
+  addClassName?: string;
+}> = ({ hasPicture, onFind, onAdd, addClassName = '' }) => {
   const text = useText();
   return (
     <Controls.Root visibility={hasPicture ? 'auto' : 'always'}>
@@ -106,27 +107,31 @@ export const PlayerControls: React.FC<{ hasPicture: boolean; onAdd?: () => void;
             </IconButton>
           )}
         </TimeSlider.Root>
-        <div className="-mx-2.5 flex items-center gap-0.5 text-l4 text-white">
+        <div className="player-row -mx-2.5 flex items-center gap-0.5 text-l4 text-white">
           <PlayButton
             className={buttonClasses}
             render={(props, { paused }) =>
               named(props, paused ? <PlayIcon className="w-5 h-5" /> : <PauseIcon className="w-5 h-5" />)
             }
           />
-          <Time.Group className="px-1 whitespace-nowrap tabular-nums">
+          <Time.Group className="player-time px-1 whitespace-nowrap tabular-nums">
             <Time.Value type="current" />
             <span className="player-duration">
               <Time.Separator> / </Time.Separator>
               <Time.Value type="duration" />
             </span>
           </Time.Group>
+          {/* Beside the time, as it leads to the line of that time. */}
+          <IconButton label={text.findLine} onClick={onFind} className={buttonClasses}>
+            <FollowIcon className="w-4 h-4" />
+          </IconButton>
           <span className="flex-1" />
           <PlaybackRateButton
             rates={RATES}
             className={`player-rate px-1.5 tabular-nums ${buttonClasses}`}
             render={(props, { rate }) => named(props, `${rate}×`)}
           />
-          <div className="group/volume flex items-center">
+          <div className="player-mute group/volume flex items-center">
             {/* The bar is the slider itself, so that the pointer and the dot agree. */}
             <div className="player-volume w-0 px-0 overflow-hidden group-hover/volume:w-16 group-hover/volume:px-2 group-focus-within/volume:w-16 group-focus-within/volume:px-2 transition-[width,padding]">
               <VolumeSlider.Root className="relative h-7 flex items-center cursor-pointer touch-none select-none">

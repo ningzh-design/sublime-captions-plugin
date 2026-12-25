@@ -1899,6 +1899,14 @@ describe('Editor: reviewing', () => {
     }
     // In the list of lines to review, the line before stands over the original, and can be opened to its full length.
     await ui.filter(/^Needs review/);
+    // The strip above the list opens and moves it, while the two sides are measured one after the other.
+    await until('the strip to open', () =>
+      page.evaluate(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+        const folds = [...document.querySelectorAll('main [data-fold]')];
+        return !folds.some((fold) => fold.getAnimations({ subtree: true }).length);
+      }),
+    );
     for (const [width, size] of [
       [1700, 1],
       [1280, 1.3],
@@ -1922,6 +1930,7 @@ describe('Editor: reviewing', () => {
         const more = row.locator('button[aria-expanded="false"]').first();
         if (await more.count()) {
           await more.click();
+          await until('the line before to open', () => row.evaluate((item) => !item.querySelector('[data-resizing]')));
           await level('with all of the line before');
           await row.locator('button[aria-expanded="true"]').first().click();
           await until('the line before to close', () => row.evaluate((item) => !item.querySelector('[data-resizing]')));
@@ -2507,7 +2516,7 @@ describe('Editor: video', () => {
     const ai = await startAi();
     copyVideo(folder, 'talk.mp4', options.seconds ?? 10);
     // The third second to the fourth has no line.
-    const lines = [
+    const lines = options.lines ?? [
       [0.2, 1, 'one'],
       [1.2, 2, 'two'],
       [2.2, 3, 'three'],
@@ -2904,6 +2913,99 @@ describe('Editor: video', () => {
         await panel.locator('select').selectOption(value);
         await page.locator('[data-player]').getByRole('button', { name, exact: true }).waitFor();
       }
+    },
+    needsVideo,
+  );
+  it(
+    'keeps its buttons inside an upright picture, also with a time over an hour',
+    async () => {
+      const folder = newFolder();
+      const ai = await startAi();
+      copyVideo(folder, 'talk.mp4', 3, { size: '90x160' });
+      await ai.call('open_subtitles', { path: write(folder, 'talk.srt', srt(['one'])) });
+      const page = await openEditor(ai);
+      await page.ui.closeRunMenu();
+      await page.ui.button('Show video').click();
+      const window = page.getByRole('region', { name: 'Video' });
+      await until('the shape', async () => (await window.boundingBox()).width === 180);
+      const check = async () => {
+        const over = await window.evaluate((item) => {
+          const row = item.querySelector('.player-row');
+          const time = row.querySelector('.player-time > *');
+          const now = time.textContent;
+          time.textContent = '1:00:01';
+          const over = Math.max(
+            ...[...row.children].map((part) => part.getBoundingClientRect().right - item.getBoundingClientRect().right),
+          );
+          time.textContent = now;
+          return over;
+        });
+        const { width } = await window.boundingBox();
+        assert.ok(over <= -4, `${width} wide: the last button ends ${over} from the edge`);
+      };
+      await check();
+      await page.ui.button(/Resize the video/, window).focus();
+      for (let turn = 0; turn < 5; turn++) await page.keyboard.press('ArrowRight');
+      await until('the smallest size', async () => (await window.boundingBox()).width === 160);
+      await check();
+    },
+    needsVideo,
+  );
+  it(
+    'leads from the video to the line that is heard, also when the list does not have it',
+    async () => {
+      const lines = Array.from({ length: 300 }, (_, i) => [i / 2, i / 2 + 0.4, `line ${i + 1}`]);
+      const ending = ({ id, text }) => (id === 2 ? { text, check: { reason: '?', options: [`${text}!`] } } : text);
+      const { page, ui, window, isPaused } = await start(ending, { seconds: 150, lines });
+      const seek = (to) => page.locator('video').evaluate((video, to) => (video.currentTime = to), to);
+      const isFound = (id) =>
+        until(`line ${id} in the middle`, () =>
+          page.evaluate((id) => {
+            const row = document.querySelector(`[data-cue-id="${id}"]`);
+            const list = row?.closest('.line-list').parentElement.getBoundingClientRect();
+            const box = row?.getBoundingClientRect();
+            return (
+              row?.contains(document.activeElement) &&
+              Math.abs(box.top + box.height / 2 - (list.top + list.height / 2)) < 40
+            );
+          }, id),
+        );
+      await ui.button('Show video').click();
+      const find = ui.button('Go to this line in the list', window);
+      await seek(100.1);
+      await ui.button('Play', window).click();
+      await until('playing', async () => !(await isPaused()));
+      await find.click();
+      await until('the pause', isPaused);
+      const heard = await until('a line', () =>
+        page.evaluate(() => Number(document.activeElement.closest('[data-cue-id]')?.dataset.cueId)),
+      );
+      assert.ok(heard >= 201 && heard <= 204, `it went to line ${heard}`);
+      await isFound(heard);
+      // Between two lines, it is the one before.
+      await seek(50.45);
+      await find.click();
+      await isFound(101);
+      // The keyboard goes on from there.
+      await page.keyboard.press('e');
+      await ui.row(101).locator('textarea').waitFor();
+      await page.keyboard.press('Escape');
+      // This list has only line 2, so the one with all lines comes back.
+      await ui.filter(/^Needs review/);
+      await seek(120.1);
+      await find.click();
+      await isFound(241);
+      await ui.filter(/^Needs review/);
+      await seek(0.6);
+      await find.click();
+      await until('line 2', () => ui.row(2).evaluate((row) => row.contains(document.activeElement)));
+      assert.equal((await ui.ids()).length, 1, 'a list that has the line stays');
+      await seek(120.1);
+      await ui.button('Enter fullscreen', window).click();
+      await until('the full screen', () => page.evaluate(() => document.fullscreenElement !== null));
+      await ui.button('Go to this line in the list').click();
+      await until('the window', () => page.evaluate(() => document.fullscreenElement === null));
+      await isFound(241);
     },
     needsVideo,
   );

@@ -246,6 +246,19 @@ useEditorStore.subscribe((state, previous) => {
   if (state.cues !== previous.cues) continueReview(state.cues, previous.cues);
 });
 
+/** The line that is heard, or the last one before the place where the video stands. */
+export function lineAtVideo(): Cue | undefined {
+  if (!video) return undefined;
+  const { currentTime } = video;
+  const { activeId, besideId } = usePlayer.getState();
+  const kept = useEditorStore.getState().cues.filter((cue) => !cue.deleted);
+  return (
+    kept.find((cue) => cue.id === (besideId ?? activeId)) ??
+    kept.filter((cue) => timesOf(cue)[0] <= currentTime).at(-1) ??
+    kept[0]
+  );
+}
+
 /** Where the video stands, in seconds; null without a video. */
 export const videoTime = (): number | null => video?.currentTime ?? null;
 

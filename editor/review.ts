@@ -56,6 +56,27 @@ export function goTo(id: number) {
   });
 }
 
+/**
+ * Brings the line that is heard to the middle of the list, gives it the keyboard and lights it up for a moment: it can be
+ * far from what was on screen. Rows get their real height only once they are near, so it takes a few frames.
+ */
+export function pointOut(id: number) {
+  const center = (frames: number) => {
+    const row = document.querySelector(`[data-cue-id="${id}"]`);
+    row?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    if (frames > 0) requestAnimationFrame(() => center(frames - 1));
+  };
+  // A list that did not have the line is replaced first.
+  requestAnimationFrame(() => {
+    const row = document.querySelector(`[data-cue-id="${id}"]`);
+    const target = row?.querySelector<HTMLElement>('textarea') ?? row?.querySelector<HTMLElement>('[data-play]');
+    target?.focus({ preventScroll: true });
+    center(5);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      row?.animate([{ backgroundColor: 'rgb(50 205 50 / 0.3)' }, {}], { duration: 1200, easing: 'ease-out' });
+  });
+}
+
 /** Runs an update of one line. If that settles the line, it can be undone and the next open one follows. */
 export function settle(id: number, update: () => void) {
   const find = () => useEditorStore.getState().cues.find((cue) => cue.id === id);
