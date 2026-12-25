@@ -139,27 +139,29 @@ export const AppPanel: React.FC = () => {
               </span>
             </label>
 
-            <div title={text.textSizeHint} className="mt-3">
-              <div className={rowClasses}>
-                <label htmlFor={`${id}-size`} className={labelClasses}>
-                  {text.textSize}
-                </label>
+            <div title={text.textSizeHint} className={`mt-3 ${rowClasses}`}>
+              <label htmlFor={`${id}-size`} className={labelClasses}>
+                {text.textSize}
+              </label>
+              <span className="w-[8.5rem] flex-shrink-0 flex items-center gap-1">
+                <span className="flex-1 min-w-0">
+                  <Slider
+                    id={`${id}-size`}
+                    {...TEXT_SIZES}
+                    value={textSize}
+                    valueText={`${textSize}%`}
+                    onChange={setTextSize}
+                  />
+                </span>
                 <button
                   type="button"
                   title={text.usualText}
                   onClick={() => setTextSize(USUAL_SIZE)}
-                  className="h-7 px-2 -mr-2 rounded-full tabular-nums hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                  className="w-11 h-7 pr-1.5 -mr-1.5 rounded-full text-right tabular-nums hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                 >
                   {textSize}%
                 </button>
-              </div>
-              <Slider
-                id={`${id}-size`}
-                {...TEXT_SIZES}
-                value={textSize}
-                valueText={`${textSize}%`}
-                onChange={setTextSize}
-              />
+              </span>
             </div>
 
             <div className="mt-3 pt-1.5 -mb-2 flex items-center justify-between gap-4 border-t border-slate-200 dark:border-slate-700 text-l4 text-slate-500 dark:text-slate-400">

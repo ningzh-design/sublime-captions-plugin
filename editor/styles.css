@@ -90,12 +90,12 @@
 .slider-input::-webkit-slider-thumb {
   appearance: none;
   width: 4px;
-  height: 44px;
+  height: 36px;
 }
 
 .slider-input::-moz-range-thumb {
   width: 4px;
-  height: 44px;
+  height: 36px;
   border: 0;
 }
 
