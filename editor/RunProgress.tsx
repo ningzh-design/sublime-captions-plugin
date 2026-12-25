@@ -4,6 +4,7 @@ import { IconButton } from '../components/ui/IconButton';
 import type { RunOptions } from '../src/messages';
 import { FollowIcon } from './icons';
 import { saveRunOptions } from './preferences';
+import { Fold } from './Fold';
 import { useSmoothWidth } from './SmoothButton';
 import { labelClasses, planRun, smallButton, StartForm } from './StartForm';
 import { useEditorStore } from './store';
@@ -276,7 +277,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           disabled={!online}
           onClick={act}
           title={actionLabel}
-          className={`flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
+          className={`relative flex-shrink-0 w-9 h-9 rounded-full transition-colors duration-200 disabled:opacity-50 ${
             isRunning
               ? 'bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50'
               : hasWork
@@ -285,11 +286,18 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           }`}
         >
           {/* An arrow, not a triangle: that one plays the video. */}
-          {isRunning ? (
-            <span aria-hidden="true" className="w-3 h-3 rounded-sm bg-red-500 dark:bg-red-400" />
-          ) : (
-            <ArrowRightIcon className="w-4 h-4" />
-          )}
+          {[
+            { isOn: isRunning, icon: <span className="w-3 h-3 rounded-sm bg-red-500 dark:bg-red-400" /> },
+            { isOn: !isRunning, icon: <ArrowRightIcon className="w-4 h-4" /> },
+          ].map(({ isOn, icon }, index) => (
+            <span
+              key={index}
+              aria-hidden="true"
+              className={`absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-200 ease-out ${isOn ? '' : 'opacity-0 scale-50'}`}
+            >
+              {icon}
+            </span>
+          ))}
           <span className="sr-only">{actionLabel}</span>
         </button>
         <span role="status" className="sr-only">
@@ -334,7 +342,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
               {isUnfinished && lineCount !== undefined && ` ${text.runPartial}`}
             </p>
           )}
-          {canRedo && isAsking && (
+          <Fold isOpen={canRedo && isAsking}>
             <div
               role="alertdialog"
               aria-label={text.scopeAll}
@@ -367,7 +375,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
                 </button>
               </div>
             </div>
-          )}
+          </Fold>
           <div className="mt-3">
             <StartForm
               options={options}

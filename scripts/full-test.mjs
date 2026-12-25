@@ -1290,6 +1290,75 @@ describe('Editor: runs', () => {
     assert.ok(!still.some(isBetween) && still.at(-1) === 1, still.join(' '));
     assert.deepEqual(page.problems, []);
   });
+  it('moves what is below along when something in the page opens or closes', async () => {
+    const texts = ['helo there', 'for the visa', 'he goes at noon', 'fine', 'also fine'];
+    const long = 'there was so much more to say about it that nobody in the room could keep up with all of it at once';
+    const { ai, page, ui } = await start([`${texts[0]} ${long}`, ...texts.slice(1)]);
+    const { next } = await ai.call('start_run', { mode: 'proofread', line_ids: [1, 2, 3] });
+    await ai.work(next, ({ id, text }) =>
+      id === 1 ? text.replace('helo', 'hello') : { text, check: { reason: 'Why?', options: [`${text} A`] } },
+    );
+    await until('the results', async () => (await ai.state()).waitingForDecision.length === 2);
+    await ui.closeRunMenu();
+    /** Does something and follows a number, frame by frame. */
+    const follow = async (name, selector, side, act) => {
+      const read = ([selector, side]) => document.querySelector(selector).getBoundingClientRect()[side];
+      await page.evaluate(
+        ([selector, side, read]) => {
+          const look = eval(read);
+          const seen = (window.seen = [look([selector, side])]);
+          const until = performance.now() + 420;
+          const next = () => {
+            seen.push(look([selector, side]));
+            if (performance.now() < until) requestAnimationFrame(next);
+          };
+          requestAnimationFrame(next);
+        },
+        [selector, side, `(${read})`],
+      );
+      await act();
+      await wait(460);
+      const seen = await page.evaluate(() => window.seen);
+      const [first, last] = [seen[0], seen.at(-1)];
+      const about = `${name}: ${seen.map((value) => value.toFixed(1)).join(' ')}`;
+      assert.ok(Math.abs(last - first) > 15, about);
+      assert.ok(
+        seen.some((value) => Math.abs(value - first) > 2 && Math.abs(value - last) > 2),
+        about,
+      );
+      assert.ok(
+        seen.every((value, index) => !index || (value - seen[index - 1]) * (last - first) > -30),
+        about,
+      );
+      return last - first;
+    };
+    // The strip above the list.
+    const list = 'main .overflow-y-auto';
+    const opened = await follow('a strip opens', list, 'top', () => ui.filter(/^Needs review/));
+    const closed = await follow('a strip closes', list, 'top', () => ui.filter(/^All/));
+    assert.ok(opened > 0 && Math.abs(opened + closed) < 1, `${opened} ${closed}`);
+    // The whole line before one that waits for a decision, which moves the choices along.
+    await ui.filter(/^Needs review/);
+    await wait(250);
+    const choice = '[data-cue-id="2"] [data-choice]';
+    const line = ui.row(2).locator('button[aria-expanded]').first();
+    const grown = await follow('the line before opens', choice, 'top', () => line.click());
+    const shrunk = await follow('the line before closes', choice, 'top', () => line.click());
+    assert.ok(grown > 0 && Math.abs(grown + shrunk) < 1, `${grown} ${shrunk}`);
+    // The question before all is done again. It takes the focus, and gives it back.
+    await ui.openRunMenu();
+    await settled(page.locator('[aria-labelledby="start-title"]'));
+    const redo = ui.button('Redo all');
+    const settings = '[aria-labelledby="start-title"] [role="radiogroup"]';
+    const down = await follow('the question opens', settings, 'top', () => redo.click());
+    const cancel = page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' });
+    assert.ok(await cancel.evaluate((item) => item === document.activeElement));
+    const up = await follow('the question closes', settings, 'top', () => cancel.click());
+    assert.ok(down > 0 && Math.abs(down + up) < 1, `${down} ${up}`);
+    assert.equal(await page.getByRole('alertdialog').count(), 0);
+    assert.ok(await redo.evaluate((item) => item === document.activeElement));
+    assert.deepEqual(page.problems, []);
+  });
   it('asks for instructions in a form of the chat', async () => {
     const asked = [];
     const onAsk = (params) => {
@@ -1632,6 +1701,7 @@ describe('Editor: reviewing', () => {
           await more.click();
           await level('with all of the line before');
           await row.locator('button[aria-expanded="true"]').first().click();
+          await until('the line before to close', () => row.evaluate((item) => !item.querySelector('[data-resizing]')));
         }
         await row.locator('button').first().focus();
         await page.keyboard.press('e');

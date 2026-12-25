@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { useSmoothHeight } from './SmoothButton';
 import { useText } from './text';
 
 interface ContextLineProps {
@@ -17,6 +18,8 @@ export const ContextLine: React.FC<ContextLineProps> = ({ side, children }) => {
   const words = useRef<HTMLSpanElement>(null);
   const [isCut, setCut] = useState(false);
   const [isOpen, setOpen] = useState(false);
+  const line = useRef<HTMLDivElement>(null);
+  useSmoothHeight(line, `${isOpen}`);
 
   useLayoutEffect(() => {
     if (isOpen || !frame.current || !words.current) return;
@@ -33,38 +36,40 @@ export const ContextLine: React.FC<ContextLineProps> = ({ side, children }) => {
   const isButton = isCut || isOpen;
   const Tag = isButton ? 'button' : 'div';
   return (
-    <Tag
-      {...(isButton && { type: 'button', 'aria-expanded': isOpen, onClick: () => setOpen(!isOpen) })}
-      className={`w-full flex items-baseline gap-1.5 text-left text-sm font-normal text-sky-700 dark:text-sky-400 ${
-        side === 'before' ? 'mb-1.5' : 'mt-1.5'
-      } ${isButton ? 'rounded hover:text-sky-900 dark:hover:text-sky-200 transition-colors' : ''}`}
-    >
-      <span className="flex-shrink-0 px-1 rounded bg-sky-100 dark:bg-sky-400/20 text-l4 font-medium text-sky-800 dark:text-sky-200">
-        {side === 'before' ? text.lineBefore : text.lineAfter}
-      </span>
-      {isOpen ? (
-        <span className="min-w-0">{children}</span>
-      ) : (
-        <span className="min-w-0 flex whitespace-nowrap">
-          {isCut && side === 'before' && <span aria-hidden="true">…</span>}
-          {/* The end that is cut fades, so that no half character stands beside the dots. */}
-          <span
-            ref={frame}
-            className={`min-w-0 flex overflow-hidden ${side === 'before' ? 'justify-end' : ''} ${
-              !isCut
-                ? ''
-                : side === 'before'
-                  ? '[mask-image:linear-gradient(to_right,transparent,black_1.5em)]'
-                  : '[mask-image:linear-gradient(to_left,transparent,black_1.5em)]'
-            }`}
-          >
-            <span ref={words} className="flex-shrink-0">
-              {children}
-            </span>
-          </span>
-          {isCut && side === 'after' && <span aria-hidden="true">…</span>}
+    <div ref={line}>
+      <Tag
+        {...(isButton && { type: 'button', 'aria-expanded': isOpen, onClick: () => setOpen(!isOpen) })}
+        className={`w-full flex items-baseline gap-1.5 text-left text-sm font-normal text-sky-700 dark:text-sky-400 ${
+          side === 'before' ? 'mb-1.5' : 'mt-1.5'
+        } ${isButton ? 'rounded hover:text-sky-900 dark:hover:text-sky-200 transition-colors' : ''}`}
+      >
+        <span className="flex-shrink-0 px-1 rounded bg-sky-100 dark:bg-sky-400/20 text-l4 font-medium text-sky-800 dark:text-sky-200">
+          {side === 'before' ? text.lineBefore : text.lineAfter}
         </span>
-      )}
-    </Tag>
+        {isOpen ? (
+          <span className="min-w-0">{children}</span>
+        ) : (
+          <span className="min-w-0 flex whitespace-nowrap">
+            {isCut && side === 'before' && <span aria-hidden="true">…</span>}
+            {/* The end that is cut fades, so that no half character stands beside the dots. */}
+            <span
+              ref={frame}
+              className={`min-w-0 flex overflow-hidden ${side === 'before' ? 'justify-end' : ''} ${
+                !isCut
+                  ? ''
+                  : side === 'before'
+                    ? '[mask-image:linear-gradient(to_right,transparent,black_1.5em)]'
+                    : '[mask-image:linear-gradient(to_left,transparent,black_1.5em)]'
+              }`}
+            >
+              <span ref={words} className="flex-shrink-0">
+                {children}
+              </span>
+            </span>
+            {isCut && side === 'after' && <span aria-hidden="true">…</span>}
+          </span>
+        )}
+      </Tag>
+    </div>
   );
 };

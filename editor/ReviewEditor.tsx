@@ -24,7 +24,7 @@ import {
   type ReviewCue,
 } from '../src/changes';
 import { AppPanel } from './AppPanel';
-import { BrowserSwitch, MoveStatus } from './BrowserSwitch';
+import { BrowserSwitch, useMoveMessage } from './BrowserSwitch';
 import { InsertRow } from './InsertRow';
 import { ReviewFilters, isView, type Filter } from './ReviewFilters';
 import { PreviewRow } from './PreviewRow';
@@ -40,6 +40,7 @@ import { useLanguage, useText } from './text';
 import { SmoothButton } from './SmoothButton';
 import { finishTyping, useTyping } from './typing';
 import { FileMenu } from './FileMenu';
+import { Strip } from './Fold';
 import { VideoMenu } from './VideoMenu';
 import { VideoWindow } from './VideoWindow';
 import { arrivingView, scrollToLine, setArriving, setDescribe, topLine } from './view';
@@ -232,6 +233,7 @@ export const ReviewEditor: React.FC = () => {
   const [isFollowing, setIsFollowing] = useState(restored?.isFollowing ?? true);
   const isRunning = pendingCount > 0;
   const isPaused = useConnection((state) => state.isPaused);
+  const moveMessage = useMoveMessage();
   const resuming = useConnection((state) => state.resuming);
   const isWorking = isRunning && online && !isPaused && !resuming;
   const isTyping = useTyping((state) => state.ids.length > 0);
@@ -694,99 +696,108 @@ export const ReviewEditor: React.FC = () => {
       >
         {/* Without the local server a change would go nowhere, so everything that makes one is off. */}
         <fieldset disabled={!online} className="contents">
-          <MoveStatus className="flex-shrink-0 px-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100" />
-          {isRunning && online && (isPaused || resuming) && (
-            <p
-              role="status"
-              className="flex-shrink-0 px-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
-            >
-              {resuming === 'unheard' ? text.resumeUnheard : isPaused ? text.paused : text.resumeTold}
-            </p>
-          )}
-          {isPreview && (
-            <p className="flex-shrink-0 px-[--side] py-3 text-sm text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
-              {(isSource
-                ? [text.sourceLines.replace('{count}', String(shown.length))]
-                : [
-                    text.previewLines.replace('{count}', String(cues.filter((cue) => !cue.deleted).length)),
-                    unprocessedCount > 0 && text.previewLeft.replace('{count}', String(unprocessedCount)),
-                    counts.check && text.savedOpen.replace('{count}', String(counts.check)),
-                  ]
-              )
-                .filter(Boolean)
-                .join(' ')}
-            </p>
-          )}
-          {/* Lines that wait for a decision explain themselves. */}
-          {group && group !== 'check' && (
-            <div className="flex-shrink-0 min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
-              <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.kinds[group].hint}</p>
-              {members.length > 0 && (
-                <SmoothButton
-                  onClick={() =>
-                    updateCues(
-                      groupIds.map((cue) => cue.id),
-                      (cue) => groupAction(cue, editKind!),
-                    )
-                  }
-                  className={barButton}
-                >
-                  {groupLabel.replace('{count}', String(groupIds.length))}
-                </SmoothButton>
-              )}
-            </div>
-          )}
-          {filter === 'undone' && (
-            <div className="flex-shrink-0 min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
-              <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.undoneHint}</p>
-              {shown.length > 0 && (
-                <SmoothButton onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
-                  {(query.trim() ? text.redoShown : text.redoGroup).replace('{count}', String(shown.length))}
-                </SmoothButton>
-              )}
-            </div>
-          )}
-          {filter === 'unprocessed' && shown.length > 0 && (
-            <div className="flex-shrink-0 min-h-[52px] px-[--side] py-2 flex items-center border-b border-slate-200 dark:border-slate-800">
-              <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
-                {isRunning ? text.unprocessedRunning : text.unprocessedHint}
+          <Strip id="moving">
+            {moveMessage && (
+              <p
+                role="status"
+                className="px-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
+              >
+                {moveMessage}
               </p>
-            </div>
-          )}
-          {isDeciding && checkTotal > 0 && (
-            <div className="flex-shrink-0 min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
-              <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
-                <span role="status" className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
-                  {text.decided.replace('{done}', String(checkDone)).replace('{total}', String(checkTotal))}
-                </span>
-                {checkDone < checkTotal && (
-                  <span className="hidden sm:inline ml-3">
-                    {!hasMedia ? text.reviewNeedsVideo : isReviewing ? text.reviewing : text.reviewHint}
-                  </span>
+            )}
+          </Strip>
+          <Strip id="paused">
+            {isRunning && online && (isPaused || resuming) && (
+              <p
+                role="status"
+                className="px-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
+              >
+                {resuming === 'unheard' ? text.resumeUnheard : isPaused ? text.paused : text.resumeTold}
+              </p>
+            )}
+          </Strip>
+          {/* One for all, as only one of them is there at a time. */}
+          <Strip id={filter}>
+            {isPreview ? (
+              <p className="px-[--side] py-3 text-sm text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+                {(isSource
+                  ? [text.sourceLines.replace('{count}', String(shown.length))]
+                  : [
+                      text.previewLines.replace('{count}', String(cues.filter((cue) => !cue.deleted).length)),
+                      unprocessedCount > 0 && text.previewLeft.replace('{count}', String(unprocessedCount)),
+                      counts.check && text.savedOpen.replace('{count}', String(counts.check)),
+                    ]
+                )
+                  .filter(Boolean)
+                  .join(' ')}
+              </p>
+            ) : group && group !== 'check' ? (
+              <div className="min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+                <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.kinds[group].hint}</p>
+                {members.length > 0 && (
+                  <SmoothButton
+                    onClick={() =>
+                      updateCues(
+                        groupIds.map((cue) => cue.id),
+                        (cue) => groupAction(cue, editKind!),
+                      )
+                    }
+                    className={barButton}
+                  >
+                    {groupLabel.replace('{count}', String(groupIds.length))}
+                  </SmoothButton>
                 )}
-              </p>
-              {canUndo && (
-                <button
-                  type="button"
-                  onClick={undoDecision}
-                  title={`${text.undoDecision} (${UNDO_KEYS})`}
-                  className={barButton}
-                >
-                  {text.undoDecision}
-                </button>
-              )}
-              {checkDone < checkTotal && !hasMedia && (
-                <button type="button" onClick={() => chooseVideo(true)} className={barButton}>
-                  {text.linkVideo}
-                </button>
-              )}
-              {checkDone < checkTotal && hasMedia && (
-                <SmoothButton onClick={isReviewing ? stopReview : () => startReview(currentId)} className={barButton}>
-                  {isReviewing ? text.stopReview : text.startReview}
-                </SmoothButton>
-              )}
-            </div>
-          )}
+              </div>
+            ) : filter === 'undone' ? (
+              <div className="min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+                <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.undoneHint}</p>
+                {shown.length > 0 && (
+                  <SmoothButton onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
+                    {(query.trim() ? text.redoShown : text.redoGroup).replace('{count}', String(shown.length))}
+                  </SmoothButton>
+                )}
+              </div>
+            ) : filter === 'unprocessed' && shown.length > 0 ? (
+              <div className="min-h-[52px] px-[--side] py-2 flex items-center border-b border-slate-200 dark:border-slate-800">
+                <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
+                  {isRunning ? text.unprocessedRunning : text.unprocessedHint}
+                </p>
+              </div>
+            ) : isDeciding && checkTotal > 0 ? (
+              <div className="min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+                <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
+                  <span role="status" className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
+                    {text.decided.replace('{done}', String(checkDone)).replace('{total}', String(checkTotal))}
+                  </span>
+                  {checkDone < checkTotal && (
+                    <span className="hidden sm:inline ml-3">
+                      {!hasMedia ? text.reviewNeedsVideo : isReviewing ? text.reviewing : text.reviewHint}
+                    </span>
+                  )}
+                </p>
+                {canUndo && (
+                  <button
+                    type="button"
+                    onClick={undoDecision}
+                    title={`${text.undoDecision} (${UNDO_KEYS})`}
+                    className={barButton}
+                  >
+                    {text.undoDecision}
+                  </button>
+                )}
+                {checkDone < checkTotal && !hasMedia && (
+                  <button type="button" onClick={() => chooseVideo(true)} className={barButton}>
+                    {text.linkVideo}
+                  </button>
+                )}
+                {checkDone < checkTotal && hasMedia && (
+                  <SmoothButton onClick={isReviewing ? stopReview : () => startReview(currentId)} className={barButton}>
+                    {isReviewing ? text.stopReview : text.startReview}
+                  </SmoothButton>
+                )}
+              </div>
+            ) : null}
+          </Strip>
           {/* With the video window open, the last lines can be scrolled out from under it. */}
           <div
             ref={scrollRef}

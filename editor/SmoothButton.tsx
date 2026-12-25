@@ -1,32 +1,36 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
- * A button is as wide as what it says. When that changes, the width moves there, so neither the button nor what is
- * beside it jumps. `content` stands for everything in it that has a width. Meanwhile the element has `data-resizing`.
+ * When its content changes, the element moves to its new width or height, so neither it nor what is beside it jumps.
+ * `content` stands for everything in it that has a size. Meanwhile the element has `data-resizing`.
  */
-export function useSmoothWidth(ref: React.RefObject<HTMLElement | null>, content: string) {
+function useSmoothSize(side: 'width' | 'height', ref: React.RefObject<HTMLElement | null>, content: string) {
   /** As last shown, also in the middle of a move or after the window was resized. */
-  const width = useRef(0);
+  const size = useRef(0);
   const animation = useRef<Animation | null>(null);
 
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
     const observer = new ResizeObserver(() => {
-      width.current = element.getBoundingClientRect().width;
+      size.current = element.getBoundingClientRect()[side];
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref]);
+  }, [ref, side]);
 
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const from = width.current;
+    const from = size.current;
     animation.current?.cancel();
-    const to = element.getBoundingClientRect().width;
+    const to = element.getBoundingClientRect()[side];
     if (!from || !to || Math.abs(from - to) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const move = element.animate({ width: [`${from}px`, `${to}px`] }, { duration: 200, easing: 'ease-out' });
+    const move = element.animate(
+      // A width cuts its text in its own way, see the call sites.
+      { [side]: [`${from}px`, `${to}px`], ...(side === 'height' && { overflow: ['clip', 'clip'] }) },
+      { duration: 200, easing: 'ease-out' },
+    );
     animation.current = move;
     // No "…" for the moment in which the text does not fit yet.
     element.dataset.resizing = '';
@@ -35,8 +39,15 @@ export function useSmoothWidth(ref: React.RefObject<HTMLElement | null>, content
       animation.current = null;
       delete element.dataset.resizing;
     };
-  }, [ref, content]);
+  }, [ref, side, content]);
 }
+
+/** A button is as wide as what it says. */
+export const useSmoothWidth = (ref: React.RefObject<HTMLElement | null>, content: string) =>
+  useSmoothSize('width', ref, content);
+
+export const useSmoothHeight = (ref: React.RefObject<HTMLElement | null>, content: string) =>
+  useSmoothSize('height', ref, content);
 
 interface SmoothButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   /** All that it says. */

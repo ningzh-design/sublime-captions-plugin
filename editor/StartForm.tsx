@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
 import { ChevronDownIcon } from '../components/ui/Icons';
+import { Fold } from './Fold';
 import { ToChatIcon } from './icons';
 import { TRANSLATION_LANGUAGES } from '../shared/languages';
 import { currentText, isUsersText, lineStates, switchMode, taskProgress } from '../domain/subtitle/cueOps';
@@ -202,31 +203,12 @@ export function planRun(cues: ReviewCue[], options: RunOptions) {
   };
 }
 
-/**
- * Rows of only one of the tasks. They stay in the page and fold away, so that the menu changes its height smoothly and
- * the rows below move along. Folded, they also take back the gap of the list (gap-2.5). The padding inside has room for
- * the focus ring, which would be cut otherwise.
- */
-const Fold: React.FC<{ isOpen: boolean; children: React.ReactNode }> = ({ isOpen, children }) => (
-  <div
-    inert={!isOpen}
-    data-fold={isOpen ? 'open' : 'closed'}
-    className={`-mx-1 grid transition-[grid-template-rows,margin,opacity,visibility] duration-200 ease-out ${
-      isOpen ? 'grid-rows-[1fr] -my-1' : 'grid-rows-[0fr] -mt-2.5 opacity-0 invisible'
-    }`}
-  >
-    <div className="min-h-0 overflow-hidden">
-      <div className="p-1 flex flex-col gap-2.5">{children}</div>
-    </div>
-  </div>
-);
-
 /** A remark that not both tasks have. While it folds away, it still says what it said. */
 const Note: React.FC<{ children: string | false }> = ({ children }) => {
   const [shown, setShown] = useState(children);
   if (children && children !== shown) setShown(children);
   return (
-    <Fold isOpen={Boolean(children)}>
+    <Fold isRow isOpen={Boolean(children)}>
       <p className={labelClasses}>{children || shown}</p>
     </Fold>
   );
@@ -261,7 +243,7 @@ export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, i
           ]}
           onChange={(value) => set({ processingMode: value as RunOptions['processingMode'] })}
         />
-        <Fold isOpen={isTranslation}>
+        <Fold isRow isOpen={isTranslation}>
           <Select
             label={text.targetLanguageLabel}
             value={targetLanguage === 'zh' && uiLanguage === 'tw' ? TRADITIONAL : targetLanguage}
@@ -302,7 +284,7 @@ export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, i
           ]}
           onChange={(value) => set({ punctuationMode: value as RunOptions['punctuationMode'] })}
         />
-        <Fold isOpen={!isTranslation}>
+        <Fold isRow isOpen={!isTranslation}>
           <Switch
             label={text.removeFillers}
             checked={!options.keepFillers}

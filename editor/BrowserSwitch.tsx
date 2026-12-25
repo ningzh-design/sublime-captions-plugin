@@ -30,21 +30,23 @@ export const BrowserSwitch: React.FC = () => {
 };
 
 /** How the move goes on, until the other browser has the editor. */
-export const MoveStatus: React.FC<{ className?: string }> = ({ className }) => {
+export function useMoveMessage() {
   const text = useText();
   const moving = useConnection((state) => state.moving);
-  if (!moving) return null;
   return (
-    <p role="status" className={className}>
-      {
-        {
-          opening: text.movingOut,
-          told: text.movingIn,
-          unheard: text.movingUnheard,
-          failed: text.moveFailed,
-        }[moving]
-      }
-    </p>
+    moving &&
+    { opening: text.movingOut, told: text.movingIn, unheard: text.movingUnheard, failed: text.moveFailed }[moving]
+  );
+}
+
+export const MoveStatus: React.FC<{ className?: string }> = ({ className }) => {
+  const message = useMoveMessage();
+  return (
+    message && (
+      <p role="status" className={className}>
+        {message}
+      </p>
+    )
   );
 };
 

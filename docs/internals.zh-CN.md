@@ -40,7 +40,7 @@ AI 客户端 ──MCP (stdio)── 本地服务 ──HTTP (127.0.0.1)── �
 - **减少动态效果：** 系统开启时直接切换。CSS 过渡由 `styles.css` 统一处理，用 `animate()` 时要自己判断。
 - **收起的内容：** 用 `inert` 和 `invisible`，键盘和读屏软件都到不了。
 - **不加动画的地方：** 筛选、搜索和 AI 结果成批更新列表；跟随视频的滚动和字幕；拖动。这些要快，或者本身就在动。单行可以有动画，但不能让上千行的列表变慢，也不能让正在编辑的文字移动位置。
-- **现成的做法：** 浮在页面上的菜单、面板和提示条用 `styles.css` 的 `appear` 和 `usePresence.ts`（关闭后多留 200 毫秒淡出，同时标为 `inert`），对话框自带；`Thumb.tsx` 让选中的底块滑动，`StartForm.tsx` 的 `Fold` 展开和收起几行，`SmoothButton.tsx` 的 `useSmoothWidth` 让按钮宽度随文字变化。
+- **现成的做法：** 浮在页面上的菜单、面板和提示条用 `styles.css` 的 `appear` 和 `usePresence.ts`（关闭后多留 200 毫秒淡出，同时标为 `inert`），对话框自带；`Thumb.tsx` 让选中的底块滑动，`Fold.tsx` 的 `Fold` 展开和收起页面里的一段，`Strip` 是列表上方的说明条，`SmoothButton.tsx` 的 `useSmoothWidth` 和 `useSmoothHeight` 让宽度、高度随内容变化。
 
 ## 数据
 
