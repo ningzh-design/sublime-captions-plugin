@@ -1213,6 +1213,80 @@ describe('Editor: reviewing', () => {
     assert.deepEqual(moved, []);
     assert.deepEqual(proofread.page.problems, []);
   });
+  it('lines the choices up with their label and with the results of other lines', async () => {
+    const texts = ['helo there', 'for the visa', 'he goes at noon', 'fine'];
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(texts)) });
+    await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ({ id, text }) =>
+      id === 1
+        ? 'hello there'
+        : id === 2
+          ? { text, check: { reason: 'Why 2?', options: ['for the interview', 'for the view'] } }
+          : id === 3
+            ? { text: 'he went at noon', check: { reason: 'Why 3?', options: ['he goes at one'] } }
+            : text,
+    );
+    const page = await openEditor(ai);
+    const { ui } = page;
+    await ui.row(1).waitFor();
+    await ui.closeRunMenu();
+    /** Left edge and middle of the first letter that shows of a text. */
+    const letter = (locator) =>
+      locator.evaluate((element) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (node.parentElement.closest('.sr-only, kbd') || !node.data.trim()) node = walker.nextNode();
+        const range = document.createRange();
+        range.setStart(node, 0);
+        range.setEnd(node, 1);
+        const { left, top, height } = range.getBoundingClientRect();
+        return { left, middle: top + height / 2 };
+      });
+    const near = (one, other, name) => assert.ok(Math.abs(one - other) <= 1.5, `${name}: ${one}, ${other}`);
+    for (const [width, size] of [
+      [1700, 1],
+      [1280, 1.3],
+      [900, 1],
+      [700, 1],
+      [390, 1],
+    ]) {
+      await page.setViewportSize({ width, height: 860 });
+      await page.evaluate((value) => document.documentElement.style.setProperty('--text-size', value), size);
+      const result = await letter(ui.row(1).locator('ins').first());
+      for (const id of [2, 3]) {
+        const name = `line ${id}, ${width} wide`;
+        const group = ui.row(id).getByRole('group');
+        const label = await group.getByText('Alternative', { exact: true }).first().boundingBox();
+        const choices = await group.locator('[data-choice]').all();
+        assert.equal(choices.length, 3);
+        assert.deepEqual(await group.locator('kbd').allInnerTexts(), ['1', '2', '3']);
+        const letters = await Promise.all(choices.map(letter));
+        // Letters have a little room at their side, unlike the label.
+        for (const { left } of letters) near(left, label.x, `${name}, label and text`);
+        const box = await choices[0].boundingBox();
+        const checkbox = await ui.row(id).locator('button').first().boundingBox();
+        assert.ok(box.x >= checkbox.x + checkbox.width - 8, `${name}: the checkbox is too close`);
+        // With less room, a row with more buttons has narrower columns.
+        if (width >= 1100) near(letters[0].left, result.left, `${name}, text and result`);
+        if (width >= 900) {
+          const original = await letter(ui.row(id).locator('.line-text').first());
+          near(letters[0].middle, original.middle, `${name}, text and original`);
+        }
+        // Its text and its number stay where they are while a wording is edited.
+        await ui.row(id).hover();
+        await ui.button('Edit this wording', ui.row(id)).first().click();
+        const field = ui.row(id).locator('textarea');
+        const [{ x, y }, number] = await Promise.all([field.boundingBox(), group.locator('kbd').first().boundingBox()]);
+        near(x + 9 * size, letters[0].left, `${name}, field`);
+        near(y, box.y, `${name}, top of the field`);
+        await page.keyboard.press('Escape');
+        await field.waitFor({ state: 'detached' });
+        assert.ok(number.x + 7 <= x, `${name}: the number touches the field`);
+        near(number.y, (await group.locator('kbd').first().boundingBox()).y, `${name}, number`);
+      }
+    }
+    assert.deepEqual(page.problems, []);
+  });
   it('shows one kind of change, and undoes and reapplies all of it', async () => {
     const { ai, page, ui } = await start();
     await ui.filter(/^Changed/);

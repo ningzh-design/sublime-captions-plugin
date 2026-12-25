@@ -8,6 +8,7 @@ import { goTo } from './review';
 import { useEditorStore, type Inserting } from './store';
 import { removeLine, saveLine, useConnection } from './sync';
 import { useText } from './text';
+import { textFieldClasses } from './LineEditor';
 import { useTimeFields } from './useTimeFields';
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -145,18 +146,20 @@ export const InsertRow: React.FC = () => {
           )}
         </div>
 
-        <textarea
-          className="w-full bg-white dark:bg-slate-950 border-2 border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-slate-100 line-text text-sm sm:text-base leading-relaxed"
-          value={inserting.text}
-          aria-label={text.newLinePlaceholder}
-          placeholder={text.newLinePlaceholder}
-          onChange={(event) => change({ text: event.target.value })}
-          onKeyDown={onKeyDown}
-          // Focus follows the user's explicit "add a line" action.
-          // eslint-disable-next-line jsx-a11y/no-autofocus
-          autoFocus
-          rows={2}
-        />
+        <div className="line-text text-sm sm:text-base font-medium leading-normal">
+          <textarea
+            className={`${textFieldClasses} placeholder:font-normal`}
+            value={inserting.text}
+            aria-label={text.newLinePlaceholder}
+            placeholder={text.newLinePlaceholder}
+            onChange={(event) => change({ text: event.target.value })}
+            onKeyDown={onKeyDown}
+            // Focus follows the user's explicit "add a line" action.
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
+            rows={2}
+          />
+        </div>
 
         {failure && (
           <p role="alert" className="pb-1 text-l5 text-red-700 dark:text-red-400">
@@ -164,7 +167,7 @@ export const InsertRow: React.FC = () => {
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-2 pb-1">
+        <div className="flex flex-wrap items-center gap-2 pt-1 pb-1">
           <EditButton variant="filled" keys={SAVE_KEYS} onClick={save} disabled={!canSave}>
             {isNew ? text.addBtn : text.saveBtn}
           </EditButton>

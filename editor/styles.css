@@ -81,6 +81,14 @@
   zoom: 2;
 }
 
+/* The label over the choices of a line stands beside the time, so the first choice is level with the original. With less
+   room, the fields for the times need that place while the line is edited. */
+@container lines (min-width: 820px) {
+  .line-list .choices {
+    margin-top: -26px;
+  }
+}
+
 /* The size chosen in the settings panel. It scales what fits the room, so the text still adapts to the window. */
 .line-list .line-text {
   zoom: var(--text-size, 1);

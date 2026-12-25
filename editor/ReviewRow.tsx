@@ -16,6 +16,7 @@ import { TypewriterText } from '../features/workspace/components/TypewriterText'
 import { currentText } from '../domain/subtitle/cueOps';
 import { editorActions, useEditorStore } from './store';
 import { ContextLine } from './ContextLine';
+import { ChoicesIcon } from './icons';
 import { LineEditor } from './LineEditor';
 import {
   changeOf,
@@ -138,8 +139,10 @@ const ChoiceText: React.FC<{ segments: Segment[] }> = ({ segments }) =>
 
 interface ChoiceBoxProps {
   choice: Choice;
-  /** The key that takes it, where the number keys work. */
-  number?: number;
+  /** Its place in the list. Where the number keys work, it is also the key that takes it. */
+  number: number;
+  /** The row is grey itself while its line plays. */
+  isOnGrey: boolean;
   disabled: boolean;
   onChoose: () => void;
   onEdit: () => void;
@@ -147,68 +150,60 @@ interface ChoiceBoxProps {
   children: React.ReactNode;
 }
 
-const choiceClasses =
-  'bg-white dark:bg-slate-900 enabled:hover:bg-slate-50 dark:enabled:hover:bg-slate-800 text-left text-slate-900 dark:text-slate-100 rounded-[16px] disabled:opacity-60 transition-colors';
+// The number hangs left of the line that the label, the wordings and the results of other rows start on.
+const numberClasses =
+  'w-[19px] flex-shrink-0 font-sans text-l4 font-medium tabular-nums text-slate-600 dark:text-slate-400';
 
 /**
- * One choice. A press takes it; the pencil opens it for changes, as a wording is often only nearly right. Where it comes
- * from stands in a gap of the border, like the label of a text field, and the pencil on the border, so that the wording
- * has the whole width.
+ * One choice. A press takes it; the pencil opens it for changes, as a wording is often only nearly right. Grey ground
+ * means that it can be pressed, white with a border that it can be typed in. The edges are those of the text field that
+ * takes its place, so nothing moves.
  */
-const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoose, onEdit, children }) => {
+const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, isOnGrey, disabled, onChoose, onEdit, children }) => {
   const text = useText();
   // The original stands beside the choices, so its text is not repeated: that would look like a change.
-  if (choice.source === 'original')
-    return (
-      <button
-        type="button"
-        data-choice
-        disabled={disabled}
-        onClick={onChoose}
-        className={`${choiceClasses} self-start flex items-baseline gap-1 px-4 py-1 border border-slate-500 enabled:hover:border-amber-500 dark:enabled:hover:border-amber-400 text-sm font-medium`}
-      >
-        {number !== undefined && (
-          <kbd
-            aria-hidden="true"
-            className="font-sans text-l4 font-normal text-slate-500 dark:text-slate-400 tabular-nums"
-          >
-            {number}
-          </kbd>
-        )}
-        {text.keepOriginal}
-      </button>
-    );
-  const source = text.choices[choice.source];
+  const isOriginal = choice.source === 'original';
+  const ground = isOnGrey
+    ? 'bg-slate-200 enabled:hover:bg-slate-300 dark:bg-slate-700 dark:enabled:hover:bg-slate-600'
+    : 'bg-slate-200/60 enabled:hover:bg-slate-300/75 dark:bg-slate-700/60 dark:enabled:hover:bg-slate-600/80';
   return (
-    <div className="group/choice relative">
+    <div className="group/choice relative -ml-6 -mr-[9px]">
       <button
         type="button"
         data-choice
         disabled={disabled}
         onClick={onChoose}
-        className={`${choiceClasses} peer block w-full px-4 pt-2 pb-1.5 line-text text-sm sm:text-base font-medium`}
+        className={`flex items-baseline w-full py-[3px] pl-[5px] ${isOriginal ? 'pr-2' : 'pr-8'} rounded-md text-left text-slate-900 dark:text-slate-100 disabled:opacity-60 transition-colors ${ground}`}
       >
-        <span className="sr-only">{source}: </span>
-        {children}
+        <kbd aria-hidden="true" className={numberClasses}>
+          {number}
+        </kbd>
+        <span className={`min-w-0 line-text text-sm sm:text-base ${isOriginal ? '' : 'font-medium'}`}>
+          {choice.source === 'original' ? (
+            text.keepOriginal
+          ) : (
+            <>
+              <span className="sr-only">{text.choices[choice.source]}: </span>
+              {children}
+              {choice.source === 'ai' && (
+                <span
+                  aria-hidden="true"
+                  className="ml-2 text-l7 font-normal text-slate-600 dark:text-slate-400 whitespace-nowrap"
+                >
+                  {text.choices.ai}
+                </span>
+              )}
+            </>
+          )}
+        </span>
       </button>
-      {/* Only a fieldset leaves a gap in its border for a label, on any background. */}
-      <fieldset
-        aria-hidden="true"
-        className={`absolute inset-x-0 bottom-0 -top-2 min-w-0 px-3 rounded-[16px] border border-slate-500 peer-enabled:peer-hover:border-amber-500 dark:peer-enabled:peer-hover:border-amber-400 pointer-events-none transition-colors ${disabled ? 'opacity-60' : ''}`}
-      >
-        <legend className="px-1 text-l4 leading-4 text-slate-500 dark:text-slate-400 tabular-nums">
-          {number !== undefined && <kbd className="mr-[3px] font-sans">{number}</kbd>}
-          {source}
-        </legend>
-      </fieldset>
-      {/* Drawn small to keep off the wording; its ::before takes presses 32px wide. */}
-      {!disabled && (
+      {!isOriginal && !disabled && (
         <IconButton
           label={text.editChoice}
           onClick={onEdit}
-          className="absolute -top-3 right-4 w-6 h-6 before:absolute before:-inset-[5px] before:rounded-full flex items-center justify-center rounded-full border border-slate-500 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-700 dark:hover:border-slate-300 transition [@media(hover:hover)]:opacity-0 group-hover/choice:opacity-100 group-has-[:focus-visible]/choice:opacity-100"
+          className={`absolute top-1/2 right-0.5 -translate-y-1/2 ${actionClasses} [@media(hover:hover)]:opacity-0 group-hover/choice:opacity-100 group-has-[:focus-visible]/choice:opacity-100`}
         >
-          <PencilIcon className="w-3 h-3" />
+          <PencilIcon className="w-3 h-3 m-0.5" />
         </IconButton>
       )}
     </div>
@@ -395,7 +390,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
               </IconButton>
             )}
           </div>
-          {editText === null && !typing && !reverted && quietKinds.length > 0 && (
+          {editText === null && !typing && !reverted && !needsCheck && quietKinds.length > 0 && (
             <span className="min-w-0 flex items-center gap-1.5 overflow-hidden opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 transition-opacity">
               {quietKinds.map((item) => (
                 <Badge
@@ -436,19 +431,30 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
           {editText !== null && !isEditedLeft && !isChoiceEdited ? (
             <LineEditor cue={cue} value={editText} timesSlot={timesSlot} textClassName={resultClasses} />
           ) : needsCheck ? (
-            <div
-              role="group"
-              aria-label={text.kinds.check.label}
-              className="pt-1.5 max-[479px]:pt-3 flex flex-col gap-3"
-            >
+            <div role="group" aria-label={text.kinds.check.label} className="choices flex flex-col gap-1.5 max-md:pl-6">
+              {/* As the label over a result, but always there: nothing has been decided yet. The first wording follows
+                  as close as the text of a row follows its time. */}
+              <span className="flex items-center h-[26px] -mb-[9px]">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-l7 font-medium whitespace-nowrap ${MARKS.check.tint}`}
+                >
+                  <ChoicesIcon className="w-2.5 h-2.5 flex-shrink-0" />
+                  {text.choices.other}
+                </span>
+              </span>
               {choices.map((choice, index) =>
                 editText !== null && choice.text === editedWording ? (
-                  <div key={choice.text} className="[&>*>:not(:first-child)]:mx-4">
+                  <div key={choice.text} className="relative pt-[3px]">
+                    {/* The invisible letter gives the number the same baseline as beside a wording. */}
+                    <span aria-hidden="true" className="absolute -left-[19px] flex items-baseline">
+                      <kbd className={numberClasses}>{index + 1}</kbd>
+                      <span className="invisible w-0 line-text text-sm sm:text-base">0</span>
+                    </span>
                     <LineEditor
                       cue={cue}
                       value={editText}
                       timesSlot={timesSlot}
-                      textClassName={`px-4 pt-2 ${resultClasses}`}
+                      textClassName={resultClasses}
                       isChoice={editedChoice !== undefined}
                     />
                   </div>
@@ -456,7 +462,8 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
                   <ChoiceBox
                     key={choice.text}
                     choice={choice}
-                    number={isListed ? index + 1 : undefined}
+                    number={index + 1}
+                    isOnGrey={isActive}
                     // Another choice would throw away what is being typed.
                     disabled={isEditing}
                     onChoose={() => choose(cue, choice)}

@@ -31,6 +31,8 @@ export const ClockIcon = icon('M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'
 export const StartMarkIcon = icon('M9 4H4v16h5M12 8v8l7-4Z');
 export const EndMarkIcon = icon('M15 4h5v16h-5M12 8v8l-7-4Z');
 export const SwapIcon = icon('M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5');
+/** A list with one item ticked: wordings to choose from. */
+export const ChoicesIcon = icon('M11 6h10M11 12h10M11 18h10M3 6l1.5 1.5L7.5 4.5M4.5 12h.01M4.5 18h.01', 2.5);
 export const ScissorsIcon = icon(
   'M8.6 8.1 20 19M8.6 15.9 20 5M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm0 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
 );

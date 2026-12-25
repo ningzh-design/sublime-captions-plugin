@@ -15,6 +15,10 @@ const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const REPLAY_KEYS = IS_MAC ? '⌥↵' : 'Alt+Enter';
 const SAVE_KEYS = IS_MAC ? '⌘↵' : 'Ctrl+Enter';
 
+/** A field for the text of a line. It takes the font from around it, and its edges lie outside of the text. */
+export const textFieldClasses =
+  'block w-[calc(100%+18px)] max-w-none -mx-[9px] -mt-[3px] px-2 py-0.5 border border-slate-300 dark:border-slate-600 rounded-md [field-sizing:content] resize-none bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus-visible:-outline-offset-1';
+
 interface LineEditorProps {
   cue: ReviewCue;
   value: string;
@@ -94,7 +98,7 @@ export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, timesSlot, t
         <textarea
           // It has the font of the text it replaces, and its edges lie outside of that text: nothing moves as it opens.
           // As tall as its text, where the browser can do that.
-          className="block w-[calc(100%+18px)] max-w-none -mx-[9px] -mt-[3px] px-2 py-0.5 border border-slate-300 dark:border-slate-600 rounded-md [field-sizing:content] resize-none bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus-visible:-outline-offset-1"
+          className={textFieldClasses}
           value={value}
           aria-label={`${text.actionEdit} #${cue.id}`}
           onChange={(event) => actions.changeEditText(event.target.value)}
