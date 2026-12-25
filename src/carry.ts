@@ -2,7 +2,7 @@ import { currentText, hasTranslation, settleRun } from '../domain/subtitle/cueOp
 import type { Cue } from '../domain/subtitle/model';
 import { labelOf, seconds, type ReviewCue } from './changes';
 import { matchLines } from './match';
-import { placed, withLabels, withoutDrawings, type SavedSession, type SessionData } from './session';
+import { inOrder, placed, withLabels, withoutDrawings, type SavedSession, type SessionData } from './session';
 
 /** What became of the work on an earlier export of the same subtitles. */
 export interface Carried {
@@ -26,6 +26,12 @@ const isWorkedOn = (cue: ReviewCue) =>
 const isUsersWork = (cue: Cue) =>
   !cue.deleted && currentText(cue) !== cue.source && stagesOf(cue).some(({ edited }) => edited !== undefined);
 
+/** The user changed when the line is shown, and the new export has not. */
+const keepsTimes = ({ fileTimes }: ReviewCue, cue: Cue) =>
+  fileTimes !== undefined && fileTimes.start === cue.start && fileTimes.end === cue.end;
+/** What the new file is compared with. */
+const fileStartOf = (cue: ReviewCue) => seconds(cue.fileTimes?.start ?? cue.start);
+
 const timeOf = (value: number) => {
   const total = Math.max(0, Math.round(value * 1000));
   const pad = (part: number, length = 2) => String(part).padStart(length, '0');
@@ -34,8 +40,9 @@ const timeOf = (value: number) => {
 };
 
 /**
- * Brings the work on an earlier export over to a new one, line by line where the text is the same. Times, order and
- * the lines there are always come from the new file. Null when the two have too little in common.
+ * Brings the work on an earlier export over to a new one, line by line where the text is the same. Order and the
+ * lines there are always come from the new file, and so do times, unless the user changed those of a line and the new
+ * file still has the earlier ones. Null when the two have too little in common.
  */
 export function carryOver(draft: SavedSession, fresh: SessionData): { data: SessionData; carried: Carried } | null {
   const earlier = withoutDrawings(draft);
@@ -73,7 +80,10 @@ export function carryOver(draft: SavedSession, fresh: SessionData): { data: Sess
     const old = fromFile[at];
     newByOld.set(old.id, cue);
     taken.add(old.id);
-    if (!isWorkedOn(old)) return cue;
+    if (!isWorkedOn(old)) {
+      if (keepsTimes(old, cue)) lines++;
+      return cue;
+    }
     lines++;
     if (!isResult) {
       const { deleted, revision, history, check } = old;
@@ -83,6 +93,14 @@ export function carryOver(draft: SavedSession, fresh: SessionData): { data: Sess
     return { ...cue, revision, ...(old.check && { check: old.check }) };
   });
 
+  for (const old of fromFile) {
+    const cue = newByOld.get(old.id);
+    const now = cue && cues.find(({ id }) => id === cue.id);
+    if (!now || !keepsTimes(old, cue)) continue;
+    const { start, end, fileTimes } = old;
+    cues = inOrder(cues, { ...now, start, end, fileTimes } as ReviewCue, fresh.document.format);
+  }
+
   const lost = fromFile.filter((cue) => !taken.has(cue.id) && isUsersWork(cue));
   let nextId = cues.reduce((max, cue) => Math.max(max, cue.id), 0) + 1;
   before.forEach((cue, index) => {
@@ -90,7 +108,7 @@ export function carryOver(draft: SavedSession, fresh: SessionData): { data: Sess
     // It moves with the line before it, or else with the one after it.
     const isAnchor = (item: ReviewCue) => newByOld.has(item.id);
     const neighbour = before.slice(0, index).reverse().find(isAnchor) ?? before.slice(index + 1).find(isAnchor);
-    const shift = neighbour ? seconds(newByOld.get(neighbour.id)!.start) - seconds(neighbour.start) : 0;
+    const shift = neighbour ? seconds(newByOld.get(neighbour.id)!.start) - fileStartOf(neighbour) : 0;
     const [start, end] = [seconds(cue.start) + shift, seconds(cue.end) + shift];
     // The new export may have what was missing.
     const isThere = fresh.cues.some(

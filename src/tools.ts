@@ -46,7 +46,7 @@ const lineOf = <T extends z.ZodRawShape>(shape: T) =>
     error: (issue) =>
       issue.code === 'unrecognized_keys'
         ? `Nothing was changed. Unknown: ${issue.keys.join(', ')}. Only the text of a line can be changed here, not its start or end: ` +
-          'tell the user that the times have to be changed in the tool that made the subtitles. Lines the user added have times they can change in the editor.'
+          'tell the user that they can change the times in the editor, with a click on the time of a line.'
         : undefined,
   });
 
@@ -150,7 +150,7 @@ const describeCarried = ({ lines, left, lost }: Carried) => ({
 
 const PROBLEMS_HELP =
   'Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. ' +
-  'Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times.';
+  'Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times. The user can, with a click on the time of a line in the editor.';
 const MAX_PROBLEM_IDS = 50;
 
 const describeProblems = (problems: Problems) => {

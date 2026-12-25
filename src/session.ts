@@ -5,14 +5,14 @@ import { decodeSubtitleBytes } from '../domain/subtitle/encoding';
 import { parseSubtitleFile, serializeSubtitleFile } from '../domain/subtitle/formats';
 import { parseAss, replaceAssText, stripAssText } from '../domain/subtitle/formats/ass';
 import { postProcessPunctuation } from '../domain/subtitle/punctuation';
-import { createCue, type Cue, type SubtitleDocument } from '../domain/subtitle/model';
+import { createCue, type Cue, type SubtitleDocument, type SubtitleFormat } from '../domain/subtitle/model';
 import type { SaveWarning } from './messages';
 import { UserError } from './errors';
 import { linesOf } from './glossary';
 import { DEFAULT_FRAME, toAfterEffects, toFcpxml, withoutMarkup, type VideoFrame } from './handoff';
 import { formatsFor, isHandoff, versionName, versionsOf, versionText, type SaveFormat, type Version } from './versions';
 import { findProblems, type Problems } from './problems';
-import { changeOf, readableLength, seconds, type Check, type ReviewCue } from './changes';
+import { changeOf, readableLength, seconds, withTimesOf, type Check, type ReviewCue, type Times } from './changes';
 import {
   applyResults,
   currentText,
@@ -211,7 +211,14 @@ export class CaptionSession {
     if (selectedIds) this.selectedIds = selectedIds;
     if (!cues) return;
     const changed = new Map(cues.map((cue) => [cue.id, cue]));
-    this.data = { ...this.data, cues: this.data.cues.map((cue) => changed.get(cue.id) ?? cue) };
+    // Times change only through `changeTimes`: an edit from a tab that is behind must not take them back.
+    this.data = {
+      ...this.data,
+      cues: this.data.cues.map((cue) => {
+        const edited = changed.get(cue.id);
+        return edited ? withTimesOf(cue, edited) : cue;
+      }),
+    };
   }
 
   get stoppedIds(): number[] {
@@ -251,7 +258,7 @@ export class CaptionSession {
       const isTouched = cue.deleted !== left.deleted || currentText(cue) !== currentText(left);
       if (isTouched || cue.deleted) return cue;
       this.pending.add(cue.id);
-      return { ...queued, revision: { ...queued.revision, status: 'queued' as const } };
+      return withTimesOf(cue, { ...queued, revision: { ...queued.revision, status: 'queued' as const } });
     });
     this.data = { ...this.data, cues };
     this.stopped.clear();
@@ -420,7 +427,24 @@ export class CaptionSession {
     return id;
   }
 
-  /** Changes the text and the time of an added line. The lines of the file keep their time. */
+  /** Changes when a line of the file starts and ends. The file's own times are kept, to go back to. */
+  changeTimes(id: number, times: Times) {
+    const { cues, document } = this.data;
+    const cue: ReviewCue | undefined = cues.find((item) => item.id === id);
+    if (!cue) throw new Error(`Unknown line ids: ${id}`);
+    if (cue.added) throw new Error(`Line ${id} was added, and is changed with its text.`);
+    this.checkTimes(times);
+    const { fileTimes = { start: cue.start, end: cue.end }, ...rest } = cue;
+    // ASS files have no thousandths. The times of the file itself are taken as they are.
+    const exact = (time: string) => (document.format === 'ass' ? time.replace(/\d$/, '0') : time);
+    const isBack = times.start === fileTimes.start && times.end === fileTimes.end;
+    const next = isBack ? fileTimes : { start: exact(times.start), end: exact(times.end) };
+    this.checkTimes(next);
+    const changed: ReviewCue = { ...rest, ...next, ...(!isBack && { fileTimes }) };
+    this.data = { ...this.data, cues: withLabels(inOrder(cues, changed, document.format)) };
+  }
+
+  /** Changes the text and the time of an added line. */
   changeLine(id: number, line: NewLine) {
     const { start, end, text } = this.checked(line);
     const cue = this.added(id);
@@ -451,11 +475,15 @@ export class CaptionSession {
     // A Dialogue line of an ASS file has a style and a layer, which a new line would have to take from somewhere.
     if (this.data.document.format === 'ass')
       throw new UserError('noAssLines', 'Lines cannot be added to ASS files yet.');
+    this.checkTimes({ start, end });
+    if (!text.trim()) throw new UserError('noText', 'The line has no text.');
+    return { start, end, text: text.trim() };
+  }
+
+  private checkTimes({ start, end }: Times) {
     if (!TIME.test(start) || !TIME.test(end))
       throw new UserError('timeInvalid', 'Times are written like 00:01:02,500.');
     if (seconds(end) <= seconds(start)) throw new UserError('timeOrder', 'The line has to end after it starts.');
-    if (!text.trim()) throw new UserError('noText', 'The line has no text.');
-    return { start, end, text: text.trim() };
   }
 
   cuesById(ids: Iterable<number>): Cue[] {
@@ -464,7 +492,9 @@ export class CaptionSession {
   }
 
   get changedCount(): number {
-    return this.data.cues.filter((cue) => cue.deleted || currentText(cue) !== cue.source || isModified(cue)).length;
+    return this.data.cues.filter(
+      (cue: ReviewCue) => cue.deleted || cue.fileTimes || currentText(cue) !== cue.source || isModified(cue),
+    ).length;
   }
 
   /** Lines waiting for the user's decision. */
@@ -544,6 +574,18 @@ export function placed(cues: Cue[], cue: Cue): Cue[] {
   const index = cues.findIndex((item) => seconds(item.start) > seconds(cue.start));
   const at = index === -1 ? cues.length : index;
   return [...cues.slice(0, at), cue, ...cues.slice(at)];
+}
+
+/**
+ * Puts a line with new times in its place. It moves only when it has passed a line beside it. ASS events may be in any
+ * order, and a file that is not in the order of time, such as one language after the other, keeps its own.
+ */
+export function inOrder(cues: Cue[], changed: Cue, format: SubtitleFormat): Cue[] {
+  const isSorted = (list: Cue[]) =>
+    list.every((cue, index) => index === 0 || seconds(list[index - 1].start) <= seconds(cue.start));
+  const inPlace = cues.map((cue) => (cue.id === changed.id ? changed : cue));
+  const others = cues.filter((cue) => cue.id !== changed.id);
+  return format === 'ass' || isSorted(inPlace) || !isSorted(others) ? inPlace : placed(others, changed);
 }
 
 /** A new result replaces what was asked about the previous one. */

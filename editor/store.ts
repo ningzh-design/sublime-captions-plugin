@@ -34,6 +34,9 @@ interface EditorState extends Omit<SessionData, 'document'> {
   /** A line being added, or an added line being changed. It is no line of the list until it is saved. */
   inserting: Inserting | null;
 
+  /** The line whose times are being changed. */
+  timingId: number | null;
+
   /** Replaces the open file, with nothing selected or being edited. */
   open: (data: SessionData) => void;
   setSelectedIds: (action: SetStateAction<Set<number>>) => void;
@@ -54,9 +57,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   selectedIds: new Set(),
   editing: null,
   inserting: null,
+  timingId: null,
 
   open: ({ document, cues, context }) =>
-    set({ document, cues, context, selectedIds: new Set(), editing: null, inserting: null }),
+    set({ document, cues, context, selectedIds: new Set(), editing: null, inserting: null, timingId: null }),
 
   setSelectedIds: (action) =>
     set((state) => ({ selectedIds: typeof action === 'function' ? action(state.selectedIds) : action })),

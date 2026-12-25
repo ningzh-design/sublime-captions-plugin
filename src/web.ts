@@ -59,6 +59,8 @@ async function readJson<T>(request: IncomingMessage): Promise<T> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 
+const timesRequest = z.object({ id: z.number().int(), start: z.string().max(20), end: z.string().max(20) });
+
 /** Without `id` a line is added; with `id` and `line` an added line is changed, with `id` alone it is taken out. */
 const lineRequest = z
   .object({
@@ -243,6 +245,11 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
       case 'POST /api/line': {
         const edit = lineRequest.parse(await readJson(request));
         return json(response, 200, studio.editAdded(url.searchParams.get('session') ?? '', edit));
+      }
+      case 'POST /api/times': {
+        const edit = timesRequest.parse(await readJson(request));
+        studio.changeTimes(url.searchParams.get('session') ?? '', edit);
+        return json(response, 200, {});
       }
       case 'POST /api/drop-notes': {
         const { drop } = z.object({ drop: z.enum(['terms', 'wishes']) }).parse(await readJson(request));

@@ -20,7 +20,20 @@ export interface Added {
   label: string;
 }
 
-export type ReviewCue = Cue & { check?: Check; added?: Added };
+/** The start and the end of a line, as `00:01:02,500`. */
+export interface Times {
+  start: string;
+  end: string;
+}
+
+/** `fileTimes` are those of the file, for a line whose times the user changed. */
+export type ReviewCue = Cue & { check?: Check; added?: Added; fileTimes?: Times };
+
+/** `edited` with the times `cue` has now. */
+export function withTimesOf(cue: ReviewCue, edited: ReviewCue): ReviewCue {
+  const { fileTimes: _before, ...rest } = edited;
+  return { ...rest, start: cue.start, end: cue.end, ...(cue.fileTimes && { fileTimes: cue.fileTimes }) };
+}
 
 /** What a line is called: its number in the file, or `37a` for one added after line 37. */
 export const labelOf = (cue: ReviewCue): string => cue.added?.label ?? String(cue.id);

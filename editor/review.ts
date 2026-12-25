@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { currentText, editCue } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import { isTyped, useEditorStore, type Inserting } from './store';
-import { changeOf, keepCue, revertCue, seconds, type ReviewCue } from '../src/changes';
+import { changeOf, keepCue, revertCue, seconds, withTimesOf, type ReviewCue } from '../src/changes';
 import { estimateEnd, formatTime } from './lineTime';
 import { isWaiting, nextWaiting, playLine, usePlayer } from './player';
 import { updateCues, useConnection } from './sync';
@@ -157,7 +157,8 @@ export function undoDecision() {
   const { before, after } = last;
   const cue = useEditorStore.getState().cues.find((item) => item.id === before.id);
   if (!cue || cue.deleted !== after.deleted || currentText(cue) !== currentText(after)) return undoDecision();
-  updateCues([before.id], () => before);
+  // Only the decision: the times may have been changed since.
+  updateCues([before.id], (now) => withTimesOf(now, before));
   if (usePlayer.getState().isReviewing) playLine(before);
   goTo(before.id);
 }

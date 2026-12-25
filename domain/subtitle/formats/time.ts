@@ -14,5 +14,8 @@ export function normalizeTimestamp(value: string): string {
   return `${hours}:${minutes}:${seconds},${milliseconds}`;
 }
 
+/** Internal timestamp to ASS (`H:MM:SS.cc`), which has no thousandths. */
+export const toAssTimestamp = (value: string): string => value.replace(/^0(?=\d)/, '').replace(/,(\d\d)\d$/, '.$1');
+
 /** Internal timestamp to VTT (`HH:MM:SS.mmm`). */
 export const toVttTimestamp = (value: string): string => value.replace(',', '.');

@@ -68,6 +68,9 @@ const en = {
   timeHint:
     'Drag left or right to adjust the time, with Shift 10 times as fast. Or click it, then drag the progress bar of the video. ↑ ↓ move it by 0.1 s, with Shift by 1 s.',
   useNow: 'Take the time the video is at',
+  changeTimes: 'Change the times',
+  restoreTimes: 'Use the times of the file',
+  timesFailed: 'Could not change the times: {error}',
   timeInvalid: 'Times are written like 00:01:02,500.',
   timeOrder: 'The line has to end after it starts.',
   timeOverlap: 'This shares time with a line beside it.',
@@ -393,6 +396,9 @@ export const editorText: Record<Lang, EditorText> = {
     timeHint:
       '按住左右拖动来微调，同时按 Shift 快 10 倍。也可以点一下，再拖视频的进度条。↑ ↓ 每次 0.1 秒，按住 Shift 为 1 秒。',
     useNow: '取视频当前的时间',
+    changeTimes: '修改时间',
+    restoreTimes: '还原为文件里的时间',
+    timesFailed: '时间没有改成：{error}',
     timeInvalid: '时间写成 00:01:02,500 这样。',
     timeOrder: '结束时间要晚于开始时间。',
     timeOverlap: '和相邻字幕的时间重叠。',
@@ -708,6 +714,9 @@ export const editorText: Record<Lang, EditorText> = {
     timeHint:
       '按住左右拖曳來微調，同時按 Shift 快 10 倍。也可以點一下，再拖影片的進度條。↑ ↓ 每次 0.1 秒，按住 Shift 為 1 秒。',
     useNow: '取影片目前的時間',
+    changeTimes: '修改時間',
+    restoreTimes: '還原為檔案裡的時間',
+    timesFailed: '時間沒有改成：{error}',
     timeInvalid: '時間寫成 00:01:02,500 這樣。',
     timeOrder: '結束時間要晚於開始時間。',
     timeOverlap: '和相鄰字幕的時間重疊。',
@@ -1026,6 +1035,9 @@ export const editorText: Record<Lang, EditorText> = {
     timeHint:
       'Faites glisser vers la gauche ou la droite pour ajuster le temps, avec Maj 10 fois plus vite. Ou cliquez dessus, puis faites glisser la barre de progression de la vidéo. ↑ ↓ le déplacent de 0,1 s, avec Maj de 1 s.',
     useNow: 'Prendre le temps où se trouve la vidéo',
+    changeTimes: 'Modifier les temps',
+    restoreTimes: 'Revenir aux temps du fichier',
+    timesFailed: 'Les temps n’ont pas pu être modifiés : {error}',
     timeInvalid: 'Les temps s’écrivent comme 00:01:02,500.',
     timeOrder: 'La ligne doit finir après son début.',
     timeOverlap: 'Ce temps chevauche une ligne voisine.',

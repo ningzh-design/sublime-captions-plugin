@@ -4,6 +4,7 @@ import { IconButton } from '../components/ui/IconButton';
 import { currentText } from '../domain/subtitle/cueOps';
 import { changeOf, isUnprocessed, labelOf, type ReviewCue } from '../src/changes';
 import { LineEditor } from './LineEditor';
+import { LineTimes, TimesEditor } from './LineTimes';
 import { Badge, type RowSelectionHandlers } from './ReviewRow';
 import { toggleLine, usePlayer } from './player';
 import { leaveEdit } from './review';
@@ -35,6 +36,8 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
   const text = useText();
   const editText = useEditorStore((state) => (state.editing?.id === cue.id ? state.editing.text : null));
   const isSelected = useEditorStore((state) => state.selectedIds.has(cue.id));
+  const isTiming = useEditorStore((state) => side !== 'source' && state.timingId === cue.id);
+  const fileTimes = cue.fileTimes ?? cue;
   const hasMedia = usePlayer((state) => state.media !== null);
   const isActive = usePlayer((state) => state.activeId === cue.id);
   const isPlaying = usePlayer((state) => state.isPlaying && state.activeId === cue.id);
@@ -47,6 +50,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
   const isChanged =
     !isSource &&
     (cue.added !== undefined ||
+      cue.fileTimes !== undefined ||
       (currentText(cue) !== change.base &&
         (cue.revision.mode !== 'translate' || currentText(cue) !== cue.revision.generated)));
   const startEdit = () => !isSource && editText === null && useConnection.getState().online && leaveEdit(cue.id);
@@ -92,10 +96,16 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
             #{label}
             {isChanged && <span className="sr-only"> {text.lineChanged}</span>}
           </span>
-          <span className="text-slate-500 dark:text-slate-400">
-            {cue.start} → {cue.end}
-          </span>
-          {hasMedia && (
+          {isTiming ? (
+            <TimesEditor cue={cue} />
+          ) : isSource ? (
+            <span className="text-slate-500 dark:text-slate-400">
+              {fileTimes.start} → {fileTimes.end}
+            </span>
+          ) : (
+            <LineTimes cue={cue} />
+          )}
+          {hasMedia && !isTiming && (
             <IconButton
               label={(isPlaying ? text.pauseLine : text.playLine).replace('{id}', label)}
               data-play

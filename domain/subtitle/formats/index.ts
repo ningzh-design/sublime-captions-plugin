@@ -55,7 +55,7 @@ export function serializeSubtitleFile(
   if (format === 'ass') {
     return serializeAss(
       document.originalContent,
-      cues.map((cue) => ({ text: textOf(cue), deleted: cue.deleted, format: cue.format })),
+      cues.map((cue) => ({ ...cue, text: textOf(cue) })),
     );
   }
 

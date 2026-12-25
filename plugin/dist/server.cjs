@@ -34713,6 +34713,10 @@ var Draft = class _Draft {
 };
 
 // src/changes.ts
+function withTimesOf(cue, edited) {
+  const { fileTimes: _before, ...rest } = edited;
+  return { ...rest, start: cue.start, end: cue.end, ...cue.fileTimes && { fileTimes: cue.fileTimes } };
+}
 var labelOf = (cue) => cue.added?.label ?? String(cue.id);
 var CHANGE_KINDS = [
   "check",
@@ -35082,6 +35086,7 @@ function normalizeTimestamp(value) {
   const milliseconds = fraction.length === 2 ? `${fraction}0` : fraction.padEnd(3, "0").slice(0, 3);
   return `${hours}:${minutes}:${seconds2},${milliseconds}`;
 }
+var toAssTimestamp = (value) => value.replace(/^0(?=\d)/, "").replace(/,(\d\d)\d$/, ".$1");
 var toVttTimestamp = (value) => value.replace(",", ".");
 
 // domain/subtitle/formats/ass.ts
@@ -35181,18 +35186,29 @@ function replaceAssText(original, text) {
   if (originalLines.length !== lines.length) return leadingTags(original) + lines.join("\\N");
   return lines.map((line, index) => leadingTags(originalLines[index]) + line).join("\\N");
 }
+function replaceTimes(fields, columns, times) {
+  const parts = fields.split(",");
+  for (const name of ["start", "end"]) {
+    const index = columns.indexOf(name);
+    const [time3, old] = [times[name], parts[index]?.replace(/^Dialogue:/, "")];
+    if (time3 === void 0 || old === void 0 || normalizeTimestamp(old) === time3) continue;
+    parts[index] = parts[index].replace(old.trim(), toAssTimestamp(time3));
+  }
+  return parts.join(",");
+}
 function serializeAss(originalContent, cues) {
   const lines = normalizeNewlines(originalContent).split("\n");
   const cueByLine = new Map(
     cues.filter((cue) => cue.format?.assLineIndex !== void 0).map((cue) => [cue.format.assLineIndex, cue])
   );
   const output2 = [];
-  let textColumn2 = -1;
+  let columns = [];
   let inEvents = false;
   lines.forEach((line, lineIndex) => {
     const trimmed = line.trim();
     if (trimmed.startsWith("[")) inEvents = trimmed.toLowerCase() === "[events]";
-    if (inEvents && trimmed.startsWith("Format:")) textColumn2 = parseFormat(trimmed).indexOf("text");
+    if (inEvents && trimmed.startsWith("Format:")) columns = parseFormat(trimmed);
+    const textColumn2 = columns.indexOf("text");
     const cue = cueByLine.get(lineIndex);
     if (!cue || textColumn2 === -1) {
       output2.push(line);
@@ -35204,12 +35220,10 @@ function serializeAss(originalContent, cues) {
       output2.push(line);
       return;
     }
+    const fields = replaceTimes(line.substring(0, textStart), columns, cue);
     const originalText = line.substring(textStart);
-    if (stripAssText(originalText.trimEnd()) === cue.text) {
-      output2.push(line);
-      return;
-    }
-    output2.push(line.substring(0, textStart) + replaceAssText(originalText, cue.text));
+    const isSameText = stripAssText(originalText.trimEnd()) === cue.text;
+    output2.push(fields + (isSameText ? originalText : replaceAssText(originalText, cue.text)));
   });
   return output2.join("\n");
 }
@@ -35329,7 +35343,7 @@ function serializeSubtitleFile(document, cues, textOf2, format = document.format
   if (format === "ass") {
     return serializeAss(
       document.originalContent,
-      cues.map((cue) => ({ text: textOf2(cue), deleted: cue.deleted, format: cue.format }))
+      cues.map((cue) => ({ ...cue, text: textOf2(cue) }))
     );
   }
   const kept = cues.filter((cue) => !cue.deleted).map((cue) => ({ ...cue, text: textOf2(cue) }));
@@ -35737,7 +35751,13 @@ var CaptionSession = class {
     if (selectedIds) this.selectedIds = selectedIds;
     if (!cues) return;
     const changed = new Map(cues.map((cue) => [cue.id, cue]));
-    this.data = { ...this.data, cues: this.data.cues.map((cue) => changed.get(cue.id) ?? cue) };
+    this.data = {
+      ...this.data,
+      cues: this.data.cues.map((cue) => {
+        const edited = changed.get(cue.id);
+        return edited ? withTimesOf(cue, edited) : cue;
+      })
+    };
   }
   get stoppedIds() {
     return [...this.stopped.keys()];
@@ -35769,7 +35789,7 @@ var CaptionSession = class {
       const isTouched = cue.deleted !== left.deleted || currentText(cue) !== currentText(left);
       if (isTouched || cue.deleted) return cue;
       this.pending.add(cue.id);
-      return { ...queued, revision: { ...queued.revision, status: "queued" } };
+      return withTimesOf(cue, { ...queued, revision: { ...queued.revision, status: "queued" } });
     });
     this.data = { ...this.data, cues };
     this.stopped.clear();
@@ -35915,7 +35935,22 @@ var CaptionSession = class {
     this.data = { ...this.data, cues: withLabels(placed(cues, cue)) };
     return id;
   }
-  /** Changes the text and the time of an added line. The lines of the file keep their time. */
+  /** Changes when a line of the file starts and ends. The file's own times are kept, to go back to. */
+  changeTimes(id, times) {
+    const { cues, document } = this.data;
+    const cue = cues.find((item) => item.id === id);
+    if (!cue) throw new Error(`Unknown line ids: ${id}`);
+    if (cue.added) throw new Error(`Line ${id} was added, and is changed with its text.`);
+    this.checkTimes(times);
+    const { fileTimes = { start: cue.start, end: cue.end }, ...rest } = cue;
+    const exact = (time3) => document.format === "ass" ? time3.replace(/\d$/, "0") : time3;
+    const isBack = times.start === fileTimes.start && times.end === fileTimes.end;
+    const next = isBack ? fileTimes : { start: exact(times.start), end: exact(times.end) };
+    this.checkTimes(next);
+    const changed = { ...rest, ...next, ...!isBack && { fileTimes } };
+    this.data = { ...this.data, cues: withLabels(inOrder(cues, changed, document.format)) };
+  }
+  /** Changes the text and the time of an added line. */
   changeLine(id, line) {
     const { start, end, text } = this.checked(line);
     const cue = this.added(id);
@@ -35940,18 +35975,23 @@ var CaptionSession = class {
   checked({ start, end, text }) {
     if (this.data.document.format === "ass")
       throw new UserError("noAssLines", "Lines cannot be added to ASS files yet.");
+    this.checkTimes({ start, end });
+    if (!text.trim()) throw new UserError("noText", "The line has no text.");
+    return { start, end, text: text.trim() };
+  }
+  checkTimes({ start, end }) {
     if (!TIME.test(start) || !TIME.test(end))
       throw new UserError("timeInvalid", "Times are written like 00:01:02,500.");
     if (seconds(end) <= seconds(start)) throw new UserError("timeOrder", "The line has to end after it starts.");
-    if (!text.trim()) throw new UserError("noText", "The line has no text.");
-    return { start, end, text: text.trim() };
   }
   cuesById(ids) {
     const wanted = new Set(ids);
     return this.data.cues.filter((cue) => wanted.has(cue.id));
   }
   get changedCount() {
-    return this.data.cues.filter((cue) => cue.deleted || currentText(cue) !== cue.source || isModified(cue)).length;
+    return this.data.cues.filter(
+      (cue) => cue.deleted || cue.fileTimes || currentText(cue) !== cue.source || isModified(cue)
+    ).length;
   }
   /** Lines waiting for the user's decision. */
   get toCheck() {
@@ -36008,6 +36048,12 @@ function placed(cues, cue) {
   const at = index === -1 ? cues.length : index;
   return [...cues.slice(0, at), cue, ...cues.slice(at)];
 }
+function inOrder(cues, changed, format) {
+  const isSorted = (list) => list.every((cue, index) => index === 0 || seconds(list[index - 1].start) <= seconds(cue.start));
+  const inPlace = cues.map((cue) => cue.id === changed.id ? changed : cue);
+  const others = cues.filter((cue) => cue.id !== changed.id);
+  return format === "ass" || isSorted(inPlace) || !isSorted(others) ? inPlace : placed(others, changed);
+}
 var withCheck = (cue, check3) => check3 || cue.check ? { ...cue, check: check3 } : cue;
 var tagsIn = (text) => (text.match(/\{[^}]*\}/g) ?? []).join("");
 function textColumn(line, text) {
@@ -36025,6 +36071,8 @@ var keyOf = (text) => text.replace(/\s+/g, " ").trim();
 var stagesOf2 = (cue) => [...cue.history, cue.revision];
 var isWorkedOn = (cue) => cue.deleted || cue.check !== void 0 || stagesOf2(cue).some(({ generated, edited }) => generated !== void 0 || edited !== void 0);
 var isUsersWork = (cue) => !cue.deleted && currentText(cue) !== cue.source && stagesOf2(cue).some(({ edited }) => edited !== void 0);
+var keepsTimes = ({ fileTimes }, cue) => fileTimes !== void 0 && fileTimes.start === cue.start && fileTimes.end === cue.end;
+var fileStartOf = (cue) => seconds(cue.fileTimes?.start ?? cue.start);
 var timeOf = (value) => {
   const total = Math.max(0, Math.round(value * 1e3));
   const pad = (part, length = 2) => String(part).padStart(length, "0");
@@ -36064,7 +36112,10 @@ function carryOver(draft, fresh) {
     const old = fromFile[at];
     newByOld.set(old.id, cue);
     taken.add(old.id);
-    if (!isWorkedOn(old)) return cue;
+    if (!isWorkedOn(old)) {
+      if (keepsTimes(old, cue)) lines++;
+      return cue;
+    }
     lines++;
     if (!isResult) {
       const { deleted, revision: revision2, history, check: check3 } = old;
@@ -36073,13 +36124,20 @@ function carryOver(draft, fresh) {
     const revision = { ...cue.revision, mode: "optimize", generated: cue.source, status: "done" };
     return { ...cue, revision, ...old.check && { check: old.check } };
   });
+  for (const old of fromFile) {
+    const cue = newByOld.get(old.id);
+    const now = cue && cues.find(({ id }) => id === cue.id);
+    if (!now || !keepsTimes(old, cue)) continue;
+    const { start, end, fileTimes } = old;
+    cues = inOrder(cues, { ...now, start, end, fileTimes }, fresh.document.format);
+  }
   const lost = fromFile.filter((cue) => !taken.has(cue.id) && isUsersWork(cue));
   let nextId = cues.reduce((max, cue) => Math.max(max, cue.id), 0) + 1;
   before.forEach((cue, index) => {
     if (!cue.added || cue.deleted) return;
     const isAnchor = (item) => newByOld.has(item.id);
     const neighbour = before.slice(0, index).reverse().find(isAnchor) ?? before.slice(index + 1).find(isAnchor);
-    const shift = neighbour ? seconds(newByOld.get(neighbour.id).start) - seconds(neighbour.start) : 0;
+    const shift = neighbour ? seconds(newByOld.get(neighbour.id).start) - fileStartOf(neighbour) : 0;
     const [start, end] = [seconds(cue.start) + shift, seconds(cue.end) + shift];
     const isThere = fresh.cues.some(
       (item) => keyOf(item.source) === keyOf(currentText(cue)) && seconds(item.start) < end + 1 && seconds(item.end) > start - 1
@@ -36876,7 +36934,7 @@ var Studio = class {
     if (sessionId !== id) throw new UserError("otherFile", "Another file has been opened.");
     session.applyPatch(patch);
     if (!patch.cues) return;
-    this.broadcast({ type: "update", cues: patch.cues }, clientId);
+    this.broadcast({ type: "update", cues: session.cuesById(patch.cues.map((cue) => cue.id)) }, clientId);
     this.tellSaved();
     this.scheduleDraft();
   }
@@ -37140,11 +37198,24 @@ var Studio = class {
   editAdded(sessionId, edit) {
     const { id, session } = this.open;
     if (sessionId !== id) throw new UserError("otherFile", "Another file has been opened.");
-    const before = new Map(session.data.cues.map((cue) => [cue.id, cue]));
     let lineId = edit.id;
-    if (lineId === void 0) lineId = session.addLine(edit.line);
-    else if (edit.line) session.changeLine(lineId, edit.line);
-    else session.removeLine(lineId);
+    this.editList(session, () => {
+      if (lineId === void 0) lineId = session.addLine(edit.line);
+      else if (edit.line) session.changeLine(lineId, edit.line);
+      else session.removeLine(lineId);
+    });
+    return { id: lineId };
+  }
+  /** The user changes when a line of the file starts and ends. */
+  changeTimes(sessionId, { id: lineId, ...times }) {
+    const { id, session } = this.open;
+    if (sessionId !== id) throw new UserError("otherFile", "Another file has been opened.");
+    this.editList(session, () => session.changeTimes(lineId, times));
+  }
+  /** Runs a change after which the list may have other lines or another order, and tells every tab. */
+  editList(session, change) {
+    const before = new Map(session.data.cues.map((cue) => [cue.id, cue]));
+    change();
     const { cues, context } = session.data;
     this.broadcast({
       type: "update",
@@ -37154,7 +37225,6 @@ var Studio = class {
     });
     this.tellSaved();
     this.scheduleDraft();
-    return { id: lineId };
   }
   changed(before) {
     const { session } = this.open;
@@ -45327,7 +45397,7 @@ var check2 = external_exports.object({
   "Only when it is unclear what was said or meant: marks the line for the user in the editor. Not for style or tone."
 );
 var lineOf = (shape) => external_exports.strictObject(shape, {
-  error: (issue2) => issue2.code === "unrecognized_keys" ? `Nothing was changed. Unknown: ${issue2.keys.join(", ")}. Only the text of a line can be changed here, not its start or end: tell the user that the times have to be changed in the tool that made the subtitles. Lines the user added have times they can change in the editor.` : void 0
+  error: (issue2) => issue2.code === "unrecognized_keys" ? `Nothing was changed. Unknown: ${issue2.keys.join(", ")}. Only the text of a line can be changed here, not its start or end: tell the user that they can change the times in the editor, with a click on the time of a line.` : void 0
 });
 var LENGTH_NOTES = {
   fits: "fits the subtitles",
@@ -45385,7 +45455,7 @@ var describeCarried = ({ lines, left, lost }) => ({
   },
   carriedOverHelp: CARRIED_HELP
 });
-var PROBLEMS_HELP = "Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times.";
+var PROBLEMS_HELP = "Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times. The user can, with a click on the time of a line in the editor.";
 var MAX_PROBLEM_IDS = 50;
 var describeProblems = (problems) => {
   const found = PROBLEM_KINDS.filter((kind) => problems[kind]);
@@ -45963,6 +46033,7 @@ async function readJson(request) {
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 }
+var timesRequest = external_exports.object({ id: external_exports.number().int(), start: external_exports.string().max(20), end: external_exports.string().max(20) });
 var lineRequest = external_exports.object({
   id: external_exports.number().int().optional(),
   line: external_exports.object({ start: external_exports.string().max(20), end: external_exports.string().max(20), text: external_exports.string().max(2e3) }).optional()
@@ -46115,6 +46186,11 @@ async function startWebServer(studio2, editorDirectory, addressFile) {
       case "POST /api/line": {
         const edit = lineRequest.parse(await readJson(request));
         return json2(response, 200, studio2.editAdded(url2.searchParams.get("session") ?? "", edit));
+      }
+      case "POST /api/times": {
+        const edit = timesRequest.parse(await readJson(request));
+        studio2.changeTimes(url2.searchParams.get("session") ?? "", edit);
+        return json2(response, 200, {});
       }
       case "POST /api/drop-notes": {
         const { drop } = external_exports.object({ drop: external_exports.enum(["terms", "wishes"]) }).parse(await readJson(request));

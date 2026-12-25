@@ -1,5 +1,5 @@
 import type { ParsedCue } from '../model';
-import { normalizeNewlines, normalizeTimestamp } from './time';
+import { normalizeNewlines, normalizeTimestamp, toAssTimestamp } from './time';
 
 /** A text field taken apart: what viewers read, and what stands between its characters. */
 interface AssText {
@@ -150,27 +150,40 @@ export function replaceAssText(original: string, text: string): string {
   return lines.map((line, index) => leadingTags(originalLines[index]) + line).join('\\N');
 }
 
+/** Puts changed times into the fields before the text. Without a change, they stay as the file writes them. */
+function replaceTimes(fields: string, columns: string[], times: { start?: string; end?: string }): string {
+  const parts = fields.split(',');
+  for (const name of ['start', 'end'] as const) {
+    const index = columns.indexOf(name);
+    const [time, old] = [times[name], parts[index]?.replace(/^Dialogue:/, '')];
+    if (time === undefined || old === undefined || normalizeTimestamp(old) === time) continue;
+    parts[index] = parts[index].replace(old.trim(), toAssTimestamp(time));
+  }
+  return parts.join(',');
+}
+
 /**
- * Writes cue text back into the original file. Deleted cues drop their Dialogue line,
+ * Writes cue text and changed times back into the original file. Deleted cues drop their Dialogue line,
  * unchanged lines stay verbatim (with inline tags), and changed lines keep the tags
  * described in `replaceAssText`.
  */
 export function serializeAss(
   originalContent: string,
-  cues: { text: string; deleted: boolean; format?: { assLineIndex?: number } }[],
+  cues: { text: string; deleted: boolean; start?: string; end?: string; format?: { assLineIndex?: number } }[],
 ): string {
   const lines = normalizeNewlines(originalContent).split('\n');
   const cueByLine = new Map(
     cues.filter((cue) => cue.format?.assLineIndex !== undefined).map((cue) => [cue.format!.assLineIndex!, cue]),
   );
   const output: string[] = [];
-  let textColumn = -1;
+  let columns: string[] = [];
   let inEvents = false;
 
   lines.forEach((line, lineIndex) => {
     const trimmed = line.trim();
     if (trimmed.startsWith('[')) inEvents = trimmed.toLowerCase() === '[events]';
-    if (inEvents && trimmed.startsWith('Format:')) textColumn = parseFormat(trimmed).indexOf('text');
+    if (inEvents && trimmed.startsWith('Format:')) columns = parseFormat(trimmed);
+    const textColumn = columns.indexOf('text');
 
     const cue = cueByLine.get(lineIndex);
     if (!cue || textColumn === -1) {
@@ -185,13 +198,10 @@ export function serializeAss(
       return;
     }
 
+    const fields = replaceTimes(line.substring(0, textStart), columns, cue);
     const originalText = line.substring(textStart);
-    if (stripAssText(originalText.trimEnd()) === cue.text) {
-      output.push(line);
-      return;
-    }
-
-    output.push(line.substring(0, textStart) + replaceAssText(originalText, cue.text));
+    const isSameText = stripAssText(originalText.trimEnd()) === cue.text;
+    output.push(fields + (isSameText ? originalText : replaceAssText(originalText, cue.text)));
   });
 
   return output.join('\n');

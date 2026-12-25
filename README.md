@@ -12,10 +12,10 @@ This plugin is made specifically for proofreading subtitles while you edit long 
 The subtitles of an interview, podcast, course or livestream often run to a thousand lines or more, and speech recognition mishears words, misspells names and leaves the filler words in. With this plugin, the AI client you already use (Claude Code, Codex or Gemini CLI) proofreads the whole file in batches, then opens an editor where you compare it line by line. Changes are marked, and you can play the lines the AI was unsure of with the video.
 
 - Your own AI client does the proofreading. The plugin calls no other model and needs no extra API key.
-- It works with SRT, VTT, ASS and SSA. The times of existing lines stay as they are, and the original file is never overwritten.
+- It works with SRT, VTT, ASS and SSA. The AI never touches the times of the lines, and the original file is never overwritten.
 - It can also translate subtitles and make bilingual ones.
 
-The plugin does not transcribe speech or change timing, and it does not cut video or burn in subtitles itself. For those, use your transcription software, your video editor or the other tools of your AI client.
+The plugin does not transcribe speech or shift the timing of a whole file, and it does not cut video or burn in subtitles itself. For those, use your transcription software, your video editor or the other tools of your AI client.
 
 ## Where it fits in your edit
 
@@ -107,6 +107,10 @@ Early version (0.3).
 ### Adding missed lines
 
 When speech recognition missed a sentence, add a line in the editor and take its start and end from where the video is (SRT and VTT only).
+
+### Adjusting times
+
+Click the time of a line to change when it starts and ends: drag it left or right, use `↑` `↓`, or take the position of the video. The times of the file are kept, and one click goes back to them.
 
 ### Names and terms
 

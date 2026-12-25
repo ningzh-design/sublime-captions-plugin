@@ -25,7 +25,7 @@ import { canHaveGlossary, Glossaries, linesOf, type Glossary, type GlossaryChang
 import { DEFAULT_FRAME, type VideoFrame } from './handoff';
 import type { Inbox } from './inbox';
 import { UserError } from './errors';
-import { hasNoResult } from './changes';
+import { hasNoResult, type Times } from './changes';
 import { LookFile, type Look } from './look';
 import { compareLength, lastEnd } from './length';
 import { describeFile, findPlaces, locate } from './locate';
@@ -611,7 +611,8 @@ export class Studio {
     if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
     session.applyPatch(patch);
     if (!patch.cues) return;
-    this.broadcast({ type: 'update', cues: patch.cues }, clientId);
+    // As the session has them: the times may be newer than those of the tab.
+    this.broadcast({ type: 'update', cues: session.cuesById(patch.cues.map((cue) => cue.id)) }, clientId);
     this.tellSaved();
     this.scheduleDraft();
   }
@@ -930,11 +931,26 @@ export class Studio {
   editAdded(sessionId: string, edit: { id?: number; line?: NewLine }) {
     const { id, session } = this.open;
     if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
-    const before = new Map(session.data.cues.map((cue) => [cue.id, cue]));
     let lineId = edit.id;
-    if (lineId === undefined) lineId = session.addLine(edit.line!);
-    else if (edit.line) session.changeLine(lineId, edit.line);
-    else session.removeLine(lineId);
+    this.editList(session, () => {
+      if (lineId === undefined) lineId = session.addLine(edit.line!);
+      else if (edit.line) session.changeLine(lineId, edit.line);
+      else session.removeLine(lineId);
+    });
+    return { id: lineId };
+  }
+
+  /** The user changes when a line of the file starts and ends. */
+  changeTimes(sessionId: string, { id: lineId, ...times }: Times & { id: number }) {
+    const { id, session } = this.open;
+    if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
+    this.editList(session, () => session.changeTimes(lineId, times));
+  }
+
+  /** Runs a change after which the list may have other lines or another order, and tells every tab. */
+  private editList(session: CaptionSession, change: () => void) {
+    const before = new Map(session.data.cues.map((cue) => [cue.id, cue]));
+    change();
     const { cues, context } = session.data;
     this.broadcast({
       type: 'update',
@@ -944,7 +960,6 @@ export class Studio {
     });
     this.tellSaved();
     this.scheduleDraft();
-    return { id: lineId };
   }
 
   private changed(before: Cue[]) {

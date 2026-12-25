@@ -47,6 +47,10 @@ The progress button above the list shows the task, “Proofread” (校对) or �
 
 The user can add a line that the file misses: with the “＋” on a line, the key I, or, with a video, “Add a subtitle here” (在这里加字幕) in the video window while it is paused where no subtitle is shown (the “＋” over the dot of the progress bar). It is labelled like `#37a`, has its own start and end time, and is written at its place when the file is saved, with all lines numbered anew. ASS files cannot get new lines. `get_lines` reports it with `added` (its label) and `after` (the id of the line it follows). Runs on the whole file leave it alone.
 
+## Changing times
+
+A click on the time of a line opens its start and end. The user can drag them left or right, type, use the arrow keys (0.1 s, with Shift 1 s) or take the time the video is at. Enter or a click elsewhere keeps them, Esc does not. Changed times are green, with a button beside them that goes back to the times of the file. In ASS files they are rounded down to hundredths. `get_lines` shows the changed times. There is no way to shift all lines at once.
+
 ## Video
 
 The play button on a line plays that line in a small window over the list, which can be moved, enlarged or floated above other apps. When the whole video runs, it pauses while a line is edited; Option/Alt+Enter plays the line again while editing.

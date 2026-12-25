@@ -1165,6 +1165,47 @@ describe('Editor: reviewing', () => {
       .click();
     await until('all lines', async () => (await ai.state()).selectedIds.length === 6);
   });
+  it('changes the times of a line, keeps them on leaving, and goes back to those of the file', async () => {
+    const { ai, page, ui, file } = await start();
+    const times = async (id) => (await ai.call('get_lines', { from: id, to: id })).lines[0].time;
+    const before = await times(2);
+    const open = (id) => ui.row(id).locator('[data-times]').click();
+    const field = (id, name) => ui.row(id).getByLabel(name, { exact: true });
+
+    await open(2);
+    await field(2, 'End').fill('nonsense');
+    await ui
+      .row(2)
+      .getByText(/Times are written like/)
+      .waitFor();
+    assert.ok(await ui.button('Save', ui.row(2)).isDisabled());
+    await field(2, 'End').press('Escape');
+    await field(2, 'End').waitFor({ state: 'detached' });
+    assert.equal(await times(2), before);
+
+    await open(2);
+    await field(2, 'Start').fill(stamp(2.3));
+    await field(2, 'Start').press('ArrowUp');
+    await field(2, 'End').fill(stamp(3.5));
+    await field(2, 'End').press('Enter');
+    await until('the times', async () => (await times(2)) === `${stamp(2.4)} --> ${stamp(3.5)}`);
+    assert.match(await ui.row(2).innerText(), /00:00:02,400 → 00:00:03,500/);
+
+    // The next line keeps the times when the user goes elsewhere.
+    await open(5);
+    await field(5, 'End').fill(stamp(9.5));
+    await open(6);
+    await until('the other line', async () => (await times(5)).endsWith(stamp(9.5)));
+    await field(6, 'Start').press('Escape');
+
+    await ui.save();
+    const saved = readdirSync(path.dirname(file)).find((name) => name !== 'talk.srt');
+    assert.ok(read(path.join(path.dirname(file), saved)).includes(`${stamp(2.4)} --> ${stamp(3.5)}`));
+
+    await ui.button('Use the times of the file #2').click();
+    await until('the times of the file', async () => (await times(2)) === before);
+    assert.deepEqual(page.problems, []);
+  });
   it('adds a line, changes it and takes it out', async () => {
     const { ai, page, ui } = await start();
     await ui.act(2, 'Add a line below');
@@ -1568,20 +1609,20 @@ describe('Editor: video', () => {
         await page.mouse.move(x + distance, y, { steps: 8 });
         await page.mouse.up();
       };
-      await drag('Start', 20);
+      await drag('Start', 40);
       assert.equal(await field('Start').inputValue(), stamp(3.9));
       await until('the picture', async () => Math.abs((await time()) - 3.9) < 0.05);
-      await drag('Start', -10);
+      await drag('Start', -20);
       assert.equal(await field('Start').inputValue(), stamp(3.7));
       const end = await field('End').inputValue();
       await page.keyboard.down('Shift');
-      await drag('End', 5);
+      await drag('End', 10);
       await page.keyboard.up('Shift');
       const later = await field('End').inputValue();
       const toSeconds = (value) => Number(value.slice(6).replace(',', '.'));
       assert.ok(Math.abs(toSeconds(later) - toSeconds(end) - 1) < 0.002, `${end} became ${later}`);
       await page.keyboard.down('Shift');
-      await drag('Start', -30);
+      await drag('Start', -60);
       await page.keyboard.up('Shift');
       assert.equal(await field('Start').inputValue(), stamp(0), 'it stops at the start of the video');
       // A click is still a click: the text can be typed.
@@ -1590,6 +1631,37 @@ describe('Editor: video', () => {
       await field('Start').fill(stamp(3.2));
       await wait(200);
       assert.equal(await field('Start').inputValue(), stamp(3.2));
+      assert.deepEqual(page.problems, []);
+    },
+    needsVideo,
+  );
+  it(
+    'changes the times of a line of the file with the mouse and from the video',
+    async () => {
+      const { ai, page, ui, window, time } = await start();
+      const times = async () => (await ai.call('get_lines', { from: 4, to: 4 })).lines[0].time;
+      await ui.button('Show video').click();
+      await ui.row(4).locator('[data-times]').click();
+      const field = (name) => ui.row(4).getByLabel(name, { exact: true });
+      await until('the picture', async () => Math.abs((await time()) - 5) < 0.05);
+      const box = await field('Start').boundingBox();
+      const y = box.y + box.height / 2;
+      await page.mouse.move(box.x + 60, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 30, y, { steps: 6 });
+      await page.mouse.up();
+      assert.equal(await field('Start').inputValue(), stamp(4.7));
+      await until('the picture', async () => Math.abs((await time()) - 4.7) < 0.05);
+      // The video helps to find the time, so its window does not end the change.
+      await field('End').click();
+      const seek = window.getByRole('slider', { name: 'Seek' });
+      await until('the dot', async () => Math.abs(Number(await seek.getAttribute('aria-valuenow')) - 6) < 0.05);
+      const dot = await seek.boundingBox();
+      await page.mouse.click(dot.x - 6, dot.y + dot.height / 2);
+      await until('the end', async () => (await field('End').inputValue()).startsWith('00:00:05,'));
+      const end = await field('End').inputValue();
+      await ui.button('Save', ui.row(4)).click();
+      await until('the times', async () => (await times()) === `${stamp(4.7)} --> ${end}`);
       assert.deepEqual(page.problems, []);
     },
     needsVideo,

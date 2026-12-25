@@ -25,6 +25,7 @@ import type {
   SubtitleChoice,
 } from '../src/messages';
 import { sampleRanges } from '../src/sample';
+import type { Times } from '../src/changes';
 import type { SessionPatch } from '../src/session';
 import { closePlayer, pickMedia, setMedia, usePlayer } from './player';
 import { errorText } from './text';
@@ -330,6 +331,12 @@ export async function saveLine(line: { start: string; end: string; text: string 
   // Edits of other lines go first, so that the server has them when it sends the list.
   await flush();
   return (await post<{ id: number }>('/api/line', { id, line })).id;
+}
+
+/** Changes when a line of the file starts and ends. It may get another place in the list, which the server says. */
+export async function saveTimes(id: number, times: Times): Promise<void> {
+  await flush();
+  await post('/api/times', { id, ...times });
 }
 
 /** Takes an added line out again. Lines of the file cannot be removed, only marked as deleted. */
