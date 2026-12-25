@@ -225,6 +225,8 @@ export class Studio {
     const { file, bytes } = await readSubtitle(input);
     const draft = new Draft(this.drafts, file, bytes, this.identityOf(file));
     await this.flushDraft();
+    // Only the AI client starts afresh, and times the user changed are not for it to throw away.
+    const thrownAway = fresh ? await draft.load() : undefined;
     // Otherwise the discarded work would be back the next time the file is opened.
     if (fresh) await draft.discard();
     const restored = await draft.load();
@@ -232,6 +234,7 @@ export class Studio {
     const earlier = restored || fresh ? undefined : await draft.loadEarlier(workFrom && (await this.workOn(workFrom)));
     const brought = earlier && carryOver(earlier, session.data);
     if (brought) session = new CaptionSession(path.basename(file), bytes, { ...brought.data, stopped: [] });
+    const keptTimes = thrownAway ? session.keepTimes(thrownAway.cues) : 0;
     const folder = this.glossaryFolder(file);
     const glossary =
       folder &&
@@ -271,13 +274,13 @@ export class Studio {
     this.toldSaved = this.saveState;
     this.hasToldCarried = false;
     this.broadcast(this.sessionMessage());
-    if (brought) this.scheduleDraft();
+    if (brought || keptTimes > 0) this.scheduleDraft();
     // The lines are there first; the video joins them.
     if (!media && this.isImported(file))
       void this.linkBesideOriginal(this.current).catch((error) =>
         console.error('Could not look for the video:', error),
       );
-    return { file, session, resumed: restored !== undefined, carried, media: media?.path, candidates };
+    return { file, session, resumed: restored !== undefined, carried, keptTimes, media: media?.path, candidates };
   }
 
   /** The folder that tells which glossary a file needs, if it does. */

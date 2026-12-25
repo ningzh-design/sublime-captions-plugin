@@ -35708,12 +35708,12 @@ var CaptionSession = class {
     this.fileName = fileName;
     this.bytes = bytes;
     const restored = draft && withoutDrawings(draft);
-    this.data = restored ? { document: restored.document, cues: settleRun(restored.cues), context: restored.context } : this.parse();
+    this.current = restored ? { document: restored.document, cues: settleRun(restored.cues), context: restored.context } : this.parse();
     if (restored) this.keepStopped(restored.stopped ?? untouched(this.data));
   }
   fileName;
   bytes;
-  data;
+  current;
   /** Lines of the current AI run that have no result yet. */
   pending = /* @__PURE__ */ new Set();
   /** Of those, the lines the AI client has now. */
@@ -35724,6 +35724,22 @@ var CaptionSession = class {
   stopped = /* @__PURE__ */ new Map();
   /** Lines selected in the editor, so that the user can say "the selected lines" in the chat. */
   selectedIds = [];
+  get data() {
+    return this.current;
+  }
+  /**
+   * Everything that changes the work goes through here, and nothing may change when lines are shown: the AI client has
+   * no say in the times. Only the user does, in the editor, through `setTimeline`.
+   */
+  set data(next) {
+    if (!isSameTimeline(this.current.cues, next.cues))
+      throw new Error("Nothing was changed: only the user can change the times of lines, in the editor.");
+    this.current = next;
+  }
+  /** For what the user does to the lines and their times in the editor. Nothing an AI client can call may use it. */
+  setTimeline(cues) {
+    this.current = { ...this.current, cues: withLabels(cues) };
+  }
   /** The work as a draft keeps it. */
   get saved() {
     const leftOvers = this.leftOvers();
@@ -35932,7 +35948,7 @@ var CaptionSession = class {
       revision: { mode: mode2, input: "", edited: text, status: "done" },
       added: { after: 0, label: "" }
     };
-    this.data = { ...this.data, cues: withLabels(placed(cues, cue)) };
+    this.setTimeline(placed(cues, cue));
     return id;
   }
   /** Changes when a line of the file starts and ends. The file's own times are kept, to go back to. */
@@ -35948,7 +35964,16 @@ var CaptionSession = class {
     const next = isBack ? fileTimes : { start: exact(times.start), end: exact(times.end) };
     this.checkTimes(next);
     const changed = { ...rest, ...next, ...!isBack && { fileTimes } };
-    this.data = { ...this.data, cues: withLabels(inOrder(cues, changed, document.format)) };
+    this.setTimeline(inOrder(cues, changed, document.format));
+  }
+  /** Brings times the user changed over from work on the same file that is thrown away. Returns how many. */
+  keepTimes(cues) {
+    const changed = cues.filter(({ fileTimes, added, id }) => {
+      const cue = this.data.cues.find((item) => item.id === id);
+      return fileTimes && !added && cue?.start === fileTimes.start && cue.end === fileTimes.end;
+    });
+    changed.forEach(({ id, start, end }) => this.changeTimes(id, { start, end }));
+    return changed.length;
   }
   /** Changes the text and the time of an added line. */
   changeLine(id, line) {
@@ -35957,7 +35982,7 @@ var CaptionSession = class {
     const changed = { ...editCue(cue, text), start, end, deleted: false };
     const others = this.data.cues.filter((item) => item.id !== id);
     const cues = start === cue.start ? this.data.cues.map((item) => item.id === id ? changed : item) : placed(others, changed);
-    this.data = { ...this.data, cues: withLabels(cues) };
+    this.setTimeline(cues);
   }
   /** Takes an added line out again. A line of the file can only be marked as deleted. */
   removeLine(id) {
@@ -35965,7 +35990,7 @@ var CaptionSession = class {
     this.pending.delete(id);
     this.stopped.delete(id);
     this.selectedIds = this.selectedIds.filter((item) => item !== id);
-    this.data = { ...this.data, cues: withLabels(this.data.cues.filter((cue) => cue.id !== id)) };
+    this.setTimeline(this.data.cues.filter((cue) => cue.id !== id));
   }
   added(id) {
     const cue = this.data.cues.find((item) => item.id === id);
@@ -36017,7 +36042,10 @@ var CaptionSession = class {
     const textOf2 = (cue) => versionText(cue, version2);
     if (isHandoff(format)) {
       const plain = serializeSubtitleFile(document, cues, textOf2, "srt");
-      const lines = parseSubtitleFile("plain.srt", plain).cues.map((cue) => ({ start: seconds(cue.start), end: seconds(cue.end), text: withoutMarkup(cue.source) })).filter(({ text }) => text !== "");
+      const written2 = parseSubtitleFile("plain.srt", plain).cues;
+      const kept2 = cues.filter((cue) => !cue.deleted).sort((a, b) => seconds(a.start) - seconds(b.start));
+      if (!hasTimesOf(written2, kept2)) throw timesDiffer();
+      const lines = written2.map((cue) => ({ start: seconds(cue.start), end: seconds(cue.end), text: withoutMarkup(cue.source) })).filter(({ text }) => text !== "");
       const name = versionName(document.fileName, cues, version2);
       const content2 = format === "fcpxml" ? toFcpxml(lines, name, frame) : toAfterEffects(lines);
       return { content: content2, lines: lines.length, warnings: [] };
@@ -36026,9 +36054,7 @@ var CaptionSession = class {
     const kept = cues.filter((cue) => !cue.deleted);
     if (format !== document.format) kept.sort((a, b) => seconds(a.start) - seconds(b.start));
     const written = parseSubtitleFile(`check.${format}`, content).cues;
-    const sameTiming = written.length === kept.length && written.every((cue, index) => cue.start === kept[index].start && cue.end === kept[index].end);
-    if (!sameTiming)
-      throw new UserError("timingChanged", "The output does not match the original timing, so nothing was written.");
+    if (!hasTimesOf(written, kept)) throw timesDiffer();
     const lineIds2 = format === "ass" ? this.linesLosingTags(textOf2) : [];
     return { content, lines: kept.length, warnings: lineIds2.length > 0 ? [{ code: "styleTagsLost", lineIds: lineIds2 }] : [] };
   }
@@ -36043,6 +36069,14 @@ var CaptionSession = class {
     }).map((cue) => cue.id);
   }
 };
+var hasTimesOf = (written, kept) => written.length === kept.length && written.every((cue, index) => cue.start === kept[index].start && cue.end === kept[index].end);
+var timesDiffer = () => new UserError("timingChanged", "The output does not match the original timing, so nothing was written.");
+var isSameTimeline = (before, after) => before.length === after.length && before.every((cue, index) => {
+  const other = after[index];
+  if (cue === other) return true;
+  const isSameSpan = cue.id === other.id && cue.start === other.start && cue.end === other.end;
+  return isSameSpan && cue.fileTimes?.start === other.fileTimes?.start && cue.fileTimes?.end === other.fileTimes?.end;
+});
 function placed(cues, cue) {
   const index = cues.findIndex((item) => seconds(item.start) > seconds(cue.start));
   const at = index === -1 ? cues.length : index;
@@ -36610,12 +36644,14 @@ var Studio = class {
     const { file: file2, bytes } = await readSubtitle(input2);
     const draft = new Draft(this.drafts, file2, bytes, this.identityOf(file2));
     await this.flushDraft();
+    const thrownAway = fresh ? await draft.load() : void 0;
     if (fresh) await draft.discard();
     const restored = await draft.load();
     let session = new CaptionSession(import_node_path7.default.basename(file2), bytes, restored);
     const earlier = restored || fresh ? void 0 : await draft.loadEarlier(workFrom && await this.workOn(workFrom));
     const brought = earlier && carryOver(earlier, session.data);
     if (brought) session = new CaptionSession(import_node_path7.default.basename(file2), bytes, { ...brought.data, stopped: [] });
+    const keptTimes = thrownAway ? session.keepTimes(thrownAway.cues) : 0;
     const folder = this.glossaryFolder(file2);
     const glossary = folder && await this.glossaries.forFolder(folder).catch((error62) => {
       console.error("Could not read the glossaries:", error62);
@@ -36649,12 +36685,12 @@ var Studio = class {
     this.toldSaved = this.saveState;
     this.hasToldCarried = false;
     this.broadcast(this.sessionMessage());
-    if (brought) this.scheduleDraft();
+    if (brought || keptTimes > 0) this.scheduleDraft();
     if (!media && this.isImported(file2))
       void this.linkBesideOriginal(this.current).catch(
         (error62) => console.error("Could not look for the video:", error62)
       );
-    return { file: file2, session, resumed: restored !== void 0, carried, media: media?.path, candidates };
+    return { file: file2, session, resumed: restored !== void 0, carried, keptTimes, media: media?.path, candidates };
   }
   /** The folder that tells which glossary a file needs, if it does. */
   glossaryFolder(file2) {
@@ -45417,6 +45453,7 @@ When the user writes after the editor was opened, call get_editor_state first.
 - Ask questions with selectable options if you have a tool for that, otherwise as a short numbered list. Use the user's language.
 - A run the user starts in the editor reaches you through the watch command of open_editor (so does a file they save there), or when they write in the chat; then call continue_run.
 - You cannot hear or see a linked video. Never say that you checked a line against it.
+- Never change when a line starts or ends, also when asked: not here, not through the editor, its address or its files, and not by writing a subtitle file yourself. Only the user can, by clicking a time in the editor.
 - The original file is never overwritten. Report unfinished lines as unfinished.`;
 var ASK = [
   "The user can choose all of this in the editor and press Start there. If they say in the chat what to do, start_run takes everything they left out from panel, so do not ask about it. Ask only if they want to settle it in the chat.",
@@ -45556,7 +45593,7 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
     },
     async ({ path: path10, fresh = false, work_from }) => {
       const opened = await studio2.openFile(path10, fresh, false, work_from);
-      const { file: file2, session, resumed, carried, media, candidates } = opened;
+      const { file: file2, session, resumed, carried, keptTimes, media, candidates } = opened;
       const { cues, document } = session.data;
       return reply({
         file: file2,
@@ -45565,6 +45602,9 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         characters: cues.reduce((sum, cue) => sum + cue.source.length, 0),
         resumedUnsavedWork: resumed,
         ...carried && describeCarried(carried),
+        ...keptTimes > 0 && {
+          keptTimes: `${keptTimes} lines keep the times the user changed. Say so: only the user can take them back, in the editor.`
+        },
         ...work_from && !carried && {
           workFromNote: resumed ? "work_from was not used: there is work on this very file already." : "Nothing was brought over: there is no earlier work on that file, or its lines say something else."
         },

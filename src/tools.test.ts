@@ -25,7 +25,7 @@ async function setUp() {
     const { content } = await client.callTool({ name, arguments: args });
     return JSON.parse((content as { text: string }[])[0].text);
   };
-  return { file, client, call };
+  return { file, client, call, studio };
 }
 
 describe('MCP server', () => {
@@ -75,6 +75,54 @@ describe('MCP server', () => {
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain('not its start or end');
     expect((await call('get_lines')).lines[0].text).toBeUndefined();
+  });
+
+  it('has no way to change when lines are shown', async () => {
+    const { file, client, call } = await setUp();
+    const content = '1\n00:00:01,000 --> 00:00:03,000\none\n\n2\n00:00:04,000 --> 00:00:06,000\ntwo\n';
+    writeFileSync(file, content);
+    const times = async () => (await call('get_lines')).lines.map(({ time }: { time: string }) => time);
+    await call('open_subtitles', { path: file });
+    const before = await times();
+    const moved = { start: '00:00:09,000', end: '00:00:10,000', time: '00:00:09,000 --> 00:00:10,000' };
+    const forged = { ...moved, fileTimes: moved, id: 1, text: 'uno\n\n2\n00:00:09,000 --> 00:00:10,000\nforged' };
+
+    // No tool so much as mentions a time to set.
+    const { tools } = await client.listTools();
+    for (const { inputSchema } of tools)
+      expect(JSON.stringify(inputSchema)).not.toMatch(/"(start|end|time|times|offset|shift|fileTimes)":/);
+
+    await call('start_run', { mode: 'proofread' });
+    await call('submit_lines', { lines: [forged, { id: 2, text: 'dos' }] });
+    expect(await times()).toEqual(before);
+    for (const [name, key] of [
+      ['correct_lines', 'lines'],
+      ['edit_lines', 'edits'],
+    ])
+      expect((await client.callTool({ name, arguments: { [key]: [forged] } })).isError).toBe(true);
+    expect(await times()).toEqual(before);
+
+    // A text that looks like a line of its own never becomes one.
+    for (const format of ['srt', 'fcpxml', 'jsx'])
+      expect((await client.callTool({ name: 'save_subtitles', arguments: { format } })).isError).toBe(true);
+    const vtt = readFileSync((await call('save_subtitles', { format: 'vtt' })).path, 'utf8');
+    expect(vtt.match(/.* --> .*/g)).toEqual(before.map((time: string) => time.replaceAll(',', '.')));
+    await call('edit_lines', { edits: [{ id: 1, text: 'uno' }] });
+    const { path: saved } = await call('save_subtitles');
+    expect(readFileSync(saved, 'utf8')).toBe(content.replace('one', 'uno').replace('two', 'dos'));
+    expect(readFileSync(file, 'utf8')).toBe(content);
+  });
+
+  it('keeps the times the user changed when it starts afresh', async () => {
+    const { file, call, studio } = await setUp();
+    await call('open_subtitles', { path: file });
+    const times = { start: '00:00:01,500', end: '00:00:02,500' };
+    studio.changeTimes(studio.open.id, { id: 1, ...times });
+    await call('edit_lines', { edits: [{ id: 1, text: '新' }] });
+    const result = await call('open_subtitles', { path: file, fresh: true });
+    expect(result.keptTimes).toContain('1 lines');
+    expect(result.sample[0]).toMatchObject({ time: '00:00:01,500 --> 00:00:02,500' });
+    expect(result.sample[0].text).toBeUndefined();
   });
 
   it('says when the original was written again', async () => {

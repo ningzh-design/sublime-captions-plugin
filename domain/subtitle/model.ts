@@ -37,8 +37,8 @@ export interface CueFormatData {
 export interface Cue {
   /** Stable id, unique within a document. Also the 1-based position at parse time. */
   id: number;
-  start: string;
-  end: string;
+  readonly start: string;
+  readonly end: string;
   /** Text as read from the file. Never changes. */
   source: string;
   deleted: boolean;

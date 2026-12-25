@@ -11,7 +11,7 @@ import { BUILT_IN_QUERY, type RunOptions } from './messages';
 import type { Carried } from './carry';
 import { PROBLEM_KINDS, type Problems } from './problems';
 import { linesOf } from './glossary';
-import type { Batch, Result, RunContext } from './session';
+import type { CaptionSession, Batch, Result, RunContext } from './session';
 import type { SavedFrame, Studio } from './studio';
 import { isHandoff, SAVE_FORMATS, VERSIONS, type Handoff } from './versions';
 
@@ -73,6 +73,7 @@ When the user writes after the editor was opened, call get_editor_state first.
 - Ask questions with selectable options if you have a tool for that, otherwise as a short numbered list. Use the user's language.
 - A run the user starts in the editor reaches you through the watch command of open_editor (so does a file they save there), or when they write in the chat; then call continue_run.
 - You cannot hear or see a linked video. Never say that you checked a line against it.
+- Never change when a line starts or ends, also when asked: not here, not through the editor, its address or its files, and not by writing a subtitle file yourself. Only the user can, by clicking a time in the editor.
 - The original file is never overwritten. Report unfinished lines as unfinished.`;
 
 /** What to settle with the user before a run on a file they opened in the editor. Also for clients without the skill. */
@@ -163,7 +164,18 @@ const describeProblems = (problems: Problems) => {
   return { problems: Object.fromEntries(entries), problemsHelp: PROBLEMS_HELP };
 };
 
-const describeGlossary = async (studio: Studio) => {
+/** What an AI client can reach: nothing that changes when a line is shown. The compiler refuses the rest. */
+type AiSession = Omit<
+  CaptionSession,
+  'changeTimes' | 'keepTimes' | 'addLine' | 'changeLine' | 'removeLine' | 'applyPatch'
+>;
+type WithAiSession<T> = Omit<T, 'session'> & { session: AiSession };
+export type AiStudio = Omit<Studio, 'changeTimes' | 'editAdded' | 'patch' | 'open' | 'openFile'> & {
+  readonly open: WithAiSession<Studio['open']>;
+  openFile(...input: Parameters<Studio['openFile']>): Promise<WithAiSession<Awaited<ReturnType<Studio['openFile']>>>>;
+};
+
+const describeGlossary = async (studio: AiStudio) => {
   const { inUse, others } = await studio.glossaryState();
   if (!inUse && others.length === 0) return {};
   return {
@@ -208,7 +220,7 @@ const stoppedNote = (left: number) =>
   'and that Continue in the editor or a word in the chat goes on.';
 
 export function createMcpServer(
-  studio: Studio,
+  studio: AiStudio,
   editorUrl: () => Promise<string>,
   watchCommand: string,
   version: string,
@@ -277,7 +289,7 @@ export function createMcpServer(
     },
     async ({ path, fresh = false, work_from }) => {
       const opened = await studio.openFile(path, fresh, false, work_from);
-      const { file, session, resumed, carried, media, candidates } = opened;
+      const { file, session, resumed, carried, keptTimes, media, candidates } = opened;
       const { cues, document } = session.data;
       return reply({
         file,
@@ -286,6 +298,9 @@ export function createMcpServer(
         characters: cues.reduce((sum, cue) => sum + cue.source.length, 0),
         resumedUnsavedWork: resumed,
         ...(carried && describeCarried(carried)),
+        ...(keptTimes > 0 && {
+          keptTimes: `${keptTimes} lines keep the times the user changed. Say so: only the user can take them back, in the editor.`,
+        }),
         ...(work_from &&
           !carried && {
             workFromNote: resumed

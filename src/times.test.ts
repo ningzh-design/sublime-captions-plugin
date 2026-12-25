@@ -89,6 +89,20 @@ describe('changing the times of a line of the file', () => {
     expect(lineOf(session, 2)).toMatchObject({ ...at(22), fileTimes: at(20) });
   });
 
+  it('cannot happen in any other way', () => {
+    const session = open();
+    const write = (cues: ReviewCue[]) => () => Object.assign(session, { data: { ...session.data, cues } });
+    const { cues } = session.data;
+    const [first, second, third] = cues;
+    expect(write([{ ...first, start: time(9) }, second, third])).toThrow(/only the user/);
+    expect(write([{ ...first, end: time(12) }, second, third])).toThrow(/only the user/);
+    expect(write([{ ...first, fileTimes: at(1) }, second, third])).toThrow(/only the user/);
+    expect(write([second, first, third])).toThrow(/only the user/);
+    expect(write([first, second])).toThrow(/only the user/);
+    expect(session.data.cues).toBe(cues);
+    expect(write([editCue(first, 'better'), second, third])).not.toThrow();
+  });
+
   it('comes along to a new export, unless that has other times for the line', () => {
     const session = open();
     session.changeTimes(1, at(12));

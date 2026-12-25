@@ -155,7 +155,7 @@ export interface SessionPatch {
 
 /** One open subtitle file. Holds the state shared by the AI client and the editor; does no I/O. */
 export class CaptionSession {
-  data: SessionData;
+  private current: SessionData;
   /** Lines of the current AI run that have no result yet. */
   private pending = new Set<number>();
   /** Of those, the lines the AI client has now. */
@@ -173,10 +173,29 @@ export class CaptionSession {
     draft?: SavedSession,
   ) {
     const restored = draft && withoutDrawings(draft);
-    this.data = restored
+    this.current = restored
       ? { document: restored.document, cues: settleRun(restored.cues), context: restored.context }
       : this.parse();
     if (restored) this.keepStopped(restored.stopped ?? untouched(this.data));
+  }
+
+  get data(): SessionData {
+    return this.current;
+  }
+
+  /**
+   * Everything that changes the work goes through here, and nothing may change when lines are shown: the AI client has
+   * no say in the times. Only the user does, in the editor, through `setTimeline`.
+   */
+  private set data(next: SessionData) {
+    if (!isSameTimeline(this.current.cues, next.cues))
+      throw new Error('Nothing was changed: only the user can change the times of lines, in the editor.');
+    this.current = next;
+  }
+
+  /** For what the user does to the lines and their times in the editor. Nothing an AI client can call may use it. */
+  private setTimeline(cues: ReviewCue[]) {
+    this.current = { ...this.current, cues: withLabels(cues) };
   }
 
   /** The work as a draft keeps it. */
@@ -423,7 +442,7 @@ export class CaptionSession {
       revision: { mode, input: '', edited: text, status: 'done' },
       added: { after: 0, label: '' },
     };
-    this.data = { ...this.data, cues: withLabels(placed(cues, cue)) };
+    this.setTimeline(placed(cues, cue));
     return id;
   }
 
@@ -441,7 +460,17 @@ export class CaptionSession {
     const next = isBack ? fileTimes : { start: exact(times.start), end: exact(times.end) };
     this.checkTimes(next);
     const changed: ReviewCue = { ...rest, ...next, ...(!isBack && { fileTimes }) };
-    this.data = { ...this.data, cues: withLabels(inOrder(cues, changed, document.format)) };
+    this.setTimeline(inOrder(cues, changed, document.format));
+  }
+
+  /** Brings times the user changed over from work on the same file that is thrown away. Returns how many. */
+  keepTimes(cues: ReviewCue[]): number {
+    const changed = cues.filter(({ fileTimes, added, id }) => {
+      const cue = this.data.cues.find((item) => item.id === id);
+      return fileTimes && !added && cue?.start === fileTimes.start && cue.end === fileTimes.end;
+    });
+    changed.forEach(({ id, start, end }) => this.changeTimes(id, { start, end }));
+    return changed.length;
   }
 
   /** Changes the text and the time of an added line. */
@@ -453,7 +482,7 @@ export class CaptionSession {
     // A line that keeps its start keeps its place.
     const cues =
       start === cue.start ? this.data.cues.map((item) => (item.id === id ? changed : item)) : placed(others, changed);
-    this.data = { ...this.data, cues: withLabels(cues) };
+    this.setTimeline(cues);
   }
 
   /** Takes an added line out again. A line of the file can only be marked as deleted. */
@@ -462,7 +491,7 @@ export class CaptionSession {
     this.pending.delete(id);
     this.stopped.delete(id);
     this.selectedIds = this.selectedIds.filter((item) => item !== id);
-    this.data = { ...this.data, cues: withLabels(this.data.cues.filter((cue) => cue.id !== id)) };
+    this.setTimeline(this.data.cues.filter((cue) => cue.id !== id));
   }
 
   private added(id: number): ReviewCue {
@@ -531,8 +560,11 @@ export class CaptionSession {
     if (isHandoff(format)) {
       // As SRT, the lines are in the order of time and without what only VTT or ASS can say.
       const plain = serializeSubtitleFile(document, cues, textOf, 'srt');
-      const lines = parseSubtitleFile('plain.srt', plain)
-        .cues.map((cue) => ({ start: seconds(cue.start), end: seconds(cue.end), text: withoutMarkup(cue.source) }))
+      const written = parseSubtitleFile('plain.srt', plain).cues;
+      const kept = cues.filter((cue) => !cue.deleted).sort((a, b) => seconds(a.start) - seconds(b.start));
+      if (!hasTimesOf(written, kept)) throw timesDiffer();
+      const lines = written
+        .map((cue) => ({ start: seconds(cue.start), end: seconds(cue.end), text: withoutMarkup(cue.source) }))
         .filter(({ text }) => text !== '');
       const name = versionName(document.fileName, cues, version);
       const content = format === 'fcpxml' ? toFcpxml(lines, name, frame) : toAfterEffects(lines);
@@ -544,11 +576,7 @@ export class CaptionSession {
     if (format !== document.format) kept.sort((a, b) => seconds(a.start) - seconds(b.start));
 
     const written = parseSubtitleFile(`check.${format}`, content).cues;
-    const sameTiming =
-      written.length === kept.length &&
-      written.every((cue, index) => cue.start === kept[index].start && cue.end === kept[index].end);
-    if (!sameTiming)
-      throw new UserError('timingChanged', 'The output does not match the original timing, so nothing was written.');
+    if (!hasTimesOf(written, kept)) throw timesDiffer();
 
     // Another format has no styles at all, which the user knows when choosing it.
     const lineIds = format === 'ass' ? this.linesLosingTags(textOf) : [];
@@ -568,6 +596,24 @@ export class CaptionSession {
       .map((cue) => cue.id);
   }
 }
+
+/** Whether a file that was read back has exactly the times of the lines, and no line more. */
+const hasTimesOf = (written: Cue[], kept: Cue[]) =>
+  written.length === kept.length &&
+  written.every((cue, index) => cue.start === kept[index].start && cue.end === kept[index].end);
+
+const timesDiffer = () =>
+  new UserError('timingChanged', 'The output does not match the original timing, so nothing was written.');
+
+/** Whether the same lines are shown at the same times, in the same order. */
+const isSameTimeline = (before: ReviewCue[], after: ReviewCue[]) =>
+  before.length === after.length &&
+  before.every((cue, index) => {
+    const other = after[index];
+    if (cue === other) return true;
+    const isSameSpan = cue.id === other.id && cue.start === other.start && cue.end === other.end;
+    return isSameSpan && cue.fileTimes?.start === other.fileTimes?.start && cue.fileTimes?.end === other.fileTimes?.end;
+  });
 
 /** Puts a line after those that start no later than it does. */
 export function placed(cues: Cue[], cue: Cue): Cue[] {
