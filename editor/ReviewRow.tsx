@@ -313,6 +313,13 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
   const resultClasses = 'self-stretch line-text text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100';
   const lineBefore = before && needsCheck && <ContextLine side="before">{before}</ContextLine>;
   const lineAfter = after && needsCheck && <ContextLine side="after">{after}</ContextLine>;
+  // The first choice stands beside the original, as that is what it is compared with, and the label over it beside the
+  // line before. That one can take several lines, so the two columns share their rows.
+  // The ground of the choices takes the gap between the columns, so the left one leaves some room.
+  const originalPlace = `${lineBefore ? 'min-[480px]:row-start-2' : ''} ${needsCheck ? 'md:pr-3' : ''}`;
+  const choicesPlace = lineBefore
+    ? 'min-[480px]:row-span-2 min-[480px]:col-start-2 min-[480px]:row-start-1 min-[480px]:grid min-[480px]:grid-rows-subgrid'
+    : 'choices';
   const reason = needsCheck && (
     <p className="mt-1.5 flex gap-1.5 text-sm font-normal text-slate-600 dark:text-slate-300">
       <ExclamationCircleIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
@@ -404,9 +411,9 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         </div>
         <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-x-4 md:gap-x-6 gap-y-0.5 leading-normal whitespace-pre-line break-words">
           {/* Side by side, except on phone widths: there the original shows only when it cannot be merged. */}
+          {lineBefore && <div className={`${baseClasses} min-w-0 md:pr-3`}>{lineBefore}</div>}
           {isEditedLeft ? (
-            <div className="min-w-0">
-              {lineBefore && <div className={baseClasses}>{lineBefore}</div>}
+            <div className={`min-w-0 ${originalPlace}`}>
               <LineEditor cue={cue} value={editText} timesSlot={timesSlot} textClassName={baseClasses} />
               {needsCheck && (
                 <div className={baseClasses}>
@@ -418,10 +425,9 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
           ) : (
             <div
               onDoubleClick={() => isKept && startEdit()}
-              className={`${baseClasses} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
+              className={`${baseClasses} ${originalPlace} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
             >
               {!isKept && !isAdded && <span className="sr-only">{text.original}: </span>}
-              {lineBefore}
               {hasMarks && !needsCheck && !typing ? <MarkedText segments={segments} side="before" only={only} /> : base}
               {lineAfter}
               {reason}
@@ -431,10 +437,16 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
           {editText !== null && !isEditedLeft && !isChoiceEdited ? (
             <LineEditor cue={cue} value={editText} timesSlot={timesSlot} textClassName={resultClasses} />
           ) : needsCheck ? (
-            <div role="group" aria-label={text.kinds.check.label} className="choices flex flex-col gap-1.5 max-md:pl-6">
+            <div
+              role="group"
+              aria-label={text.kinds.check.label}
+              className={`flex flex-col max-md:pl-6 ${choicesPlace}`}
+            >
               {/* As the label over a result, but always there: nothing has been decided yet. The first wording follows
                   as close as the text of a row follows its time. It starts where their ground does. */}
-              <span className="flex items-center h-[26px] -mb-[9px] -ml-6">
+              <span
+                className={`flex items-center h-[26px] -ml-6 ${lineBefore ? 'min-[480px]:self-end min-[480px]:pb-1.5' : ''}`}
+              >
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-l7 font-medium whitespace-nowrap ${MARKS.check.tint}`}
                 >
@@ -442,37 +454,39 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
                   {text.choices.other}
                 </span>
               </span>
-              {choices.map((choice, index) =>
-                editText !== null && choice.text === editedWording ? (
-                  <div key={choice.text} className="relative pt-[3px]">
-                    {/* The invisible letter gives the number the same baseline as beside a wording. */}
-                    <span aria-hidden="true" className="absolute -left-[19px] flex items-baseline">
-                      <kbd className={numberClasses}>{index + 1}</kbd>
-                      <span className="invisible w-0 line-text text-sm sm:text-base">0</span>
-                    </span>
-                    <LineEditor
-                      cue={cue}
-                      value={editText}
-                      timesSlot={timesSlot}
-                      textClassName={resultClasses}
-                      isChoice={editedChoice !== undefined}
-                    />
-                  </div>
-                ) : (
-                  <ChoiceBox
-                    key={choice.text}
-                    choice={choice}
-                    number={index + 1}
-                    isOnGrey={isActive}
-                    // Another choice would throw away what is being typed.
-                    disabled={isEditing}
-                    onChoose={() => choose(cue, choice)}
-                    onEdit={() => leaveEdit(cue.id, choice.text)}
-                  >
-                    {hasMarks ? <ChoiceText segments={markWords(compare(base, choice.text))} /> : choice.text}
-                  </ChoiceBox>
-                ),
-              )}
+              <div className="-mt-[3px] flex flex-col gap-1.5">
+                {choices.map((choice, index) =>
+                  editText !== null && choice.text === editedWording ? (
+                    <div key={choice.text} className="relative pt-[3px]">
+                      {/* The invisible letter gives the number the same baseline as beside a wording. */}
+                      <span aria-hidden="true" className="absolute -left-[19px] flex items-baseline">
+                        <kbd className={numberClasses}>{index + 1}</kbd>
+                        <span className="invisible w-0 line-text text-sm sm:text-base">0</span>
+                      </span>
+                      <LineEditor
+                        cue={cue}
+                        value={editText}
+                        timesSlot={timesSlot}
+                        textClassName={resultClasses}
+                        isChoice={editedChoice !== undefined}
+                      />
+                    </div>
+                  ) : (
+                    <ChoiceBox
+                      key={choice.text}
+                      choice={choice}
+                      number={index + 1}
+                      isOnGrey={isActive}
+                      // Another choice would throw away what is being typed.
+                      disabled={isEditing}
+                      onChoose={() => choose(cue, choice)}
+                      onEdit={() => leaveEdit(cue.id, choice.text)}
+                    >
+                      {hasMarks ? <ChoiceText segments={markWords(compare(base, choice.text))} /> : choice.text}
+                    </ChoiceBox>
+                  ),
+                )}
+              </div>
             </div>
           ) : (
             <div className="min-w-0 flex flex-col items-start gap-1">

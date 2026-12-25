@@ -1214,12 +1214,13 @@ describe('Editor: reviewing', () => {
     assert.deepEqual(proofread.page.problems, []);
   });
   it('lines the label up with the ground of the choices, and their text with the results of other lines', async () => {
-    const texts = ['helo there', 'for the visa', 'he goes at noon', 'fine'];
+    const long = 'there was so much more to say about it that nobody in the room could keep up with all of it at once';
+    const texts = [`helo ${long}`, 'for the visa', 'he goes at noon', 'fine'];
     const ai = await startAi();
     await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(texts)) });
     await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ({ id, text }) =>
       id === 1
-        ? 'hello there'
+        ? `hello ${long}`
         : id === 2
           ? { text, check: { reason: 'Why 2?', options: ['for the interview', 'for the view'] } }
           : id === 3
@@ -1283,6 +1284,43 @@ describe('Editor: reviewing', () => {
         await field.waitFor({ state: 'detached' });
         assert.ok(number.x + 7 <= x, `${name}: the number touches the field`);
         near(number.y, (await group.locator('kbd').first().boundingBox()).y, `${name}, number`);
+      }
+    }
+    // In the list of lines to review, the line before stands over the original, and can be opened to its full length.
+    await ui.filter(/^Needs review/);
+    for (const [width, size] of [
+      [1700, 1],
+      [1280, 1.3],
+      [900, 1],
+      [500, 1],
+    ]) {
+      await page.setViewportSize({ width, height: 860 });
+      await page.evaluate((value) => document.documentElement.style.setProperty('--text-size', value), size);
+      for (const id of [2, 3]) {
+        const row = ui.row(id);
+        const original = row.locator('.line-text', { hasText: texts[id - 1] }).first();
+        const first = row.locator('[data-choice]').first();
+        const level = async (name) =>
+          near((await letter(original)).middle, (await letter(first)).middle, `line ${id}, ${width} wide, ${name}`);
+        await level('text and original');
+        const [context, ground] = await Promise.all([
+          row.locator('.line-text').first().locator('> *').boundingBox(),
+          first.boundingBox(),
+        ]);
+        assert.ok(context.x + context.width + 8 <= ground.x, `line ${id}, ${width} wide: too close to the choices`);
+        const more = row.locator('button[aria-expanded="false"]').first();
+        if (await more.count()) {
+          await more.click();
+          await level('with all of the line before');
+          await row.locator('button[aria-expanded="true"]').first().click();
+        }
+        await row.hover();
+        await ui.button('Edit', row).click();
+        const field = row.locator('textarea');
+        const { y, height } = await field.boundingBox();
+        near(y + height / 2, (await letter(id === 2 ? first : original)).middle, `line ${id}, ${width} wide, field`);
+        await page.keyboard.press('Escape');
+        await field.waitFor({ state: 'detached' });
       }
     }
     assert.deepEqual(page.problems, []);
