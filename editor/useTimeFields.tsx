@@ -17,13 +17,15 @@ const DRAG_STEP = 0.01;
 const DRAG_START = 3;
 
 const timeClasses =
-  'box-content w-[12ch] px-1.5 py-0.5 rounded-md border bg-white dark:bg-slate-950 text-l7 tabular-nums text-slate-900 dark:text-slate-100 transition-shadow motion-reduce:transition-none';
+  'box-content w-[12ch] px-1.5 py-0.5 rounded-md border text-l7 tabular-nums transition motion-reduce:transition-none';
 
 interface TimeFieldsOptions extends Times {
   /** The same function every time. */
   change: (patch: Partial<Times>) => void;
   /** Whether a wrong time is marked. */
   isChecked?: boolean;
+  /** Beside a text that is changed far more often, they stay in the background until they are pointed at or used. */
+  isQuiet?: boolean;
   /** The element that says what is wrong, while it does. */
   describedBy?: string;
 }
@@ -32,7 +34,14 @@ interface TimeFieldsOptions extends Times {
  * The start and the end of a line, to be typed, dragged, moved with the arrow keys or taken from the video. The region
  * around them gets `region`, so that a time stays linked to the progress bar of the video.
  */
-export function useTimeFields({ start, end, change, isChecked = true, describedBy }: TimeFieldsOptions) {
+export function useTimeFields({
+  start,
+  end,
+  change,
+  isChecked = true,
+  isQuiet = false,
+  describedBy,
+}: TimeFieldsOptions) {
   const text = useText();
   const hasMedia = usePlayer((state) => state.media !== null);
   const values = { start, end };
@@ -161,7 +170,13 @@ export function useTimeFields({ start, end, change, isChecked = true, describedB
             ? 'border-primary-500 ring-2 ring-primary-500'
             : isWrong
               ? 'border-red-500 dark:border-red-400'
-              : 'border-slate-300 dark:border-slate-600'
+              : isQuiet
+                ? 'border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500'
+                : 'border-slate-300 dark:border-slate-600'
+        } ${
+          isQuiet
+            ? 'bg-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 focus:bg-white dark:focus:bg-slate-950 focus:text-slate-900 dark:focus:text-slate-100'
+            : 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100'
         }`}
       />
     );
@@ -179,7 +194,7 @@ export function useTimeFields({ start, end, change, isChecked = true, describedB
         // Keeps the cursor where it is.
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => takeVideoTime(field)}
-        className="p-1.5 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+        className={`p-1.5 rounded-full ${isQuiet ? 'text-slate-400 dark:text-slate-500' : 'text-slate-500 dark:text-slate-400'} hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors`}
       >
         <MarkIcon className="w-3.5 h-3.5" />
       </IconButton>

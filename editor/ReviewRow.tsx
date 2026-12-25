@@ -245,6 +245,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
       editedChoice: state.editing?.id === cue.id ? state.editing.choice : undefined,
     })),
   );
+  const [timesSlot, setTimesSlot] = React.useState<HTMLElement | null>(null);
   const hasMedia = usePlayer((state) => state.media !== null);
   const isActive = usePlayer((state) => state.activeId === cue.id);
   const isPlaying = usePlayer((state) => state.isPlaying && state.activeId === cue.id);
@@ -355,10 +356,16 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         {/* As on the website: the number and the exact time above the text. Kinds of changes show when pointed at,
             above the result: the columns are those of the text, once the time fits into one. */}
         <div className="flex sm:grid sm:grid-cols-2 items-center gap-x-2 sm:gap-x-4 md:gap-x-6 min-h-[26px] text-l7 whitespace-nowrap">
-          <div className="flex-shrink-0 flex items-center gap-2">
+          <div
+            className={`flex gap-2 ${editText === null ? 'items-center flex-shrink-0' : 'items-baseline min-w-0 sm:col-span-2 whitespace-normal'}`}
+          >
             <span className="text-slate-600 dark:text-slate-300">#{label}</span>
-            {/* The fields over the text have them, and play them. */}
-            {editText === null && <LineTimes cue={cue} />}
+            {/* While the line is edited, its times can be changed in the same place. */}
+            {editText === null ? (
+              <LineTimes cue={cue} />
+            ) : (
+              <span ref={setTimesSlot} className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1" />
+            )}
             {hasMedia && editText === null && (
               <IconButton
                 label={(isPlaying ? text.pauseLine : text.playLine).replace('{id}', label)}
@@ -404,7 +411,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
           </div>
 
           {editText !== null && !isChoiceEdited ? (
-            <LineEditor cue={cue} value={editText} />
+            <LineEditor cue={cue} value={editText} timesSlot={timesSlot} />
           ) : needsCheck ? (
             <div
               role="group"
@@ -413,7 +420,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
             >
               {choices.map((choice, index) =>
                 isChoiceEdited && choice.text === editedChoice ? (
-                  <LineEditor key={choice.text} cue={cue} value={editText} isChoice />
+                  <LineEditor key={choice.text} cue={cue} value={editText} timesSlot={timesSlot} isChoice />
                 ) : (
                   <ChoiceBox
                     key={choice.text}

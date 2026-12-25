@@ -37,6 +37,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
   const editText = useEditorStore((state) => (state.editing?.id === cue.id ? state.editing.text : null));
   const isSelected = useEditorStore((state) => state.selectedIds.has(cue.id));
   const fileTimes = cue.fileTimes ?? cue;
+  const [timesSlot, setTimesSlot] = React.useState<HTMLElement | null>(null);
   const hasMedia = usePlayer((state) => state.media !== null);
   const isActive = usePlayer((state) => state.activeId === cue.id);
   const isPlaying = usePlayer((state) => state.isPlaying && state.activeId === cue.id);
@@ -87,7 +88,9 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
         </span>
       </button>
       <div className="flex-1 min-w-0 max-w-[--line]">
-        <div className="flex items-center gap-2 min-h-[26px] text-l7 whitespace-nowrap">
+        <div
+          className={`flex gap-2 min-h-[26px] text-l7 ${editText === null ? 'items-center whitespace-nowrap' : 'items-baseline'}`}
+        >
           <span
             title={isChanged ? text.lineChanged : undefined}
             className={isChanged ? 'font-medium text-primary-500' : 'text-slate-600 dark:text-slate-300'}
@@ -95,13 +98,15 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
             #{label}
             {isChanged && <span className="sr-only"> {text.lineChanged}</span>}
           </span>
-          {isSource ? (
+          {editText !== null && !isSource ? (
+            <span ref={setTimesSlot} className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1" />
+          ) : isSource ? (
             <span className="text-slate-500 dark:text-slate-400">
               {fileTimes.start} → {fileTimes.end}
             </span>
           ) : (
-            // The fields over the text have them, and play them.
-            editText === null && <LineTimes cue={cue} />
+            // While the line is edited, its times can be changed in the same place.
+            <LineTimes cue={cue} />
           )}
           {hasMedia && (isSource || editText === null) && (
             <IconButton
@@ -127,7 +132,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
           )}
         </div>
         {editText !== null && !isSource ? (
-          <LineEditor cue={cue} value={editText} />
+          <LineEditor cue={cue} value={editText} timesSlot={timesSlot} />
         ) : (
           // Double-click is a shortcut; the pencil button does the same for keyboard and touch.
           <p

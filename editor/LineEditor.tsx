@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { PlayIcon, TrashIcon, UndoIcon } from '../components/ui/Icons';
 import { EditButton } from './EditButton';
 import { IconButton } from '../components/ui/IconButton';
@@ -17,12 +18,14 @@ const SAVE_KEYS = IS_MAC ? '⌘↵' : 'Ctrl+Enter';
 interface LineEditorProps {
   cue: ReviewCue;
   value: string;
+  /** Where the row shows the times: they are changed there, and the text keeps its place. */
+  timesSlot: HTMLElement | null;
   /** It stands in for one of several choices, where a bin would seem to remove only that one. */
   isChoice?: boolean;
 }
 
 /** The times and the text of one line, the same in the review and in the preview. */
-export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, isChoice }) => {
+export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, timesSlot, isChoice }) => {
   const text = useText();
   const actions = editorActions();
   const times = useEditorStore((state) => (state.editing?.id === cue.id ? state.editing.times : undefined)) ?? cue;
@@ -35,6 +38,7 @@ export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, isChoice }) 
     start,
     end,
     change: actions.changeEditTimes,
+    isQuiet: true,
     describedBy: messageId,
   });
   // Lines that shared time before, such as two languages, are nothing new. Signs in ASS files are meant to.
@@ -67,26 +71,30 @@ export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, isChoice }) 
 
   return (
     <div {...region}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1.5 text-l7 font-normal">
-        {fields(onKeyDown)}
-        {isOwnTime && (
-          <IconButton
-            label={text.restoreTimes}
-            title={`${text.restoreTimes}: ${fileTimes.start} → ${fileTimes.end}`}
-            onClick={() => actions.changeEditTimes(fileTimes)}
-            className="p-1.5 -ml-1 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-          >
-            <UndoIcon className="w-3 h-3 m-px" />
-          </IconButton>
+      {timesSlot &&
+        createPortal(
+          <>
+            {fields(onKeyDown)}
+            {isOwnTime && (
+              <IconButton
+                label={text.restoreTimes}
+                title={`${text.restoreTimes}: ${fileTimes.start} → ${fileTimes.end}`}
+                onClick={() => actions.changeEditTimes(fileTimes)}
+                className="p-1.5 -ml-1 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+              >
+                <UndoIcon className="w-3 h-3 m-px" />
+              </IconButton>
+            )}
+            <span
+              id={messageId}
+              role="status"
+              className={error ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}
+            >
+              {error ?? warning}
+            </span>
+          </>,
+          timesSlot,
         )}
-        <span
-          id={messageId}
-          role="status"
-          className={error ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}
-        >
-          {error ?? warning}
-        </span>
-      </div>
       <textarea
         // As tall as its text, where the browser can do that.
         className="w-full min-h-[4.25rem] [field-sizing:content] bg-white dark:bg-slate-950 border-2 border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-slate-100 line-text text-sm sm:text-base leading-relaxed"
