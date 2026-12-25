@@ -21,10 +21,14 @@ const icon = (path: string, strokeWidth = 2) => {
   return Icon;
 };
 
-/** The chat with the AI client, where a row of the menu goes on. */
-export const ChatIcon = icon(
-  'M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z',
-  1.75,
+/**
+ * Leads to the chat with the AI client, where a row of the menu goes on. “chat_paste_go_2” of Google's Material Symbols
+ * (rounded, 20px, Apache License 2.0), which are filled shapes on a grid of their own.
+ */
+export const ToChatIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg aria-hidden="true" focusable="false" fill="currentColor" viewBox="0 -960 960 960" className={className}>
+    <path d="M728-252H612.41q-15.48 0-25.94-10.29Q576-272.58 576-287.79t10.47-25.71q10.46-10.5 25.94-10.5H728l-31-32q-11-11-11-25t10.93-25q10.93-11 25.5-11t25.16 10.78l91.82 93.44Q850-302 850-288q0 14-10.59 24.78l-91.82 93.44Q737-159 722.43-159t-25.5-11Q686-181 686-195t11-25l31-32Zm-464-12-89 89q-8 8-19.5 3.83Q144-175.33 144-187v-508.59Q144-726 165.16-747q21.16-21 50.88-21h432.24Q678-768 699-746.85T720-696v130q0 15.3-10.29 25.65Q699.42-530 684.21-530t-25.71-10.35Q648-550.7 648-566v-130H216v360h228q15.3 0 25.65 10.29Q480-315.42 480-300.21t-10.35 25.71Q459.3-264 444-264H264Zm-48-72v-360 360Z" />
+  </svg>
 );
 export const ClockIcon = icon('M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z');
 /** Where a line starts and ends, like the in and out marks of video editors. The brackets are also the keys for it. */

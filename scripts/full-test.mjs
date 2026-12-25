@@ -1217,7 +1217,28 @@ describe('Editor: runs', () => {
       return { action: 'accept', content: { [instructions]: 'Write Li Lei', [then]: values[0] } };
     };
     const { ai, page } = await start(['one'], { onAsk });
-    await page.getByText('Custom instructions').click();
+    const row = page.getByRole('button', { name: /^Custom instructions/ });
+    // As wide as the fields above it. It says where it leads until something is set, and then what.
+    const field = row.locator('> span').last();
+    const [box, above] = await Promise.all([
+      field.boundingBox(),
+      page.locator('[aria-labelledby="start-title"] select').last().boundingBox(),
+    ]);
+    assert.deepEqual([box.x, box.width, box.height], [above.x, above.width, above.height]);
+    assert.equal(await field.innerText(), 'Add in the chat');
+    // By keyboard, the ring is around the field and not also around the row.
+    await page.locator('[aria-labelledby="start-title"] select').last().focus();
+    for (let presses = 0; presses < 12; presses++) {
+      if (await row.evaluate((item) => item === document.activeElement)) break;
+      await page.keyboard.press('Tab');
+    }
+    const { outline, shadow } = await row.evaluate((item) => ({
+      outline: getComputedStyle(item).outlineColor,
+      shadow: getComputedStyle(item.lastElementChild).boxShadow,
+    }));
+    assert.match(outline, /rgba\(0, 0, 0, 0\)/);
+    assert.match(shadow, /50, 205, 50/);
+    await row.click();
     await until('the form', () => asked.length === 1);
     assert.match(asked[0].message, /instruction/);
     await until('the start', async () => (await ai.state()).continueAsked);

@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
-import { ChevronDownIcon, ChevronRightIcon } from '../components/ui/Icons';
-import { ChatIcon } from './icons';
+import { ChevronDownIcon } from '../components/ui/Icons';
+import { ToChatIcon } from './icons';
 import { TRANSLATION_LANGUAGES } from '../shared/languages';
 import { currentText, isUsersText, lineStates, switchMode, taskProgress } from '../domain/subtitle/cueOps';
 import type { ReviewCue } from '../src/changes';
@@ -134,26 +134,19 @@ const RunNotes: React.FC<{ isRunning: boolean; onAsk?: () => void }> = ({ isRunn
   ];
   const known = items.filter(([, value]) => value);
   if (!isRunning && onAsk) {
-    // A setting like the rows above it: what is set stands at the right. It is set in the chat, which the icon says.
+    // A field like those of the rows above it, but the icon at its end leads to the chat, where it is filled in.
     const summary = known.flatMap(([, value]) => value!.split('\n')).join(' · ');
     return (
       <button
         type="button"
         title={summary ? `${summary}\n${text.askTitle}` : `${text.askTitle} ${text.notesTitle}`}
         onClick={onAsk}
-        className="group w-full flex items-center justify-between gap-4 text-left"
+        className="group w-full flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-left focus-visible:outline-none"
       >
-        <span className={`flex-shrink-0 ${labelClasses}`}>{text.notesLabel}</span>
-        <span className="min-w-0 h-9 flex items-center gap-1 text-slate-500 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 transition-colors">
-          {summary ? (
-            <span className="truncate text-slate-900 dark:text-slate-100">{summary}</span>
-          ) : (
-            <>
-              <ChatIcon className="w-4 h-4 flex-shrink-0" />
-              {text.notesNone}
-            </>
-          )}
-          <ChevronRightIcon className="w-4 h-4 flex-shrink-0" />
+        <span className={labelClasses}>{text.notesLabel}</span>
+        <span className="flex-1 min-w-32 max-w-40 h-9 px-3 flex items-center justify-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-slate-100 group-hover:bg-slate-200 dark:group-hover:bg-slate-700 group-focus-visible:ring-2 group-focus-visible:ring-primary-500 transition-colors">
+          <span className="min-w-0 truncate">{summary || text.notesNone}</span>
+          <ToChatIcon className="w-4 h-4 flex-shrink-0 text-slate-600 dark:text-slate-300" />
         </span>
       </button>
     );
