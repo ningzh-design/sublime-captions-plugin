@@ -223,6 +223,15 @@ const settled = (target) =>
     target.evaluate((element) => !element.closest('.appear, dialog').getAnimations().length),
   );
 
+/** Waits until the lines of the list stand still. */
+const listSettled = (page) =>
+  until('the lines to stand still', () =>
+    page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+      return ![...document.querySelectorAll('.line-list > *')].some((row) => row.getAnimations().length);
+    }),
+  );
+
 /** The editor in a browser, with what the user can do in it. */
 async function openEditor(ai, options = {}) {
   const { url } = await ai.call('open_editor', { browser: 'built-in' });
@@ -1482,6 +1491,174 @@ describe('Editor: reviewing', () => {
     await ui.act(1, 'Restore');
     await until('the result', async () => (await ai.texts({ to: 1 }))[0] === RESULTS[1]);
   });
+  it('moves the lines below along when one opens, closes, comes or goes', async () => {
+    const { ai, page, ui } = await start();
+    await ui.closeRunMenu();
+    const cue = (id) => `[data-cue-id="${id}"]`;
+    /** Does something and follows the places of some elements, frame by frame. */
+    const follow = async (selectors, act, ms = 420) => {
+      await page.evaluate(
+        ([selectors, ms]) => {
+          const look = () =>
+            selectors.map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? null);
+          const seen = (window.seen = [look()]);
+          const until = performance.now() + ms;
+          // After the frame is drawn: before, the rows are already where they will end.
+          const next = () =>
+            setTimeout(() => {
+              seen.push(look());
+              if (performance.now() < until) requestAnimationFrame(next);
+            });
+          requestAnimationFrame(next);
+        },
+        [selectors, ms],
+      );
+      await act();
+      await wait(ms + 40);
+      const seen = await page.evaluate(() => window.seen);
+      return selectors.map((_, index) => seen.map((look) => look[index]));
+    };
+    /** From its first to its last place without a jump, in one direction. */
+    const glides = (name, seen) => {
+      const [first, last] = [seen[0], seen.at(-1)];
+      const about = `${name}: ${seen.map((value) => value?.toFixed(1)).join(' ')}`;
+      assert.ok(Math.abs(last - first) > 15, about);
+      assert.ok(seen.filter((value) => Math.abs(value - first) > 2 && Math.abs(value - last) > 2).length > 2, about);
+      assert.ok(
+        seen.every((value, index) => !index || (value - seen[index - 1]) * Math.sign(last - first) > -1),
+        about,
+      );
+      return last - first;
+    };
+    const stays = (name, seen) =>
+      assert.ok(
+        seen.every((value) => value === null || Math.abs(value - seen.find((item) => item !== null)) < 1),
+        `${name}: ${seen.join(' ')}`,
+      );
+    const press = (id, name) =>
+      ui
+        .row(id)
+        .getByRole('button', { name, exact: true })
+        .first()
+        .evaluate((button) => button.click());
+
+    let [line, below] = await follow([cue(2), cue(3)], () => press(2, 'Edit'));
+    stays('the line that is edited', line);
+    const opened = glides('a line opens', below);
+    // Clicks and the keyboard need no wait: what is typed at once arrives.
+    [line, below] = await follow([`${cue(2)} textarea`, cue(3)], () => page.keyboard.press('Escape'));
+    stays('the text', line);
+    assert.ok(Math.abs(opened + glides('a line closes', below)) < 1);
+
+    // From one line to another below it, which moves up under the pointer.
+    await press(1, 'Edit');
+    await wait(300);
+    [below] = await follow([cue(2)], () => press(2, 'Edit'));
+    glides('the next line', below);
+    await page.keyboard.press('Escape');
+    await wait(300);
+
+    // While it opens, no text lies over another: the line shows only what the one below has made room for.
+    await press(2, 'Edit');
+    const gaps = await page.evaluate(async (selector) => {
+      const row = document.querySelector(selector);
+      const gaps = [];
+      for (let frame = 0; frame < 8; frame++) {
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+        const hidden = Number(/inset\(0px 0px ([\d.]+)px/.exec(getComputedStyle(row).clipPath)?.[1] ?? 0);
+        const next = row.nextElementSibling.getBoundingClientRect().top;
+        gaps.push([hidden, next - (row.getBoundingClientRect().bottom - hidden)]);
+      }
+      return gaps;
+    }, cue(2));
+    assert.ok(
+      gaps.some(([hidden]) => hidden > 2) && gaps.every(([, gap]) => Math.abs(gap) < 1.5),
+      JSON.stringify(gaps),
+    );
+    await page.keyboard.press('Escape');
+    await wait(300);
+
+    // Closed again on the way, it goes on from there.
+    await press(2, 'Edit');
+    await wait(80);
+    const [turned] = await follow([cue(3)], () => page.keyboard.press('Escape'));
+    const jump = Math.max(...turned.slice(1).map((value, index) => Math.abs(value - turned[index])));
+    assert.ok(jump < opened * 0.6, turned.join(' '));
+
+    // A new line, first the form and then the line itself, and its end.
+    [line, below] = await follow([cue(2), cue(3)], () => press(2, 'Add a line below'));
+    stays('the line above the form', line);
+    glides('the form opens', below);
+    await page.keyboard.type('brand new');
+    [below] = await follow([cue(3)], () => ui.button('Add', page.locator('[data-insert-row]')).click(), 700);
+    glides('the form becomes a line', below);
+    // It starts with line 3 and stands below it.
+    const added = ui.row(7);
+    await added.waitFor();
+    [below] = await follow(
+      [cue(4)],
+      () => added.getByRole('button', { name: 'Remove this line' }).evaluate((button) => button.click()),
+      700,
+    );
+    glides('the line goes', below);
+
+    // A decision: the choices go, or the whole line goes.
+    [line, below] = await follow([cue(3), cue(4)], () => ui.row(3).locator('[data-choice]').first().click());
+    stays('the line that is settled', line);
+    glides('the choices close', below);
+    await until('the decision', async () => (await ai.state()).waitingForDecision.length === 1);
+
+    // Without motion it is there at once.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    [below] = await follow([cue(3)], () => press(2, 'Edit'));
+    assert.equal(new Set(below.map((value) => value.toFixed())).size, 2, below.join(' '));
+    assert.deepEqual(page.problems, []);
+  });
+  it('scrolls to the same place with and without motion', async () => {
+    const places = [];
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+      const ai = await startAi();
+      const file = write(newFolder(), 'talk.srt', srt(Array.from({ length: 30 }, (_, i) => `line ${i + 1}`)));
+      await ai.call('open_subtitles', { path: file });
+      await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ({ text }) => ({
+        text,
+        check: { reason: 'Why?', options: [`${text} A`] },
+      }));
+      const page = await openEditor(ai);
+      await page.emulateMedia({ reducedMotion });
+      const { ui } = page;
+      await ui.row(1).waitFor();
+      await ui.closeRunMenu();
+      await ui.filter(/^Needs review/);
+      await wait(300);
+      const place = [];
+      const look = async () =>
+        place.push(
+          await page.evaluate(() => {
+            const { activeElement } = document;
+            const row = activeElement.closest('[data-cue-id]');
+            return [row?.dataset.cueId, activeElement.tagName, Math.round(row?.getBoundingClientRect().top)].join(' ');
+          }),
+        );
+      // Quickly one after the other, so each starts in the middle of the last one.
+      for (let turn = 0; turn < 8; turn++) {
+        await page.keyboard.press('2');
+        await wait(60);
+      }
+      await wait(400);
+      await look();
+      await page.keyboard.press('e');
+      await wait(400);
+      await look();
+      await page.keyboard.press('Escape');
+      await wait(400);
+      await look();
+      places.push(place);
+    }
+    assert.deepEqual(places[0], places[1]);
+    assert.match(places[0][0], /^9 /);
+    return places[0].join(', ');
+  });
   it('edits, deletes and restores lines, also by keyboard', async () => {
     const { ai, page, ui } = await start();
     await ui.edit(2, 'she said it');
@@ -1708,11 +1885,14 @@ describe('Editor: reviewing', () => {
         await ui.row(id).hover();
         await ui.button('Edit this wording', ui.row(id)).first().click();
         const field = ui.row(id).locator('textarea');
+        await field.waitFor();
+        await listSettled(page);
         const [{ x, y }, number] = await Promise.all([field.boundingBox(), group.locator('kbd').first().boundingBox()]);
         near(x + 9 * size, letters[0].left, `${name}, field`);
         near(y, box.y, `${name}, top of the field`);
         await page.keyboard.press('Escape');
         await field.waitFor({ state: 'detached' });
+        await listSettled(page);
         assert.ok(number.x + 7 <= x, `${name}: the number touches the field`);
         near(number.y, (await group.locator('kbd').first().boundingBox()).y, `${name}, number`);
       }
@@ -1749,10 +1929,13 @@ describe('Editor: reviewing', () => {
         await row.locator('button').first().focus();
         await page.keyboard.press('e');
         const field = row.locator('textarea');
+        await field.waitFor();
+        await listSettled(page);
         const { y, height } = await field.boundingBox();
         near(y + height / 2, (await letter(id === 2 ? first : original)).middle, `line ${id}, ${width} wide, field`);
         await page.keyboard.press('Escape');
         await field.waitFor({ state: 'detached' });
+        await listSettled(page);
         await until('the focus', () => row.evaluate((item) => item.contains(document.activeElement)));
       }
     }
@@ -2420,6 +2603,8 @@ describe('Editor: video', () => {
       await ui.button('Add a subtitle here', window).click();
       const form = page.locator('[data-insert-row]');
       const field = (name) => form.getByLabel(name, { exact: true });
+      await form.waitFor();
+      await listSettled(page);
       const drag = async (name, distance) => {
         const box = await field(name).boundingBox();
         const [x, y] = [box.x + 30, box.y + box.height / 2];

@@ -120,7 +120,7 @@ export const InsertRow: React.FC = () => {
   return (
     <div
       ref={rowRef}
-      data-insert-row
+      data-insert-row={id ?? 'new'}
       role="group"
       aria-label={isNew ? text.insertBelow : text.actionEdit}
       {...region}

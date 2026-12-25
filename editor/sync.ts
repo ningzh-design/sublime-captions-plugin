@@ -28,6 +28,7 @@ import { sampleRanges } from '../src/sample';
 import { withTimesOf } from '../src/changes';
 import type { SessionPatch } from '../src/session';
 import { closePlayer, pickMedia, setMedia, usePlayer } from './player';
+import { glide } from './glide';
 import { errorText } from './text';
 import { finishTyping, typeResults } from './typing';
 import { currentView, setArriving } from './view';
@@ -537,6 +538,7 @@ export function unsentLines(): { id: number; text: string }[] {
 export function updateCues(ids: Iterable<number>, update: (cue: Cue) => Cue) {
   if (!useConnection.getState().online) return;
   finishTyping();
+  glide();
   const wanted = new Set(ids);
   useEditorStore.setState((state) => ({ cues: state.cues.map((cue) => (wanted.has(cue.id) ? update(cue) : cue)) }));
 }
