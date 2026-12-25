@@ -150,7 +150,7 @@ interface ChoiceBoxProps {
   children: React.ReactNode;
 }
 
-// The number hangs left of the line that the label, the wordings and the results of other rows start on.
+// The number hangs left of the line that the wordings and the results of other rows start on.
 const numberClasses =
   'w-[19px] flex-shrink-0 font-sans text-l4 font-medium tabular-nums text-slate-600 dark:text-slate-400';
 
@@ -433,8 +433,8 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
           ) : needsCheck ? (
             <div role="group" aria-label={text.kinds.check.label} className="choices flex flex-col gap-1.5 max-md:pl-6">
               {/* As the label over a result, but always there: nothing has been decided yet. The first wording follows
-                  as close as the text of a row follows its time. */}
-              <span className="flex items-center h-[26px] -mb-[9px]">
+                  as close as the text of a row follows its time. It starts where their ground does. */}
+              <span className="flex items-center h-[26px] -mb-[9px] -ml-6">
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-l7 font-medium whitespace-nowrap ${MARKS.check.tint}`}
                 >

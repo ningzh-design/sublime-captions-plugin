@@ -1213,7 +1213,7 @@ describe('Editor: reviewing', () => {
     assert.deepEqual(moved, []);
     assert.deepEqual(proofread.page.problems, []);
   });
-  it('lines the choices up with their label and with the results of other lines', async () => {
+  it('lines the label up with the ground of the choices, and their text with the results of other lines', async () => {
     const texts = ['helo there', 'for the visa', 'he goes at noon', 'fine'];
     const ai = await startAi();
     await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(texts)) });
@@ -1261,9 +1261,9 @@ describe('Editor: reviewing', () => {
         assert.equal(choices.length, 3);
         assert.deepEqual(await group.locator('kbd').allInnerTexts(), ['1', '2', '3']);
         const letters = await Promise.all(choices.map(letter));
-        // Letters have a little room at their side, unlike the label.
-        for (const { left } of letters) near(left, label.x, `${name}, label and text`);
+        for (const { left } of letters) near(left, letters[0].left, `${name}, texts`);
         const box = await choices[0].boundingBox();
+        near(label.x, box.x, `${name}, label and ground`);
         const checkbox = await ui.row(id).locator('button').first().boundingBox();
         assert.ok(box.x >= checkbox.x + checkbox.width - 8, `${name}: the checkbox is too close`);
         // With less room, a row with more buttons has narrower columns.
