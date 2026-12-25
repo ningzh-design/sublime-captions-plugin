@@ -29,13 +29,13 @@ const clock = (duration: number) => {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`;
 };
 
-/** Shows or hides the video, so it is with the other buttons for what is on screen. The menu links one, or another one when asked for in the video window: from the folder of the subtitles or from anywhere else. */
+/** Shows or hides the video, so it is with the other buttons for what is on screen. To link one, or another one when asked for in the video window, the menu lists those in the folder of the subtitles. Without any, the file picker of the system opens at once. */
 export const VideoMenu: React.FC = () => {
   const text = useText();
   const media = usePlayer((state) => state.media);
   const isOpen = usePlayer((state) => state.isOpen);
   const isChoosing = usePlayer((state) => state.isChoosing);
-  const [choices, setChoices] = useState<MediaChoice[]>([]);
+  const [choices, setChoices] = useState<MediaChoice[] | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -43,15 +43,24 @@ export const VideoMenu: React.FC = () => {
   useEffect(() => {
     if (!isChoosing) return;
     let isCurrent = true;
-    fetchVideos().then(
-      (found) => isCurrent && setChoices(found),
-      () => isCurrent && setChoices([]),
-    );
+    void fetchVideos()
+      .catch((): MediaChoice[] => [])
+      .then((found) => {
+        if (!isCurrent) return;
+        const isPicked = usePlayer.getState().media?.src.startsWith('blob:') ?? false;
+        const hasOthers = found.some(({ isLinked }) => !isLinked || isPicked);
+        // Browsers open the picker only shortly after a click. Later than that, the menu has a button for it.
+        if (hasOthers || navigator.userActivation?.isActive === false) return setChoices(found);
+        chooseVideo(false);
+        inputRef.current?.click();
+      });
     return () => {
       isCurrent = false;
+      setChoices(null);
     };
   }, [isChoosing]);
 
+  const isMenuOpen = isChoosing && choices !== null;
   const label = !media ? text.linkVideo : isOpen ? text.hideVideo : text.showVideo;
   const isOnlyHere = media?.src.startsWith('blob:') ?? false;
   const notes = { fits: text.lengthFits, long: text.lengthLong, short: text.lengthShort, unknown: '' };
@@ -64,12 +73,12 @@ export const VideoMenu: React.FC = () => {
         ref={triggerRef}
         type="button"
         aria-label={label}
-        title={media ? `${label} · ${media.name}` : label}
+        title={`${label} · ${media ? media.name : text.dropHint}`}
         aria-haspopup={media ? undefined : 'menu'}
-        aria-expanded={media ? undefined : isChoosing}
-        onClick={media ? (isOpen ? closePlayer : openPlayer) : () => chooseVideo(!isChoosing)}
+        aria-expanded={media ? undefined : isMenuOpen}
+        onClick={media ? (isOpen ? closePlayer : openPlayer) : () => chooseVideo(!isMenuOpen)}
         className={`w-9 h-9 max-[399px]:w-8 max-[399px]:h-8 flex items-center justify-center rounded-full shadow-sm transition-colors ${
-          isOpen || (!media && isChoosing)
+          isOpen || (!media && isMenuOpen)
             ? 'bg-slate-300 dark:bg-slate-500 text-slate-900 dark:text-white'
             : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-600'
         }`}
@@ -77,7 +86,7 @@ export const VideoMenu: React.FC = () => {
         <VideoIcon isLinked={media !== null} />
       </button>
 
-      {isChoosing && (
+      {isMenuOpen && (
         <Menu
           onClose={() => chooseVideo(false)}
           triggerRef={triggerRef}

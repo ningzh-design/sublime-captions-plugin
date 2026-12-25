@@ -2368,8 +2368,25 @@ describe('Editor: video', () => {
       });
       const page = await openEditor(ai);
       await page.ui.row(1).waitFor();
-      await page.locator('input[type=file][accept*="video"]').first().setInputFiles(video(10));
+      // Nothing else to choose from, so one click opens the picker, and a second one by habit changes nothing.
+      const picker = page.waitForEvent('filechooser');
+      await page.ui.button('Link video').dblclick();
+      await (await picker).setFiles(video(10));
       await until('the video', async () => (await page.locator('video').evaluate((item) => item.duration)) > 9);
+      assert.equal(await page.getByRole('menu').count(), 0);
+    },
+    needsVideo,
+  );
+  it(
+    'lists the videos beside the subtitles before the picker',
+    async () => {
+      const { page, ui, folder } = await start(undefined, { seconds: 60 });
+      copyVideo(folder, 'cut.mp4', 10);
+      await ui.button('Link video').click();
+      await page.getByRole('menuitemradio').filter({ hasText: 'cut.mp4' }).waitFor();
+      const picker = page.waitForEvent('filechooser');
+      await page.getByRole('menuitem', { name: /^Choose another file/ }).click();
+      await picker;
     },
     needsVideo,
   );
