@@ -1800,6 +1800,32 @@ describe('Editor: reviewing', () => {
       await until('the focus', () => ui.row(above).evaluate((item) => item.contains(document.activeElement)));
     }
   });
+  it('shows the buttons of a line only while it is pointed at, edited or reached with the keyboard', async () => {
+    const { page, ui } = await start();
+    const form = page.locator('[data-insert-row]');
+    const isShown = async (id, wanted) =>
+      until(`the buttons of line ${id} to be ${wanted ? 'shown' : 'hidden'}`, () =>
+        ui
+          .button('Add a line below', ui.row(id))
+          .evaluate((item, value) => getComputedStyle(item.parentElement).opacity === value, wanted ? '1' : '0'),
+      );
+    const away = () => page.mouse.move(640, 5);
+    for (const typed of ['', 'typed']) {
+      await ui.act(2, 'Add a line below');
+      if (typed) await form.locator('textarea').pressSequentially(typed);
+      await ui.button(/^Cancel/, form).click();
+      // The line has the focus again, but nobody points at it.
+      await until('the focus', () => ui.row(2).evaluate((item) => item.contains(document.activeElement)));
+      await away();
+      await isShown(2, false);
+    }
+    await page.keyboard.press('ArrowDown');
+    await isShown(3, true);
+    await ui.act(5, 'Edit');
+    await away();
+    await isShown(5, true);
+    await isShown(3, false);
+  });
   it('has no errors in the console, also on a phone width', async () => {
     const { page, ui } = await start();
     await page.setViewportSize({ width: 375, height: 760 });

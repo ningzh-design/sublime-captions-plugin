@@ -553,7 +553,14 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         </div>
       </div>
 
-      <div className="flex-shrink-0 self-start -my-0.5 min-w-[--actions] flex items-center justify-end gap-1 transition-opacity sm:[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+      {/* Leaving a form gives the focus back to a line. After a click that is no reason to keep the buttons on screen. */}
+      <div
+        className={`flex-shrink-0 self-start -my-0.5 min-w-[--actions] flex items-center justify-end gap-1 transition-opacity ${
+          isEditing
+            ? ''
+            : 'sm:[@media(hover:hover)]:opacity-0 group-hover:opacity-100 [[data-input-modality=keyboard]_.group:focus-within_&]:opacity-100'
+        }`}
+      >
         {canRevert && (
           <IconButton
             label={cue.deleted ? text.actionRestore : text.undo}
