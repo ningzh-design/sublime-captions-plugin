@@ -76,8 +76,8 @@ const MAX_DECISIONS = 20;
 const MAX_NAMED_LINES = 8;
 
 interface Notice {
-  /** `done` goes away by itself; `note` has something to act on; `run` waits for a user who did something else meanwhile. */
-  kind: 'done' | 'note' | 'run' | 'error';
+  /** `done` goes away by itself; `note` has something to act on. */
+  kind: 'done' | 'note' | 'error';
   message: string;
 }
 
@@ -605,18 +605,13 @@ export const ReviewEditor: React.FC = () => {
   /** The line a stopped run goes on with. */
   const stoppedAt = isRunning ? undefined : kept.find((cue) => stopped.has(cue.id));
   const isAllDone = !isRunning && !stoppedAt && doneCount === kept.length;
-  // A run takes minutes, so its end is said. That all is done stands under the file name and stays there, so the
-  // bar only says what that line does not: the lines left to decide, or the end of a run of a few lines. It stays
-  // until the user has seen it or starts the next run.
+  // The end of a run brings up nothing over the list: the header has it, with the state under the file name and the number
+  // of lines to decide in the filters. That is not read out, so screen readers are told here.
   const wasRunning = useRef(isRunning);
   const isStopped = stopped.size > 0;
-  /** The end of a run that the bar does not say, for screen readers: the line under the file name is not read out. */
   const [ended, setEnded] = useState('');
   useEffect(() => {
-    if (isRunning || isStopped) {
-      setNotice((last) => (last?.kind === 'run' ? null : last));
-      setEnded('');
-    }
+    if (isRunning || isStopped) setEnded('');
     const hasEnded = wasRunning.current && !isRunning;
     wasRunning.current = isRunning;
     if (!hasEnded || isStopped) return;
@@ -624,12 +619,8 @@ export const ReviewEditor: React.FC = () => {
     const done = text.runDone
       .replace('{task}', isTranslation ? text.translationDone : text.proofreadingDone)
       .replace('{count}', String(runCount));
-    const left = open > 0 ? text.savedOpen.replace('{count}', String(open)) : '';
-    setEnded(isAllDone ? done : '');
-    const message = [!isAllDone && done, left].filter(Boolean).join(' ');
-    // What went wrong stays on screen.
-    if (message) setNotice((last) => (last?.kind === 'error' ? last : { kind: 'run', message }));
-  }, [isRunning, isStopped, isAllDone, isTranslation, runCount, text]);
+    setEnded([done, open > 0 && text.savedOpen.replace('{count}', String(open))].filter(Boolean).join(' '));
+  }, [isRunning, isStopped, isTranslation, runCount, text]);
   // Green while the AI works and when all is done, amber after a stop, gray while nothing moves.
   const taskColor = stoppedAt
     ? 'text-amber-800 dark:text-amber-400'

@@ -1011,11 +1011,20 @@ describe('Editor: runs', () => {
     await until('the count', async () =>
       /Proofreading finished · 2 \/ 2/.test(await page.locator('header').innerText()),
     );
-    // The line under the file name says it, so the bar stays away; screen readers are told.
-    await page
-      .getByRole('status')
-      .filter({ hasText: 'Proofreading finished. Lines: 2.' })
-      .waitFor({ state: 'attached' });
+    // The header says it, so nothing comes up over the list; screen readers are told.
+    const told = (words) =>
+      page.locator('header').getByRole('status').filter({ hasText: words }).waitFor({ state: 'attached' });
+    const bar = page.locator('main > [role="status"] > *');
+    await told('Proofreading finished. Lines: 2.');
+    await wait(300);
+    assert.equal(await bar.count(), 0);
+    // Not for a run of a few lines either, or with something left to decide.
+    const { next } = await ai.call('start_run', { mode: 'proofread', line_ids: [2] });
+    await ai.work(next, ({ text }) => ({ text, check: { reason: 'Why?', options: ['too'] } }));
+    await told('Proofreading finished. Lines: 1. 1 lines still need your decision.');
+    await page.getByRole('button', { name: /^Needs review/ }).waitFor();
+    await wait(300);
+    assert.equal(await bar.count(), 0);
   });
   it('stops and goes on', async () => {
     const { ai, page, ui } = await start(Array.from({ length: 200 }, (_, i) => `l${i}`));
