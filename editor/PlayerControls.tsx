@@ -35,10 +35,6 @@ const RATES = [1, 1.25, 1.5, 2, 0.5, 0.75];
 const buttonClasses =
   'flex-shrink-0 h-7 min-w-7 inline-flex items-center justify-center rounded-full text-white hover:bg-white/20 transition-colors';
 
-/** On the picture: dark discs that turn white under the pointer, like the drop for a new line. */
-const discClasses =
-  'flex-shrink-0 inline-flex items-center justify-center rounded-full bg-slate-900/70 text-white hover:bg-white hover:text-slate-900 focus-visible:bg-white focus-visible:text-slate-900 transition-colors';
-
 type ButtonProps = React.ComponentProps<'button'>;
 /** Video.js names its buttons for screen readers; the same name is the tooltip. */
 const named = (props: object, children: React.ReactNode) => {
@@ -77,45 +73,12 @@ export const PlayerControls: React.FC<{
   addClassName?: string;
 }> = ({ hasPicture, onFind, onAdd, addClassName = '' }) => {
   const text = useText();
-  /** Play with the line before and the line after at its sides. */
-  const steps = (classes: string, small: string, large: string, icon = 'w-5 h-5', playIcon = 'w-5 h-5') => (
-    <>
-      <IconButton label={text.previousLine} onClick={() => stepLine(-1)} className={`${classes} ${small}`}>
-        <PreviousIcon className={icon} />
-      </IconButton>
-      <PlayButton
-        className={`${classes} ${large}`}
-        render={(props, { paused }) =>
-          named(props, paused ? <PlayIcon className={playIcon} /> : <PauseIcon className={playIcon} />)
-        }
-      />
-      <IconButton label={text.nextLine} onClick={() => stepLine(1)} className={`${classes} ${small}`}>
-        <NextIcon className={icon} />
-      </IconButton>
-    </>
-  );
   return (
     <Controls.Root visibility={hasPicture ? 'auto' : 'always'}>
-      {hasPicture && (
-        // In the middle of the picture that the bar leaves free, so the drop for a new line keeps clear of them.
-        // They go by the width of the picture: the smallest upright video is 160px wide.
-        <div className="absolute inset-x-0 top-0 bottom-12 flex items-center justify-center pointer-events-none [container-type:inline-size]">
-          <div className="flex items-center gap-[min(28px,8cqw)] opacity-0 group-has-[.player-controls[data-visible]]/picture:opacity-100 group-has-[.player-controls[data-visible]]/picture:pointer-events-auto transition-opacity">
-            {steps(
-              discClasses,
-              'w-[min(36px,20cqw)] aspect-square',
-              'w-[min(64px,30cqw)] aspect-square',
-              'w-[62%] h-[62%]',
-              'w-1/2 h-1/2',
-            )}
-          </div>
-        </div>
-      )}
       <Controls.Content
-        // The shade above the bar lets a press through to the picture and the buttons on it.
         className={`player-controls px-4 pb-1 ${
           hasPicture
-            ? 'absolute inset-x-0 bottom-0 pt-10 bg-gradient-to-t from-black/80 to-transparent opacity-0 pointer-events-none data-[visible]:opacity-100 [&[data-visible]>*]:pointer-events-auto transition-opacity'
+            ? 'absolute inset-x-0 bottom-0 pt-10 bg-gradient-to-t from-black/80 to-transparent opacity-0 pointer-events-none data-[visible]:opacity-100 data-[visible]:pointer-events-auto transition-opacity'
             : ''
         }`}
       >
@@ -146,7 +109,19 @@ export const PlayerControls: React.FC<{
           )}
         </TimeSlider.Root>
         <div className="player-row -mx-2.5 flex items-center gap-0.5 text-l4 text-white">
-          {!hasPicture && steps(buttonClasses, '', '')}
+          {/* Play with the line before and the line after at its sides. */}
+          <IconButton label={text.previousLine} onClick={() => stepLine(-1)} className={buttonClasses}>
+            <PreviousIcon className="w-5 h-5" />
+          </IconButton>
+          <PlayButton
+            className={buttonClasses}
+            render={(props, { paused }) =>
+              named(props, paused ? <PlayIcon className="w-5 h-5" /> : <PauseIcon className="w-5 h-5" />)
+            }
+          />
+          <IconButton label={text.nextLine} onClick={() => stepLine(1)} className={buttonClasses}>
+            <NextIcon className="w-5 h-5" />
+          </IconButton>
           <Time.Group className="player-time px-1 whitespace-nowrap tabular-nums">
             <Time.Value type="current" />
             <span className="player-duration">
@@ -155,7 +130,7 @@ export const PlayerControls: React.FC<{
             </span>
           </Time.Group>
           {/* Beside the time, as it leads to the line of that time. */}
-          <IconButton label={text.findLine} onClick={onFind} className={buttonClasses}>
+          <IconButton label={text.findLine} onClick={onFind} className={`player-find ${buttonClasses}`}>
             <FollowIcon className="w-4 h-4" />
           </IconButton>
           <span className="flex-1" />
@@ -190,7 +165,7 @@ export const PlayerControls: React.FC<{
           </div>
           {hasPicture && (
             <FullscreenButton
-              className={buttonClasses}
+              className={`player-full ${buttonClasses}`}
               render={(props, { fullscreen }) =>
                 named(
                   props,

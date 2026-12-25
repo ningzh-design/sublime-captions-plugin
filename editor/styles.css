@@ -52,25 +52,25 @@
   }
 }
 
-/* What the player shows beside the play button goes by its own width: an upright video is only 180px wide.
+/* What the player shows beside the three buttons for playing goes by its own width: an upright video is only 180px wide.
    The widths are without the 16px at both sides. */
 .player-controls {
   container: player / inline-size;
 }
 
-@container player (max-width: 287px) {
+@container player (max-width: 345px) {
   .player-volume {
     display: none;
   }
 }
 
-@container player (max-width: 227px) {
+@container player (max-width: 285px) {
   .player-rate {
     display: none;
   }
 }
 
-@container player (max-width: 207px) {
+@container player (max-width: 265px) {
   .player-duration {
     display: none;
   }
@@ -85,9 +85,23 @@
   }
 }
 
-/* The smallest upright video, with a time over an hour. The computer has a volume of its own. */
-@container player (max-width: 139px) {
+/* The computer has a volume of its own. */
+@container player (max-width: 197px) {
   .player-mute {
+    display: none;
+  }
+}
+
+/* An upright video at its usual width: the list follows the video by itself. */
+@container player (max-width: 155px) {
+  .player-find {
+    display: none;
+  }
+}
+
+/* The smallest upright video, with a time over an hour. */
+@container player (max-width: 139px) {
+  .player-full {
     display: none;
   }
 }
