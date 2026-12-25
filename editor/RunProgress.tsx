@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRightIcon, ChevronDownIcon, RestartIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
 import type { RunOptions } from '../src/messages';
-import { ArrowDownIcon } from './icons';
+import { FollowIcon } from './icons';
 import { saveRunOptions } from './preferences';
 import { useSmoothWidth } from './SmoothButton';
 import { labelClasses, planRun, smallButton, StartForm } from './StartForm';
@@ -184,7 +184,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
       ? text.waitingShort
       : label;
 
-  // The ring and the arrow back to the current line come and go too.
+  // The ring and the button back to the current line come and go too.
   useSmoothWidth(pillRef, `${name} ${isUnfinished} ${onFollow !== undefined}`);
 
   const actionLabel = isRunning
@@ -267,7 +267,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
             title={text.follow}
             className="flex-shrink-0 w-6 h-7 rounded-full hover:text-slate-900 dark:hover:text-white transition-colors"
           >
-            <ArrowDownIcon className="mx-auto w-3.5 h-3.5" />
+            <FollowIcon className="mx-auto w-4 h-4" />
           </button>
         )}
         {/* One button for all, so the keyboard focus stays on it. It fills the round end of the shape. */}

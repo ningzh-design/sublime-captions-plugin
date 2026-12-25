@@ -56,7 +56,15 @@ export const SoundIcon = icon(
 export const MutedIcon = icon(
   'M17.25 9.75 19.5 12m0 0 2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6 4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z',
 );
-export const ArrowDownIcon = icon('M19.5 13.5 12 21m0 0-7.5-7.5M12 21V3');
+/**
+ * Back to the line the AI is at, and on with it, as on a map. Not an arrow: that line can be above or below, and an arrow
+ * down looks like a download. “my_location” of Material Symbols (rounded).
+ */
+export const FollowIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg aria-hidden="true" focusable="false" fill="currentColor" viewBox="0 -960 960 960" className={className}>
+    <path d="M440-82v-40q-125-14-214.5-103.5T122-440H82q-17 0-28.5-11.5T42-480q0-17 11.5-28.5T82-520h40q14-125 103.5-214.5T440-838v-40q0-17 11.5-28.5T480-918q17 0 28.5 11.5T520-878v40q125 14 214.5 103.5T838-520h40q17 0 28.5 11.5T918-480q0 17-11.5 28.5T878-440h-40q-14 125-103.5 214.5T520-122v40q0 17-11.5 28.5T480-42q-17 0-28.5-11.5T440-82Zm238-200q82-82 82-198t-82-198q-82-82-198-82t-198 82q-82 82-82 198t82 198q82 82 198 82t198-82Zm-311-85q-47-47-47-113t47-113q47-47 113-47t113 47q47 47 47 113t-47 113q-47 47-113 47t-113-47Zm169.5-56.5Q560-447 560-480t-23.5-56.5Q513-560 480-560t-56.5 23.5Q400-513 400-480t23.5 56.5Q447-400 480-400t56.5-23.5ZM480-480Z" />
+  </svg>
+);
 
 export const FolderIcon: React.FC = () => (
   <svg
