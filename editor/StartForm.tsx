@@ -23,22 +23,40 @@ interface SelectProps {
   onChange: (value: string) => void;
 }
 
-export const Select: React.FC<SelectProps> = ({ label, value, options, onChange }) => (
+type SelectFieldProps = Omit<SelectProps, 'label'>;
+
+/**
+ * The browser's own select, but with the arrow right after the text and both in the middle. A copy of the text that is
+ * not visible puts the arrow in its place. The room for the arrow (gap and width, 18 px) is part of the right padding.
+ */
+export const SelectField: React.FC<SelectFieldProps> = ({ value, options, onChange }) => (
+  <span className="relative block">
+    <select
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className="w-full h-9 pl-3 pr-[30px] [text-align-last:center] appearance-none cursor-pointer truncate rounded-full bg-slate-100 dark:bg-slate-900 dark:[color-scheme:dark] text-slate-900 dark:text-slate-100"
+    >
+      {options.map(([key, name]) => (
+        <option key={key} value={key}>
+          {name}
+        </option>
+      ))}
+    </select>
+    <span
+      aria-hidden="true"
+      className="absolute inset-0 px-3 flex items-center justify-center gap-1.5 pointer-events-none text-slate-600 dark:text-slate-300"
+    >
+      <span className="invisible min-w-0 truncate">{options.find(([key]) => key === value)?.[1]}</span>
+      <ChevronDownIcon className="w-3 h-3 flex-shrink-0" />
+    </span>
+  </span>
+);
+
+export const Select: React.FC<SelectProps> = ({ label, ...field }) => (
   <label className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
     <span className={labelClasses}>{label}</span>
-    <span className="relative flex-1 min-w-32 max-w-40">
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="w-full h-9 pl-3 pr-8 appearance-none cursor-pointer truncate rounded-full bg-slate-100 dark:bg-slate-900 dark:[color-scheme:dark] text-slate-900 dark:text-slate-100"
-      >
-        {options.map(([key, name]) => (
-          <option key={key} value={key}>
-            {name}
-          </option>
-        ))}
-      </select>
-      <ChevronDownIcon className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none text-slate-600 dark:text-slate-300" />
+    <span className="flex-1 min-w-32 max-w-40">
+      <SelectField {...field} />
     </span>
   </label>
 );

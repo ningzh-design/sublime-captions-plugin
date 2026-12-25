@@ -1070,6 +1070,47 @@ describe('Editor: runs', () => {
       }),
     );
   });
+  it('keeps the arrow of a select field right after its text, with both in the middle', async () => {
+    const check = async (page, select, name) => {
+      const values = await select.evaluate((item) => [...item.options].map((option) => option.value));
+      for (const value of values.slice(0, 6)) {
+        await select.selectOption(value);
+        const at = await select.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          const [copy, arrow] = [...element.nextElementSibling.children].map((item) => item.getBoundingClientRect());
+          const [start, end] = [box.left + parseFloat(style.paddingLeft), box.right - parseFloat(style.paddingRight)];
+          return {
+            isSame: element.nextElementSibling.textContent === element.selectedOptions[0].text,
+            left: copy.left - box.left,
+            right: box.right - arrow.right,
+            gap: arrow.left - copy.right,
+            // The browser centres its text between the paddings: the copy has to stand there too.
+            offset: (copy.left + copy.right) / 2 - (start + end) / 2,
+          };
+        });
+        const about = `${name}, ${value}: ${JSON.stringify(at)}`;
+        assert.ok(at.isSame && Math.abs(at.left - at.right) <= 1 && at.left >= 11.5, about);
+        assert.ok(Math.abs(at.gap - 6) <= 1 && Math.abs(at.offset) <= 1, about);
+      }
+    };
+    await Promise.all(
+      ['en-US', 'zh-CN', 'fr-FR'].map(async (locale) => {
+        const { page } = await start(['one', 'two'], { locale });
+        const menu = page.locator('[aria-labelledby="start-title"]');
+        await menu.locator('input[value="translate"]').check({ force: true });
+        const fields = menu.locator('select');
+        assert.equal(await fields.count(), 3);
+        for (const [index, name] of ['language', 'style', 'punctuation'].entries())
+          await check(page, fields.nth(index), `${locale}, ${name}`);
+        await page.keyboard.press('Escape');
+        await page.locator('button[popovertarget]').first().click();
+        // Last, as it changes the language of all.
+        await check(page, page.locator('[popover] select'), `${locale}, language of the editor`);
+        assert.deepEqual(page.problems, []);
+      }),
+    );
+  });
   it('asks for instructions in a form of the chat', async () => {
     const asked = [];
     const onAsk = (params) => {

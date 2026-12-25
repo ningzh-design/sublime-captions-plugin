@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDownIcon, ComputerIcon, MoonIcon, SunIcon, XMarkIcon } from '../components/ui/Icons';
+import { ComputerIcon, MoonIcon, SunIcon, XMarkIcon } from '../components/ui/Icons';
 import { Dialog } from '../components/ui/Dialog';
 import { IconButton } from '../components/ui/IconButton';
 import { setTheme, useTheme } from '../hooks/useTheme';
@@ -8,6 +8,7 @@ import { GitHubIcon, MoreIcon, PortfolioIcon } from './icons';
 import { PluginLogo } from './PluginLogo';
 import { saveLanguage, saveTheme } from './preferences';
 import { Slider } from './Slider';
+import { SelectField } from './StartForm';
 import { saveLook } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText, type Lang } from './text';
 import { setTextSize, TEXT_SIZES, USUAL_SIZE, useTextSize } from './textSize';
@@ -118,24 +119,17 @@ export const AppPanel: React.FC = () => {
 
             <label className={`mt-3 ${rowClasses}`}>
               <span className={labelClasses}>{text.language}</span>
-              <span className="relative">
-                <select
+              <span className="w-[8.5rem] flex-shrink-0">
+                <SelectField
                   value={lang}
-                  onChange={(event) => {
-                    const next = event.target.value as Lang;
+                  options={Object.entries(LANGUAGE_NAMES)}
+                  onChange={(value) => {
+                    const next = value as Lang;
                     useLanguage.setState({ lang: next });
                     saveLanguage(next);
                     saveLook({ lang: next });
                   }}
-                  className="h-9 w-[8.5rem] pl-3 pr-8 appearance-none cursor-pointer rounded-full bg-slate-100 dark:bg-slate-900 dark:[color-scheme:dark] text-slate-900 dark:text-slate-100"
-                >
-                  {Object.entries(LANGUAGE_NAMES).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDownIcon className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none text-slate-600 dark:text-slate-300" />
+                />
               </span>
             </label>
 
