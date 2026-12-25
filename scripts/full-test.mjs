@@ -1755,6 +1755,13 @@ describe('Editor: browsers, language and connection', () => {
     await panel.getByText('160%').click();
     await panel.getByText('100%').waitFor();
     assert.equal(await height(), usual);
+    const bar = await slider.boundingBox();
+    // From the usual size to the middle, which is 120%.
+    await page.mouse.move(bar.x + bar.width / 4, bar.y + bar.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await panel.getByText('120%').waitFor();
     await slider.press('Home');
     await panel.getByText('80%').waitFor();
     assert.ok((await height()) < usual, 'smaller');

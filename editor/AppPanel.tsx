@@ -7,6 +7,7 @@ import { setTheme, useTheme } from '../hooks/useTheme';
 import { GitHubIcon, MoreIcon, PortfolioIcon } from './icons';
 import { PluginLogo } from './PluginLogo';
 import { saveLanguage, saveTheme } from './preferences';
+import { Slider } from './Slider';
 import { saveLook } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText, type Lang } from './text';
 import { setTextSize, TEXT_SIZES, USUAL_SIZE, useTextSize } from './textSize';
@@ -138,29 +139,27 @@ export const AppPanel: React.FC = () => {
               </span>
             </label>
 
-            <div title={text.textSizeHint} className={`mt-3 ${rowClasses}`}>
-              <label htmlFor={`${id}-size`} className={labelClasses}>
-                {text.textSize}
-              </label>
-              <span className="h-9 w-[8.5rem] flex items-center gap-1">
-                <input
-                  id={`${id}-size`}
-                  type="range"
-                  {...TEXT_SIZES}
-                  value={textSize}
-                  aria-valuetext={`${textSize}%`}
-                  onChange={(event) => setTextSize(Number(event.target.value))}
-                  className="flex-1 min-w-0 cursor-pointer accent-primary-500 dark:[color-scheme:dark]"
-                />
+            <div title={text.textSizeHint} className="mt-3">
+              <div className={rowClasses}>
+                <label htmlFor={`${id}-size`} className={labelClasses}>
+                  {text.textSize}
+                </label>
                 <button
                   type="button"
                   title={text.usualText}
                   onClick={() => setTextSize(USUAL_SIZE)}
-                  className="w-11 h-8 -mr-1 rounded-full text-center tabular-nums hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                  className="h-7 px-2 -mr-2 rounded-full tabular-nums hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                 >
                   {textSize}%
                 </button>
-              </span>
+              </div>
+              <Slider
+                id={`${id}-size`}
+                {...TEXT_SIZES}
+                value={textSize}
+                valueText={`${textSize}%`}
+                onChange={setTextSize}
+              />
             </div>
 
             <div className="mt-3 pt-1.5 -mb-2 flex items-center justify-between gap-4 border-t border-slate-200 dark:border-slate-700 text-l4 text-slate-500 dark:text-slate-400">

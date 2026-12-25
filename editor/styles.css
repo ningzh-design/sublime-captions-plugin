@@ -86,6 +86,23 @@
   zoom: var(--text-size, 1);
 }
 
+/* As wide as the handle that is drawn in Slider.tsx, so a press or drag goes to the place that is pointed at. */
+.slider-input::-webkit-slider-thumb {
+  appearance: none;
+  width: 4px;
+  height: 44px;
+}
+
+.slider-input::-moz-range-thumb {
+  width: 4px;
+  height: 44px;
+  border: 0;
+}
+
+.slider-input {
+  appearance: none;
+}
+
 /* Same colour as the page in main.tsx. */
 body {
   background-color: #e2e8f0;
