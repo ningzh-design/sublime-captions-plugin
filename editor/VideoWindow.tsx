@@ -312,7 +312,8 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
       </div>
 
       <PlayerFrame
-        className={`group/picture relative [&:fullscreen]:flex [&:fullscreen]:items-center ${isBeside ? 'max-sm:col-start-1 max-sm:row-start-1 max-sm:row-span-3' : ''}`}
+        // With nothing below the picture, it ends the window and takes its lower corners.
+        className={`group/picture relative [&:fullscreen]:flex [&:fullscreen]:items-center ${isOnPicture && !problem ? 'sm:rounded-b-[16px] sm:overflow-hidden [&:fullscreen]:rounded-none' : ''} ${isBeside ? 'max-sm:col-start-1 max-sm:row-start-1 max-sm:row-span-3' : ''}`}
       >
         <Video
           ref={videoRef}
