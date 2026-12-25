@@ -36,9 +36,13 @@ const VIDEO_NAME = /\.(mp4|m4v|mov|webm|mkv)$/i;
 const buttonClasses =
   'flex-shrink-0 p-1.5 rounded-full text-slate-300 hover:text-white hover:bg-white/15 transition-colors';
 
-/** A button with words, in the place of the caption. On the picture it needs a ground of its own to be read. */
-const addClasses =
-  'pointer-events-auto inline-flex items-center gap-1 pl-2 pr-3 py-1 rounded-full bg-slate-900/80 ring-1 ring-white/20 text-l4 font-medium text-slate-100 hover:text-white hover:bg-slate-700 transition-colors';
+/** Below the picture: quiet words in the place of the caption, since adding a line is a side task. */
+const addBelowClasses =
+  'inline-flex items-center gap-1 pl-2 pr-3 py-1 rounded-full text-l4 text-slate-400 hover:text-white focus-visible:text-white hover:bg-white/10 focus-visible:bg-white/10 transition-colors';
+
+/** On the picture: only the icon, which needs a ground of its own to be seen. */
+const addOnPictureClasses =
+  'pointer-events-auto p-1.5 rounded-full bg-slate-900/60 text-slate-200 hover:text-white focus-visible:text-white hover:bg-slate-900/90 focus-visible:bg-slate-900/90 transition-colors';
 
 /** Opens the form for a new line at the picture the video stands at. The list shows the form. */
 function addLineHere() {
@@ -231,12 +235,6 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
 
   // Only while the video stands still: while it runs, the button would come and go between the lines.
   const canAdd = isLoaded && problem === null && !isPlaying && activeId === null && !isAss && online && !isInserting;
-  const addButton = (
-    <button type="button" onClick={addLineHere} className={addClasses}>
-      <PlusIcon className="w-3.5 h-3.5" />
-      {text.addHere}
-    </button>
-  );
 
   // Refused before the first picture is loaded; pressing again works.
   const floatAboveApps = () => void videoRef.current!.requestPictureInPicture().catch(() => {});
@@ -346,7 +344,9 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
               captionStyle.position === 'top' ? 'top-2' : 'bottom-20'
             }`}
           >
-            {addButton}
+            <IconButton label={text.addHere} onClick={addLineHere} className={addOnPictureClasses}>
+              <PlusIcon className="w-4 h-4" />
+            </IconButton>
           </div>
         )}
       </div>
@@ -368,7 +368,10 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
         (canAdd ? (
           // As high as an empty caption, so the window keeps its size.
           <div className={`${isOnPicture ? 'sm:hidden' : ''} min-h-[44px] flex items-center justify-center px-3 py-2`}>
-            {addButton}
+            <button type="button" onClick={addLineHere} className={addBelowClasses}>
+              <PlusIcon className="w-3.5 h-3.5" />
+              {text.addHere}
+            </button>
           </div>
         ) : (
           <p
