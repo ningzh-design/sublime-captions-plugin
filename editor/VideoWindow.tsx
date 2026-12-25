@@ -42,6 +42,10 @@ const buttonClasses =
 const addBelowClasses =
   'inline-flex items-center gap-1 pl-2 pr-3 py-1 rounded-full text-l4 text-slate-400 hover:text-white focus-visible:text-white hover:bg-white/10 focus-visible:bg-white/10 transition-colors';
 
+/** The bar at the top, laid over the picture. Its shade lets a press through to the picture. An open menu keeps it. */
+const floatingBar =
+  'sm:absolute sm:z-10 sm:inset-x-0 sm:top-0 sm:pb-6 sm:rounded-t-[16px] sm:bg-gradient-to-b sm:from-black/70 sm:to-transparent sm:pointer-events-none sm:[&>*]:pointer-events-auto sm:[&_button]:text-white sm:opacity-0 sm:group-hover/window:opacity-100 sm:group-has-[:focus-visible]/window:opacity-100 sm:has-[[aria-expanded=true]]:opacity-100 sm:transition-opacity';
+
 /** Opens the form for a new line at the picture the video stands at. The list shows the form. */
 function addLineHere() {
   pauseVideo();
@@ -256,12 +260,13 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
           '--bottom': `max(${MARGIN}px, min(${corner.bottom}px, 100dvh - ${Math.round(height) + MARGIN}px))`,
         } as React.CSSProperties
       }
-      className={`max-sm:mx-4 max-sm:mb-2 max-sm:flex-shrink-0 sm:fixed sm:z-40 sm:w-[var(--width)] sm:right-[var(--right)] sm:bottom-[var(--bottom)] rounded-[16px] max-sm:overflow-hidden bg-slate-900 text-white sm:shadow-2xl ring-1 ring-white/10 ${
+      className={`max-sm:mx-4 max-sm:mb-2 max-sm:flex-shrink-0 sm:fixed sm:z-40 sm:w-[var(--width)] sm:right-[var(--right)] sm:bottom-[var(--bottom)] group/window rounded-[16px] max-sm:overflow-hidden bg-slate-900 text-white sm:shadow-2xl ring-1 ring-white/10 ${
         // The picture on the left, the rest beside it.
         isOpen && isBeside ? 'max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:grid-rows-[auto_auto_1fr]' : ''
       }`}
     >
-      <div className="flex items-center gap-0.5 p-1">
+      {/* Over a picture, the name and the buttons show only while the window is pointed at or used, so nothing else covers it. */}
+      <div className={`flex items-center gap-0.5 p-1 ${hasPicture ? floatingBar : ''}`}>
         <button
           type="button"
           aria-label={`${name}. ${text.moveVideo}`}
@@ -282,7 +287,7 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
             event.preventDefault();
             move(...step);
           }}
-          className="max-sm:hidden flex-1 min-w-0 px-2 py-1.5 rounded-full text-left text-l4 text-slate-300 truncate cursor-move touch-none select-none"
+          className={`max-sm:hidden flex-1 min-w-0 px-2 py-1.5 rounded-full text-left text-l4 text-slate-300 ${hasPicture ? 'sm:text-white' : ''} truncate cursor-move touch-none select-none`}
         >
           <FileName name={name} />
         </button>
@@ -312,8 +317,8 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
       </div>
 
       <PlayerFrame
-        // With nothing below the picture, it ends the window and takes its lower corners.
-        className={`group/picture relative [&:fullscreen]:flex [&:fullscreen]:items-center ${isOnPicture && !problem ? 'sm:rounded-b-[16px] sm:overflow-hidden [&:fullscreen]:rounded-none' : ''} ${isBeside ? 'max-sm:col-start-1 max-sm:row-start-1 max-sm:row-span-3' : ''}`}
+        // The picture begins the window and takes its upper corners. With nothing below it, also the lower ones.
+        className={`group/picture relative [&:fullscreen]:flex [&:fullscreen]:items-center ${hasPicture ? `sm:overflow-hidden [&:fullscreen]:rounded-none ${isOnPicture && !problem ? 'sm:rounded-[16px]' : 'sm:rounded-t-[16px]'}` : ''} ${isBeside ? 'max-sm:col-start-1 max-sm:row-start-1 max-sm:row-span-3' : ''}`}
       >
         <Video
           ref={videoRef}
@@ -394,7 +399,7 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
               key={`${x} ${y}`}
               aria-hidden="true"
               {...gripHandlers(x, y)}
-              className={`max-sm:hidden absolute touch-none ${className}`}
+              className={`max-sm:hidden absolute z-20 touch-none ${className}`}
             />
           ))}
           <button
@@ -409,7 +414,7 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
               // As if the key moved this corner.
               keepWidth(fit(width - step[0] - step[1], -1, -1, measure()));
             }}
-            className="max-sm:hidden absolute -top-1 -left-1 w-5 h-5 rounded-tl-[16px] cursor-nwse-resize touch-none"
+            className="max-sm:hidden absolute z-20 -top-1 -left-1 w-5 h-5 rounded-tl-[16px] cursor-nwse-resize touch-none"
           />
         </>
       )}

@@ -259,6 +259,24 @@ export function lineAtVideo(): Cue | undefined {
   );
 }
 
+/** Moves the video to the start of the line before or after the one it stands in. It goes on playing, or stays paused. */
+export function stepLine(direction: -1 | 1) {
+  if (!video) return;
+  const { currentTime } = video;
+  const kept = useEditorStore.getState().cues.filter((cue) => !cue.deleted);
+  // Between two lines, the one that was just heard is the one before.
+  const from = cueAt(currentTime);
+  const before = from ? timesOf(from)[0] : currentTime + 0.001;
+  const to =
+    direction > 0
+      ? kept.find((cue) => timesOf(cue)[0] > currentTime)
+      : kept.filter((cue) => timesOf(cue)[0] < before).at(-1);
+  if (!to) return;
+  setLine(null);
+  usePlayer.setState({ activeId: to.id, besideId: null });
+  video.currentTime = timesOf(to)[0];
+}
+
 /** Where the video stands, in seconds; null without a video. */
 export const videoTime = (): number | null => video?.currentTime ?? null;
 
