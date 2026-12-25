@@ -3,7 +3,7 @@ import { PlayIcon, TrashIcon } from '../components/ui/Icons';
 import { EditButton } from './EditButton';
 import { IconButton } from '../components/ui/IconButton';
 import { seconds } from '../src/changes';
-import { ClockIcon } from './icons';
+import { EndMarkIcon, StartMarkIcon } from './icons';
 import { estimateEnd, formatTime, isTime, overlaps } from './lineTime';
 import { MARKS } from './marks';
 import { playStretch, showTime, usePlayer, videoTime, watchSeeking } from './player';
@@ -198,19 +198,23 @@ export const InsertRow: React.FC = () => {
   };
 
   /** Sets a time to where the video is, also while it plays. */
-  const nowButton = (field: TimeField) =>
-    hasMedia && (
+  const nowButton = (field: TimeField) => {
+    if (!hasMedia) return null;
+    const label = `${field === 'start' ? text.startTime : text.endTime}, ${text.useNow}`;
+    const MarkIcon = field === 'start' ? StartMarkIcon : EndMarkIcon;
+    return (
       <IconButton
-        label={`${field === 'start' ? text.startTime : text.endTime}, ${text.useNow}`}
-        title={`${text.useNow} (${NOW_KEYS[field]})`}
+        label={label}
+        title={`${label} (${NOW_KEYS[field]})`}
         // Keeps the cursor where it is.
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => takeVideoTime(field)}
         className="p-1.5 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
       >
-        <ClockIcon className="w-3.5 h-3.5" />
+        <MarkIcon className="w-3.5 h-3.5" />
       </IconButton>
     );
+  };
 
   const { Icon, tint } = MARKS.added;
 
