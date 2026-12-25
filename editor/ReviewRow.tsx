@@ -14,7 +14,7 @@ import {
 import { IconButton } from '../components/ui/IconButton';
 import { TypewriterText } from '../features/workspace/components/TypewriterText';
 import { currentText } from '../domain/subtitle/cueOps';
-import { useEditorStore } from './store';
+import { editorActions, useEditorStore } from './store';
 import { ContextLine } from './ContextLine';
 import { LineEditor } from './LineEditor';
 import {
@@ -35,10 +35,11 @@ import {
 import { LineTimes } from './LineTimes';
 import { MARKS } from './marks';
 import { toggleLine, usePlayer } from './player';
-import { choicesOf, choose, leaveEdit, setCurrent, type Choice } from './review';
+import { choicesOf, choose, leaveEdit, setCurrent, settle, type Choice } from './review';
 import { removeLine, updateCues, useConnection } from './sync';
 import { useText } from './text';
 import { typed, useTyping } from './typing';
+import { useStillCheckbox } from './useStillCheckbox';
 
 export interface RowSelectionHandlers {
   onDragEnter: (id: number) => void;
@@ -264,13 +265,18 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
   const isBar = typing === 'next' || (isEmpty && (isUntouched || (isWaiting && isWorkedOn)));
   const needsCheck = kind === 'check' && !!cue.check;
   const choices = needsCheck ? choicesOf(cue) : [];
-  /** One of the choices is edited in its place, with the others still there to compare. */
-  const isChoiceEdited = editText !== null && choices.some((choice) => choice.text === editedChoice);
+  // The text is edited where it stands: a line without changes at the left, a result at the right, a wording to choose
+  // among the others, which are still there to compare.
+  const isEditing = editText !== null;
+  const isEditedLeft = isEditing && editedChoice === undefined && now === base && !isTranslation && !isAdded;
+  const editedWording = isEditing && !isEditedLeft ? (editedChoice ?? now) : undefined;
+  const isChoiceEdited = choices.some((choice) => choice.text === editedWording);
+  const checkbox = useStillCheckbox(isEditing);
   const hasMarks = segments.length > 0 && !reverted;
   // Where two columns do not fit, a small change is shown inside the line instead of repeating the whole line.
-  const isMerged = hasMarks && now !== base && editText === null && fitsOneLine(segments);
-  // The same text twice says nothing. While the line is edited, the original is there to compare with.
-  const isRepeated = now === base && !cue.deleted && !isEmpty && !isBar && !needsCheck && !typing && editText === null;
+  const isMerged = hasMarks && now !== base && fitsOneLine(segments);
+  // The same text twice says nothing.
+  const isRepeated = now === base && !cue.deleted && !isEmpty && !isBar && !needsCheck && !typing;
   // A line that waits has the original among its choices.
   const canRevert = !isAdded && (cue.deleted || (now !== base && !(isTranslation && isEmpty) && !needsCheck));
   // The text stays under its time, and the right column is for results that differ. A translation that equals its source
@@ -308,6 +314,19 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
     </>
   );
   const startEdit = () => editText === null && useConnection.getState().online && leaveEdit(cue.id);
+  const baseClasses = `line-text text-sm sm:text-base ${isKept || needsCheck ? 'font-medium text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`;
+  const resultClasses = 'self-stretch line-text text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100';
+  const lineBefore = before && needsCheck && <ContextLine side="before">{before}</ContextLine>;
+  const lineAfter = after && needsCheck && <ContextLine side="after">{after}</ContextLine>;
+  const reason = needsCheck && (
+    <p className="mt-1.5 flex gap-1.5 text-sm font-normal text-slate-600 dark:text-slate-300">
+      <ExclamationCircleIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
+      <span>
+        <span className="sr-only">{text.kinds.check.label}: </span>
+        {cue.check!.reason}
+      </span>
+    </p>
+  );
 
   return (
     <div
@@ -321,6 +340,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
       } ${needsCheck && (isCurrent || !isListed) ? 'shadow-[inset_4px_0_0_#f59e0b]' : ''}`}
     >
       <button
+        {...checkbox}
         type="button"
         aria-pressed={isSelected}
         aria-label={(isSelected ? text.deselectLine : text.selectLine).replace('{id}', label)}
@@ -356,15 +376,13 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         {/* As on the website: the number and the exact time above the text. Kinds of changes show when pointed at,
             above the result: the columns are those of the text, once the time fits into one. */}
         <div className="flex sm:grid sm:grid-cols-2 items-center gap-x-2 sm:gap-x-4 md:gap-x-6 min-h-[26px] text-l7 whitespace-nowrap">
-          <div
-            className={`flex gap-2 ${editText === null ? 'items-center flex-shrink-0' : 'items-baseline min-w-0 sm:col-span-2 whitespace-normal'}`}
-          >
+          <div className={`flex items-center gap-2 ${editText === null ? 'flex-shrink-0' : 'min-w-0 sm:col-span-2'}`}>
             <span className="text-slate-600 dark:text-slate-300">#{label}</span>
             {/* While the line is edited, its times can be changed in the same place. */}
             {editText === null ? (
               <LineTimes cue={cue} />
             ) : (
-              <span ref={setTimesSlot} className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1" />
+              <span ref={setTimesSlot} className="min-w-0 flex items-center gap-1 sm:gap-2" />
             )}
             {hasMedia && editText === null && (
               <IconButton
@@ -391,27 +409,32 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         </div>
         <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-x-4 md:gap-x-6 gap-y-0.5 leading-normal whitespace-pre-line break-words">
           {/* Side by side, except on phone widths: there the original shows only when it cannot be merged. */}
-          <div
-            onDoubleClick={() => isKept && startEdit()}
-            className={`line-text text-sm sm:text-base ${isKept || needsCheck ? 'font-medium text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
-          >
-            {!isKept && !isAdded && <span className="sr-only">{text.original}: </span>}
-            {before && needsCheck && <ContextLine side="before">{before}</ContextLine>}
-            {hasMarks && !needsCheck && !typing ? <MarkedText segments={segments} side="before" only={only} /> : base}
-            {after && needsCheck && <ContextLine side="after">{after}</ContextLine>}
-            {needsCheck && (
-              <p className="mt-1.5 flex gap-1.5 text-sm font-normal text-slate-600 dark:text-slate-300">
-                <ExclamationCircleIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
-                <span>
-                  <span className="sr-only">{text.kinds.check.label}: </span>
-                  {cue.check!.reason}
-                </span>
-              </p>
-            )}
-          </div>
+          {isEditedLeft ? (
+            <div className="min-w-0">
+              {lineBefore && <div className={baseClasses}>{lineBefore}</div>}
+              <LineEditor cue={cue} value={editText} timesSlot={timesSlot} textClassName={baseClasses} />
+              {needsCheck && (
+                <div className={baseClasses}>
+                  {lineAfter}
+                  {reason}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div
+              onDoubleClick={() => isKept && startEdit()}
+              className={`${baseClasses} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
+            >
+              {!isKept && !isAdded && <span className="sr-only">{text.original}: </span>}
+              {lineBefore}
+              {hasMarks && !needsCheck && !typing ? <MarkedText segments={segments} side="before" only={only} /> : base}
+              {lineAfter}
+              {reason}
+            </div>
+          )}
 
-          {editText !== null && !isChoiceEdited ? (
-            <LineEditor cue={cue} value={editText} timesSlot={timesSlot} />
+          {editText !== null && !isEditedLeft && !isChoiceEdited ? (
+            <LineEditor cue={cue} value={editText} timesSlot={timesSlot} textClassName={resultClasses} />
           ) : needsCheck ? (
             <div
               role="group"
@@ -419,15 +442,23 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
               className="pt-1.5 max-[479px]:pt-3 flex flex-col gap-3"
             >
               {choices.map((choice, index) =>
-                isChoiceEdited && choice.text === editedChoice ? (
-                  <LineEditor key={choice.text} cue={cue} value={editText} timesSlot={timesSlot} isChoice />
+                editText !== null && choice.text === editedWording ? (
+                  <div key={choice.text} className="[&>*>:not(:first-child)]:mx-4">
+                    <LineEditor
+                      cue={cue}
+                      value={editText}
+                      timesSlot={timesSlot}
+                      textClassName={`px-4 pt-2 ${resultClasses}`}
+                      isChoice={editedChoice !== undefined}
+                    />
+                  </div>
                 ) : (
                   <ChoiceBox
                     key={choice.text}
                     choice={choice}
                     number={isListed ? index + 1 : undefined}
                     // Another choice would throw away what is being typed.
-                    disabled={isChoiceEdited}
+                    disabled={isEditing}
                     onChoose={() => choose(cue, choice)}
                     onEdit={() => leaveEdit(cue.id, choice.text)}
                   >
@@ -441,7 +472,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
               {/* Double-click is a shortcut; the pencil button does the same for keyboard and touch. */}
               <div
                 onDoubleClick={() => !cue.deleted && !isEmpty && startEdit()}
-                className={`self-stretch line-text text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100 ${isWaiting && !isEmpty ? 'opacity-50' : ''}`}
+                className={`${resultClasses} ${isWaiting && !isEmpty ? 'opacity-50' : ''}`}
               >
                 {cue.deleted || isKept ? null : typing === 'now' ? (
                   // The whole text keeps the place, so the lines below do not jump.
@@ -525,9 +556,10 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         {!cue.deleted && (
           <IconButton
             label={text.actionEdit}
-            title={`${text.actionEdit} (E)`}
-            onClick={() => startEdit()}
-            className={actionClasses}
+            title={isEditing ? `${text.cancelBtn} (Esc)` : `${text.actionEdit} (E)`}
+            aria-pressed={isEditing}
+            onClick={() => (isEditing ? settle(cue.id, editorActions().cancelEdit) : startEdit())}
+            className={`${actionClasses} ${isEditing ? 'bg-slate-200 dark:bg-slate-700' : ''}`}
           >
             <PencilIcon className="w-3 h-3 m-0.5" />
           </IconButton>

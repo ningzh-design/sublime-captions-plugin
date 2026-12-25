@@ -7,10 +7,11 @@ import { LineEditor } from './LineEditor';
 import { LineTimes } from './LineTimes';
 import { Badge, type RowSelectionHandlers } from './ReviewRow';
 import { toggleLine, usePlayer } from './player';
-import { leaveEdit } from './review';
-import { useEditorStore } from './store';
+import { leaveEdit, settle } from './review';
+import { editorActions, useEditorStore } from './store';
 import { removeLine, useConnection } from './sync';
 import { useText } from './text';
+import { useStillCheckbox } from './useStillCheckbox';
 
 // The icons at the right are 12px with a margin of 2px, so the button they are in stays 28px.
 const actionClasses =
@@ -54,6 +55,11 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
       (currentText(cue) !== change.base &&
         (cue.revision.mode !== 'translate' || currentText(cue) !== cue.revision.generated)));
   const startEdit = () => !isSource && editText === null && useConnection.getState().online && leaveEdit(cue.id);
+  const isEditing = editText !== null && !isSource;
+  const checkbox = useStillCheckbox(isEditing);
+  const textClasses = `min-h-6 line-text text-sm sm:text-base leading-normal whitespace-pre-line break-words ${
+    isLeft ? 'text-slate-500 dark:text-slate-400' : 'font-medium text-slate-900 dark:text-slate-100'
+  }`;
 
   return (
     <div
@@ -64,6 +70,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
       }`}
     >
       <button
+        {...checkbox}
         type="button"
         aria-pressed={isSelected}
         aria-label={(isSelected ? text.deselectLine : text.selectLine).replace('{id}', label)}
@@ -88,9 +95,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
         </span>
       </button>
       <div className="flex-1 min-w-0 max-w-[--line]">
-        <div
-          className={`flex gap-2 min-h-[26px] text-l7 ${editText === null ? 'items-center whitespace-nowrap' : 'items-baseline'}`}
-        >
+        <div className="flex items-center gap-2 min-h-[26px] text-l7 whitespace-nowrap">
           <span
             title={isChanged ? text.lineChanged : undefined}
             className={isChanged ? 'font-medium text-primary-500' : 'text-slate-600 dark:text-slate-300'}
@@ -98,8 +103,8 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
             #{label}
             {isChanged && <span className="sr-only"> {text.lineChanged}</span>}
           </span>
-          {editText !== null && !isSource ? (
-            <span ref={setTimesSlot} className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1" />
+          {isEditing ? (
+            <span ref={setTimesSlot} className="min-w-0 flex items-center gap-1 sm:gap-2" />
           ) : isSource ? (
             <span className="text-slate-500 dark:text-slate-400">
               {fileTimes.start} → {fileTimes.end}
@@ -131,22 +136,17 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
             </button>
           )}
         </div>
-        {editText !== null && !isSource ? (
-          <LineEditor cue={cue} value={editText} timesSlot={timesSlot} />
+        {isEditing ? (
+          <LineEditor cue={cue} value={editText} timesSlot={timesSlot} textClassName={textClasses} />
         ) : (
           // Double-click is a shortcut; the pencil button does the same for keyboard and touch.
-          <p
-            onDoubleClick={startEdit}
-            className={`min-h-6 line-text text-sm sm:text-base leading-normal whitespace-pre-line break-words ${
-              isLeft ? 'text-slate-500 dark:text-slate-400' : 'font-medium text-slate-900 dark:text-slate-100'
-            }`}
-          >
+          <p onDoubleClick={startEdit} className={textClasses}>
             {isLeft && <span className="sr-only">{text.unprocessed}: </span>}
             {isSource ? cue.source : currentText(cue)}
           </p>
         )}
       </div>
-      {editText === null && !isSource && (
+      {!isSource && (
         <div className="flex-shrink-0 self-start -my-0.5 min-w-[--actions] flex items-center justify-end gap-1 transition-opacity sm:[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
           {cue.added && (
             <IconButton
@@ -160,9 +160,10 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
           )}
           <IconButton
             label={text.actionEdit}
-            title={`${text.actionEdit} (E)`}
-            onClick={startEdit}
-            className={actionClasses}
+            title={isEditing ? `${text.cancelBtn} (Esc)` : `${text.actionEdit} (E)`}
+            aria-pressed={isEditing}
+            onClick={() => (isEditing ? settle(cue.id, editorActions().cancelEdit) : startEdit())}
+            className={`${actionClasses} ${isEditing ? 'bg-slate-200 dark:bg-slate-700' : ''}`}
           >
             <PencilIcon className="w-3 h-3 m-0.5" />
           </IconButton>

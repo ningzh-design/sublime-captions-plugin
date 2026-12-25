@@ -20,12 +20,14 @@ interface LineEditorProps {
   value: string;
   /** Where the row shows the times: they are changed there, and the text keeps its place. */
   timesSlot: HTMLElement | null;
+  /** The classes the text has in the row, so that each letter stays where it is. */
+  textClassName: string;
   /** It stands in for one of several choices, where a bin would seem to remove only that one. */
   isChoice?: boolean;
 }
 
 /** The times and the text of one line, the same in the review and in the preview. */
-export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, timesSlot, isChoice }) => {
+export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, timesSlot, textClassName, isChoice }) => {
   const text = useText();
   const actions = editorActions();
   const times = useEditorStore((state) => (state.editing?.id === cue.id ? state.editing.times : undefined)) ?? cue;
@@ -80,42 +82,45 @@ export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, timesSlot, i
                 label={text.restoreTimes}
                 title={`${text.restoreTimes}: ${fileTimes.start} → ${fileTimes.end}`}
                 onClick={() => actions.changeEditTimes(fileTimes)}
-                className="p-1.5 -ml-1 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                className="p-1 -ml-1.5 rounded-full focus-visible:-outline-offset-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
               >
                 <UndoIcon className="w-3 h-3 m-px" />
               </IconButton>
             )}
-            <span
-              id={messageId}
-              role="status"
-              className={error ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}
-            >
-              {error ?? warning}
-            </span>
           </>,
           timesSlot,
         )}
-      <textarea
-        // As tall as its text, where the browser can do that.
-        className="w-full min-h-[4.25rem] [field-sizing:content] bg-white dark:bg-slate-950 border-2 border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-slate-100 line-text text-sm sm:text-base leading-relaxed"
-        value={value}
-        aria-label={`${text.actionEdit} #${cue.id}`}
-        onChange={(event) => actions.changeEditText(event.target.value)}
-        onKeyDown={onKeyDown}
-        // Focus follows the user's explicit "edit" action.
-        // eslint-disable-next-line jsx-a11y/no-autofocus
-        autoFocus
-        onFocus={({ target }) => {
-          // Only as it opens: coming back from the times, the cursor stays where it was.
-          if (hasOpened.current) return;
-          hasOpened.current = true;
-          target.setSelectionRange(value.length, value.length);
-          // The row has just grown, and its buttons should show too.
-          target.closest('[data-cue-id]')?.scrollIntoView({ block: 'nearest' });
-        }}
-        rows={2}
-      />
-      <div className="flex flex-wrap items-center gap-2 pb-1">
+      <div className={textClassName}>
+        <textarea
+          // It has the font of the text it replaces, and its edges lie outside of that text: nothing moves as it opens.
+          // As tall as its text, where the browser can do that.
+          className="block w-[calc(100%+18px)] max-w-none -mx-[9px] -mt-[3px] px-2 py-0.5 border border-slate-300 dark:border-slate-600 rounded-md [field-sizing:content] resize-none bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus-visible:-outline-offset-1"
+          value={value}
+          aria-label={`${text.actionEdit} #${cue.id}`}
+          onChange={(event) => actions.changeEditText(event.target.value)}
+          onKeyDown={onKeyDown}
+          // Focus follows the user's explicit "edit" action.
+          // eslint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
+          onFocus={({ target }) => {
+            // Only as it opens: coming back from the times, the cursor stays where it was.
+            if (hasOpened.current) return;
+            hasOpened.current = true;
+            target.setSelectionRange(value.length, value.length);
+            // The row has just grown, and its buttons should show too.
+            target.closest('[data-cue-id]')?.scrollIntoView({ block: 'nearest' });
+          }}
+          rows={2}
+        />
+      </div>
+      <p
+        id={messageId}
+        role="status"
+        className={`text-l5 ${error ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}
+      >
+        {error ?? warning}
+      </p>
+      <div className="flex flex-wrap items-center gap-2 pt-1 pb-1">
         <EditButton variant="filled" keys={SAVE_KEYS} onClick={saveEdit} disabled={error !== null}>
           {text.saveBtn}
         </EditButton>

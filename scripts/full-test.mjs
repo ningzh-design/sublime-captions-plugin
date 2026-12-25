@@ -1075,6 +1075,144 @@ describe('Editor: reviewing', () => {
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
     await until('the edit by key', async () => (await ai.texts({ from: 2, to: 2 }))[0] === 'by key');
   });
+  it('edits a line where its text stands, and closes it with the same button', async () => {
+    const long = 'and then they went on for quite a while about the weather and the way home';
+    const texts = [`helo ${long}`, long, 'too', 'short', `${long}, ${long}`];
+    const { page: untouched, ui: before } = await (async () => {
+      const ai = await startAi();
+      await ai.call('open_subtitles', { path: write(newFolder(), 'new.srt', srt(texts)) });
+      const page = await openEditor(ai);
+      await page.ui.row(1).waitFor();
+      return { page, ui: page.ui };
+    })();
+    const started = async (mode) => {
+      const ai = await startAi();
+      await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(texts)) });
+      const { next } = await ai.call('start_run', { mode, ...(mode === 'translate' && { target_language: 'fr' }) });
+      await ai.work(next, ({ id, text }) =>
+        mode === 'translate'
+          ? id === 2
+            ? text
+            : `fr ${text}`
+          : id === 3
+            ? { text: 'to', check: { reason: 'Why?', options: ['two'] } }
+            : text.replace('helo', 'hello'),
+      );
+      const page = await openEditor(ai);
+      await page.ui.row(1).waitFor();
+      return { page, ui: page.ui };
+    };
+    const proofread = await started('proofread');
+    const translated = await started('translate');
+
+    /** Where the parts of a row are, from its top. `text` is the last place that shows it, or the field that has it. */
+    const placesOf = (row, text) =>
+      row.evaluate((element, wanted) => {
+        const top = element.getBoundingClientRect().top;
+        const at = (rect) => [rect.left, rect.top - top].map(Math.round);
+        const field = element.querySelector('textarea');
+        const places = {
+          number: at(
+            [...element.querySelectorAll('span')].find((item) => /^#\d/.test(item.textContent)).getBoundingClientRect(),
+          ),
+          checkbox: at(element.querySelector('button').getBoundingClientRect()),
+          pencil: at(element.querySelector('[aria-label="Edit"]').getBoundingClientRect()),
+        };
+        if (field) {
+          const { left, top: fieldTop, width, height } = field.getBoundingClientRect();
+          const style = getComputedStyle(field);
+          const zoom = field.currentCSSZoom ?? 1;
+          const inset = (side) =>
+            (parseFloat(style[`padding${side}`]) + parseFloat(style[`border${side}Width`])) * zoom;
+          return {
+            ...places,
+            value: field.value,
+            text: at({ left: left + inset('Left'), top: fieldTop + inset('Top') }),
+            size: [width - 2 * inset('Left'), height - 2 * inset('Top')].map(Math.round),
+          };
+        }
+        const shown = [...element.querySelectorAll('div, p, span')].filter(
+          (item) =>
+            item.checkVisibility() && item.textContent.includes(wanted) && getComputedStyle(item).display === 'block',
+        );
+        const range = document.createRange();
+        const walker = document.createTreeWalker(shown.at(-1), NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (
+          node &&
+          (!node.parentElement.checkVisibility() || node.parentElement.closest('.sr-only') || !node.data.trim())
+        )
+          node = walker.nextNode();
+        range.setStart(node, 0);
+        range.setEnd(node, 1);
+        const line =
+          parseFloat(getComputedStyle(node.parentElement).lineHeight) * (node.parentElement.currentCSSZoom ?? 1);
+        const letter = range.getBoundingClientRect();
+        return { ...places, text: at({ left: letter.left, top: letter.top + letter.height / 2 - line / 2 }) };
+      }, text);
+
+    const moved = [];
+    const same = (found, wanted, name) => {
+      if (found.some((value, index) => Math.abs(value - wanted[index]) > 1))
+        moved.push(`${name}: ${wanted} → ${found}`);
+    };
+    const check = async ({ page, ui }, cases, view) => {
+      for (const [width, size] of [
+        [1700, 1],
+        [1280, 1.3],
+        [700, 1],
+        [390, 1],
+      ]) {
+        await page.setViewportSize({ width, height: 860 });
+        await page.evaluate((value) => document.documentElement.style.setProperty('--text-size', value), size);
+        for (const [id, text] of cases) {
+          const name = `${view}, line ${id}, ${width} wide`;
+          await ui.closeRunMenu();
+          await ui.row(id).hover();
+          const closed = await placesOf(ui.row(id), text);
+          await ui.act(id, 'Edit');
+          const open = await placesOf(ui.row(id), text);
+          assert.equal(open.value, text, name);
+          for (const part of ['number', 'checkbox', 'pencil', 'text'])
+            same(open[part], closed[part], `${name}, ${part}`);
+          // The same button closes it, without what was typed.
+          await ui.row(id).locator('textarea').fill('not kept');
+          await ui.act(id, 'Edit');
+          await ui.row(id).locator('textarea').waitFor({ state: 'detached' });
+          const after = await placesOf(ui.row(id), text);
+          for (const part of Object.keys(closed)) same(after[part], closed[part], `${name}, closed again, ${part}`);
+        }
+      }
+    };
+    await check(
+      { page: untouched, ui: before },
+      [
+        [1, texts[0]],
+        [4, 'short'],
+      ],
+      'untouched',
+    );
+    const results = [
+      [1, `hello ${long}`],
+      [2, long],
+      [3, 'to'],
+      [5, texts[4]],
+    ];
+    await check(proofread, results, 'proofread');
+    await check(
+      translated,
+      [
+        [1, `fr ${texts[0]}`],
+        [2, long],
+        [4, 'fr short'],
+      ],
+      'translated',
+    );
+    await proofread.ui.filter(/^All/, /Result/);
+    await check(proofread, results, 'result');
+    assert.deepEqual(moved, []);
+    assert.deepEqual(proofread.page.problems, []);
+  });
   it('shows one kind of change, and undoes and reapplies all of it', async () => {
     const { ai, page, ui } = await start();
     await ui.filter(/^Changed/);
@@ -1680,6 +1818,24 @@ describe('Editor: video', () => {
       const end = await field('End').inputValue();
       await ui.button(/^Save/, ui.row(4)).click();
       await until('the times', async () => (await times()) === `${stamp(4.7)} --> ${end}`);
+      await ui.act(4, 'Edit');
+      // On a phone, all of it still fits beside the number, so the text stays where it is.
+      const topOfText = () =>
+        ui
+          .row(4)
+          .locator('textarea')
+          .evaluate((field) => field.offsetTop);
+      const top = await topOfText();
+      for (const width of [390, 360]) {
+        await page.setViewportSize({ width, height: 860 });
+        await ui.button('Use the times of the file', ui.row(4)).waitFor();
+        assert.equal(await topOfText(), top, `${width} wide`);
+        const [last, pencil] = await Promise.all(
+          ['Use the times of the file', 'Edit'].map((name) => ui.button(name, ui.row(4)).boundingBox()),
+        );
+        assert.ok(last.x + last.width <= pencil.x + 1, `${width} wide: ${last.x + last.width} > ${pencil.x}`);
+      }
+      await page.setViewportSize({ width: 1280, height: 860 });
       assert.deepEqual(page.problems, []);
     },
     needsVideo,

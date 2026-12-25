@@ -175,7 +175,7 @@ export function useTimeFields({
                 : 'border-slate-300 dark:border-slate-600'
         } ${
           isQuiet
-            ? 'bg-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 focus:bg-white dark:focus:bg-slate-950 focus:text-slate-900 dark:focus:text-slate-100'
+            ? 'max-[479px]:w-[11ch] max-[479px]:px-1 focus-visible:-outline-offset-1 bg-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 focus:bg-white dark:focus:bg-slate-950 focus:text-slate-900 dark:focus:text-slate-100'
             : 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100'
         }`}
       />
@@ -194,7 +194,7 @@ export function useTimeFields({
         // Keeps the cursor where it is.
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => takeVideoTime(field)}
-        className={`p-1.5 rounded-full ${isQuiet ? 'text-slate-400 dark:text-slate-500' : 'text-slate-500 dark:text-slate-400'} hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors`}
+        className={`rounded-full ${isQuiet ? 'p-1 focus-visible:-outline-offset-2 text-slate-400 dark:text-slate-500' : 'p-1.5 text-slate-500 dark:text-slate-400'} hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors`}
       >
         <MarkIcon className="w-3.5 h-3.5" />
       </IconButton>
@@ -202,13 +202,18 @@ export function useTimeFields({
   };
 
   const fields = (onKeyDown: React.KeyboardEventHandler<HTMLInputElement>) => (
-    <span className="flex flex-wrap items-center gap-1 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-      <span className="flex items-center gap-1">
+    <span
+      className={`flex items-center text-slate-500 dark:text-slate-400 whitespace-nowrap ${isQuiet ? 'gap-0.5 max-[479px]:gap-0' : 'flex-wrap gap-1'}`}
+    >
+      <span className={`flex items-center ${isQuiet ? 'gap-0.5 max-[479px]:gap-0' : 'gap-1'}`}>
         {input('start', onKeyDown)}
         {nowButton('start')}
-        <span aria-hidden="true">→</span>
+        {/* On a phone, both times and their buttons just fit into the line. */}
+        <span aria-hidden="true" className={isQuiet ? 'max-[479px]:hidden' : undefined}>
+          →
+        </span>
       </span>
-      <span className="flex items-center gap-1">
+      <span className={`flex items-center ${isQuiet ? 'gap-0.5 max-[479px]:gap-0' : 'gap-1'}`}>
         {input('end', onKeyDown)}
         {nowButton('end')}
       </span>
