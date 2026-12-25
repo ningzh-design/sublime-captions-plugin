@@ -23,6 +23,13 @@ export function nextGroup(shownIds: number[], ids: ReadonlySet<number>, last: nu
   return starts[(starts.indexOf(last ?? NaN) + 1) % starts.length];
 }
 
+/** Selects the lines of the list that are not selected, and the other way round. Lines outside the list stay as they are. */
+export function invert(ids: ReadonlySet<number>, shownIds: number[]): Set<number> {
+  const next = new Set(ids);
+  for (const id of shownIds) if (!next.delete(id)) next.add(id);
+  return next;
+}
+
 /** Lines without a change stay as they are, so they are not marked as edited. */
 const undoLine = (cue: ReviewCue): ReviewCue =>
   cue.deleted || currentText(cue) !== changeOf(cue).base ? revertCue(cue) : cue;

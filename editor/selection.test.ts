@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createCue } from '../domain/subtitle/model';
 import { currentText, editCue, setDeleted } from '../domain/subtitle/cueOps';
 import { withTimes, type ReviewCue } from '../src/changes';
-import { applySide, extentOf, nextGroup, restorable, undoOf } from './selection';
+import { applySide, extentOf, invert, nextGroup, restorable, undoOf } from './selection';
 
 const line = (id: number, generated?: string): ReviewCue => {
   const cue = createCue(id, { start: '00:00:01,000', end: '00:00:02,000', text: `line ${id}` }, 'optimize');
@@ -11,6 +11,11 @@ const line = (id: number, generated?: string): ReviewCue => {
 const ids = (...values: number[]) => new Set(values);
 
 describe('what is selected', () => {
+  it('turns round for the lines in the list only', () => {
+    expect(invert(ids(1, 2, 9), [1, 2, 3, 4])).toEqual(ids(9, 3, 4));
+    expect(invert(ids(), [1, 2])).toEqual(ids(1, 2));
+  });
+
   const cues = [line(1), line(2), { ...line(9), added: { after: 2, label: '2a' } }, line(3), line(4)];
 
   it('is named by its place in the file, also with added lines', () => {

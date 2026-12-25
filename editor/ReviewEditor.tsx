@@ -31,6 +31,7 @@ import { ReviewRow, type RowSelectionHandlers } from './ReviewRow';
 import { RunProgress, type StartOutcome } from './RunProgress';
 import { SaveButton } from './SaveButton';
 import { SearchField } from './SearchField';
+import { SelectMenu } from './SelectMenu';
 import { SelectionBar, type UndoneSelection } from './SelectionBar';
 import { goTo, handleReviewKey, leaveEdit, startInsert, undoDecision, useReview } from './review';
 import { savedRunOptions } from './preferences';
@@ -507,6 +508,13 @@ export const ReviewEditor: React.FC = () => {
   );
 
   const allSelected = shownIds.length > 0 && shownIds.every((id) => selectedIds.has(id));
+  /** Also when what is selected is not in this list: the box says that there is a selection, and clears it. */
+  const isPartlySelected = selectedIds.size > 0 && !allSelected;
+  const selectAllLabel = selectedIds.size > 0 ? text.actionDeselect : text.btnSelectAll;
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = isPartlySelected;
+  }, [isPartlySelected]);
 
   const show = (next: Filter) => {
     if (next !== 'check') stopReview();
@@ -721,29 +729,32 @@ export const ReviewEditor: React.FC = () => {
           {/* These stay on one line; with little room the names of the filters are cut. */}
           <div className="relative min-w-0 max-w-full max-[579px]:mr-auto flex items-center gap-2 max-[479px]:gap-1">
             {/* Nothing is selected in the preview, but the buttons must not move. */}
-            <label
-              // The box has the same room on both sides as in the rows, so the buttons start where the text does.
-              className="flex h-8 w-8 -ml-2 mr-[calc(var(--edge)-1rem)] max-[479px]:mr-[calc(var(--edge)-0.75rem)] items-center justify-center cursor-pointer flex-shrink-0"
-              title={allSelected ? text.actionDeselect : text.btnSelectAll}
-            >
-              <input
-                type="checkbox"
-                className="peer sr-only"
-                checked={allSelected}
-                aria-label={allSelected ? text.actionDeselect : text.btnSelectAll}
-                onChange={() => setSelectedIds(allSelected ? new Set() : new Set([...selectedIds, ...shownIds]))}
-              />
-              <span
-                aria-hidden="true"
-                className={`w-4 h-4 rounded border flex items-center justify-center peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-slate-200 dark:peer-focus-visible:ring-offset-slate-800 ${
-                  allSelected
-                    ? 'bg-primary-500 border-primary-500'
-                    : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500'
-                }`}
-              >
-                {allSelected && <CheckIcon className="w-3 h-3 text-white stroke-[3]" />}
-              </span>
-            </label>
+            {/* The box has the same room on both sides as in the rows, so the buttons start where the text does,
+                unless the arrow needs more than that. */}
+            <div className="relative flex items-center flex-shrink-0 mr-[calc(max(var(--edge),1.375rem)-1.625rem)] max-[479px]:mr-[calc(max(var(--edge),1.375rem)-1.375rem)]">
+              <label className="flex h-8 w-8 -ml-2 items-center justify-center cursor-pointer" title={selectAllLabel}>
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  className="peer sr-only"
+                  checked={allSelected}
+                  aria-label={selectAllLabel}
+                  onChange={() => setSelectedIds(new Set(selectedIds.size > 0 ? [] : shownIds))}
+                />
+                <span
+                  aria-hidden="true"
+                  className={`w-4 h-4 rounded border flex items-center justify-center peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-slate-200 dark:peer-focus-visible:ring-offset-slate-800 ${
+                    selectedIds.size > 0
+                      ? 'bg-primary-500 border-primary-500'
+                      : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500'
+                  }`}
+                >
+                  {allSelected && <CheckIcon className="w-3 h-3 text-white stroke-[3]" />}
+                  {isPartlySelected && <span className="w-2 h-0.5 rounded-full bg-white" />}
+                </span>
+              </label>
+              <SelectMenu selectedIds={selectedIds} shownIds={shownIds} onSelect={setSelectedIds} />
+            </div>
             {/* In a narrow window the open search field takes the place of the filters. */}
             <div className="min-w-0 flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm max-md:[&:has(input[type=search])>[role=group]]:hidden">
               <ReviewFilters

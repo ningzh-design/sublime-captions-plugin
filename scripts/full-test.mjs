@@ -2084,6 +2084,68 @@ describe('Editor: reviewing', () => {
       .click();
     await until('all lines', async () => (await ai.state()).selectedIds.length === 6);
   });
+  it('shows in the box above the list whether some or all lines are selected', async () => {
+    const { page, ui } = await start();
+    const box = page.locator('header input[type="checkbox"]');
+    const press = () =>
+      page
+        .locator('header label')
+        .filter({ has: page.locator('input[type="checkbox"]') })
+        .click();
+    const is = (what) =>
+      until(what, () =>
+        box.evaluate(
+          (element, what) =>
+            (element.indeterminate ? 'some' : element.checked ? 'all' : 'none') === what &&
+            // What is drawn: a line for some, a check mark for all.
+            [...element.nextElementSibling.children].map(({ tagName }) => tagName.toLowerCase()).join() ===
+              { some: 'span', all: 'svg', none: '' }[what],
+          what,
+        ),
+      );
+    await ui.closeRunMenu();
+    await is('none');
+    await ui.button('Select line #2').click();
+    await is('some');
+    // With a selection it clears it, and without one it selects all.
+    await press();
+    await is('none');
+    await press();
+    await is('all');
+    await ui.button('Deselect line #3').click();
+    await is('some');
+    await ui.button('Select line #3').click();
+    await is('all');
+    // By keyboard too.
+    await box.press('Space');
+    await is('none');
+
+    // The menu next to it: all, none, and the other lines.
+    const choose = async (name) => {
+      await ui.button('Selection actions').click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+      await page.getByRole('menu').waitFor({ state: 'detached' });
+    };
+    const bar = page.locator('main > [role="status"]');
+    await choose('All');
+    await is('all');
+    await choose('None');
+    await is('none');
+    await ui.button('Select line #1').click();
+    await ui.button('Select line #2').click();
+    await choose('Invert selection');
+    await ui.button('Lines 3–6', bar).waitFor();
+    await is('some');
+    // By keyboard, with the focus back on the arrow.
+    await ui.button('Selection actions').press('Enter');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await ui.button('Lines 1–2', bar).waitFor();
+    await until('the focus on the arrow', () =>
+      page.evaluate(() => document.activeElement.getAttribute('aria-label') === 'Selection actions'),
+    );
+    assert.deepEqual(page.problems, []);
+  });
   it('has only the selected lines done again, with the settings of the menu', async () => {
     const { ai, page, ui } = await start();
     const before = await ai.texts();
