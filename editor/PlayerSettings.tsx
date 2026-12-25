@@ -2,9 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { IconButton } from '../components/ui/IconButton';
 import { ExchangeIcon, FloatIcon, SlidersIcon } from './icons';
+import { isTranslated, type Version } from '../src/versions';
 import { chooseVideo, setMakesRoom, useMakesRoom } from './player';
 import { savedCaptionStyle, saveCaptionStyle } from './preferences';
 import { Segments, Select, Switch } from './StartForm';
+import { useEditorStore } from './store';
 import { saveLook } from './sync';
 import { useText } from './text';
 
@@ -31,7 +33,16 @@ const LATIN_FONTS: string[] = [
   ...['Comic Sans MS', 'Marker Felt', 'Chalkboard SE', 'Bradley Hand', 'Snell Roundhand', 'Segoe Script'],
 ];
 
+/** What each choice shows, as a saved file would have it. */
+const CONTENTS = {
+  translation: 'current',
+  both: 'translation-first',
+  original: 'original',
+} as const satisfies Record<string, Version>;
+
 export interface CaptionStyle {
+  /** Only counts once there is a translation. */
+  content: keyof typeof CONTENTS;
   size: keyof typeof SIZES;
   position: 'below' | 'bottom' | 'top';
   /** One of `FONTS` or `LATIN_FONTS`. */
@@ -44,6 +55,7 @@ const isFont = (font: string) => isCommon(font) || LATIN_FONTS.includes(font);
 const useStyle = create<CaptionStyle>()(() => {
   const saved = savedCaptionStyle() ?? {};
   return {
+    content: saved.content && saved.content in CONTENTS ? saved.content : 'translation',
     size: saved.size && saved.size in SIZES ? saved.size : 'normal',
     position: saved.position === 'bottom' || saved.position === 'top' ? saved.position : 'below',
     font: [saved.font, saved.latin].find((font) => font && font !== 'sans' && isFont(font)) ?? 'sans',
@@ -57,6 +69,14 @@ export const chosenCaptionStyle = () => (savedCaptionStyle() ? useStyle.getState
 export function setCaptionStyle(style: CaptionStyle) {
   useStyle.setState({ ...style, font: isFont(style.font) ? style.font : 'sans' });
   saveCaptionStyle(useStyle.getState());
+}
+
+const useHasTranslation = () => useEditorStore((state) => state.cues.some((cue) => !cue.deleted && isTranslated(cue)));
+
+/** Which text of a line is shown with the video. */
+export function useCaptionVersion(): Version {
+  const content = useStyle((state) => state.content);
+  return useHasTranslation() ? CONTENTS[content] : 'current';
 }
 
 /** How the line is shown with the video. It is only for watching here: subtitle files keep their own look. */
@@ -85,7 +105,7 @@ function isInstalled(family: string, sample: string): boolean {
 
 const PANEL_WIDTH = 288;
 /** About its height with everything in it. */
-const PANEL_HEIGHT = 312;
+const PANEL_HEIGHT = 356;
 const GAP = 8;
 
 /** All settings of the player behind one button, in a panel beside the window, where the line stays in view. */
@@ -101,6 +121,7 @@ export const PlayerSettings: React.FC<{
 }> = ({ windowRef, hasPicture, isBeside, onFloat, className }) => {
   const text = useText();
   const style = useStyle();
+  const hasTranslation = useHasTranslation();
   const makesRoom = useMakesRoom();
   const [side, setSide] = useState<'left' | 'right' | 'above' | 'over' | null>(null);
   /** In a narrow window, the panel is below the video. */
@@ -203,6 +224,23 @@ export const PlayerSettings: React.FC<{
             title={text.captionStyleHint}
             className="flex flex-col gap-2.5"
           >
+            {hasTranslation && (
+              <div className={row}>
+                <span className={name}>{text.captionContent}</span>
+                <div className="flex-1 max-w-52">
+                  <Segments
+                    isFitted
+                    label={text.captionContent}
+                    value={style.content}
+                    options={(Object.keys(CONTENTS) as CaptionStyle['content'][]).map((content) => [
+                      content,
+                      text.captionContents[content],
+                    ])}
+                    onChange={(content) => set({ content: content as CaptionStyle['content'] })}
+                  />
+                </div>
+              </div>
+            )}
             <div className={row}>
               <span className={name}>{text.captionSize}</span>
               <div className="flex-1 max-w-52">

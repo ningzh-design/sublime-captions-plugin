@@ -11,6 +11,8 @@ export const lookSchema = z.object({
   /** The line shown with the video. */
   caption: z
     .object({
+      /** Counts once there is a translation. Choices from before there was this one do not have it. */
+      content: z.enum(['translation', 'both', 'original']).default('translation'),
       size: z.enum(['small', 'normal', 'large', 'huge']),
       position: z.enum(['below', 'bottom', 'top']),
       font: z.string().max(60),

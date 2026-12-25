@@ -51,4 +51,6 @@ The user can add a line that the file misses: with the “＋” on a line, the 
 
 The play button on a line plays that line in a small window over the list, which can be moved, enlarged or floated above other apps. When the whole video runs, it pauses while a line is edited; Option/Alt+Enter plays the line again while editing.
 
+Once there is a translation, the player settings (播放器设置) choose what the video shows: the translation, both languages with the translation on top, or the original. This does not change the file; for a bilingual file, save that version.
+
 To link or change the video, the user presses the video button beside the search above the list, or “Link video” (关联视频) under “Needs review”, or “Choose another file” (换一个文件) in the player settings (播放器设置), drops a file on the page, or gives you its path for `link_video`. A file from another folder is looked up on this computer. If it cannot be found, it plays in that tab only until it is reloaded; linking it by path keeps it.

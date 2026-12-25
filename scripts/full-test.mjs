@@ -1430,6 +1430,39 @@ describe('Editor: video', () => {
     needsVideo,
   );
   it(
+    'shows the translation, the original or both',
+    async () => {
+      const { ai, page, ui, window } = await start();
+      await ui.button('Show video').click();
+      await ui.button('Player settings', window).click();
+      const choice = window.getByRole('radiogroup', { name: 'Text', exact: true });
+      assert.equal(await choice.count(), 0, 'there is no choice without a translation');
+      await page.keyboard.press('Escape');
+      const { next } = await ai.call('start_run', { mode: 'translate', target_language: 'fr' });
+      await ai.work(next, ({ id, text }) => (id === 2 ? 'deux' : text));
+      await page.locator('video').evaluate((video) => (video.currentTime = 1.5));
+      const caption = window.locator('p.whitespace-pre-line');
+      const shows = (text) => until(text, async () => (await caption.innerText()) === text);
+      await shows('deux');
+      await ui.button('Player settings', window).click();
+      await choice.getByText('Both').click();
+      await shows('deux\ntwo');
+      const height = async () => (await window.boundingBox()).height;
+      const withLine = await height();
+      await page.locator('video').evaluate((video) => (video.currentTime = 3.5));
+      await ui.button('Add a subtitle here', window).waitFor();
+      assert.ok(Math.abs((await height()) - withLine) < 1, 'the window keeps its size');
+      await page.locator('video').evaluate((video) => (video.currentTime = 1.5));
+      await choice.getByText('Original').click();
+      await shows('two');
+      await page.reload();
+      await ui.button('Show video').click();
+      await page.locator('video').evaluate((video) => (video.currentTime = 1.5));
+      await shows('two');
+    },
+    needsVideo,
+  );
+  it(
     'changes how the caption looks',
     async () => {
       const { page, ui, window } = await start();

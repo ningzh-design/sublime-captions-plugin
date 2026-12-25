@@ -71,14 +71,16 @@ interface SegmentsProps {
   value: string;
   options: [value: string, label: string][];
   onChange: (value: string) => void;
+  /** Each option is as wide as its text needs, for words of very different length. */
+  isFitted?: boolean;
 }
 
-export const Segments: React.FC<SegmentsProps> = ({ label, value, options, onChange }) => {
+export const Segments: React.FC<SegmentsProps> = ({ label, value, options, onChange, isFitted }) => {
   const name = useId();
   return (
     <div role="radiogroup" aria-label={label} className="flex p-0.5 rounded-full bg-slate-100 dark:bg-slate-900">
       {options.map(([key, text]) => (
-        <label key={key} className="flex-1 min-w-0 cursor-pointer">
+        <label key={key} className={`${isFitted ? 'flex-auto' : 'flex-1'} min-w-0 cursor-pointer`}>
           <input
             type="radio"
             name={name}

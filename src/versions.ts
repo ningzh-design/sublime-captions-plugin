@@ -38,7 +38,7 @@ export const formatsFor = (own: SubtitleFormat): SaveFormat[] => [
 const originalOf = (cue: Cue): string => translationSource(settleRun([cue])[0]);
 
 /** A line the user added to a translation has a text of its own and nothing it was translated from. */
-const isTranslated = (cue: Cue): boolean => hasTranslation(cue) && originalOf(cue).trim() !== '';
+export const isTranslated = (cue: Cue): boolean => hasTranslation(cue) && originalOf(cue).trim() !== '';
 
 /** From the translation itself, as proofreading some lines again starts from the text that was proofread before. */
 function unproofreadText(cue: Cue): string {

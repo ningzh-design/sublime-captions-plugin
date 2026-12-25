@@ -36126,6 +36126,8 @@ var lookSchema = external_exports.object({
   theme: external_exports.enum(["light", "dark", "system"]).optional(),
   /** The line shown with the video. */
   caption: external_exports.object({
+    /** Counts once there is a translation. Choices from before there was this one do not have it. */
+    content: external_exports.enum(["translation", "both", "original"]).default("translation"),
     size: external_exports.enum(["small", "normal", "large", "huge"]),
     position: external_exports.enum(["below", "bottom", "top"]),
     font: external_exports.string().max(60)

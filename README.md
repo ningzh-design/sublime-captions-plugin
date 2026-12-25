@@ -101,6 +101,7 @@ Early version (0.3).
 - Plays any line with sound and picture in a small window that you can move and resize, or float above other apps in browsers that support it.
 - "Review by ear" plays the lines that need review one after another, moving on each time you decide.
 - Links a video or audio file with the same name in the same folder automatically. You can also choose one, drop it in, or give the AI its path. If its length clearly does not match the subtitles, you get a warning, as it may be the raw footage.
+- Once there is a translation, the video can show it, the original, or both at once.
 - The size, position and font of the captions can be changed for playback. This does not affect the subtitle file.
 
 ### Adding missed lines

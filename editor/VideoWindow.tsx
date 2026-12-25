@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CollapseIcon, ExpandIcon, PlusIcon, XMarkIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
-import { currentText } from '../domain/subtitle/cueOps';
 import { useEditorStore } from './store';
 import { compareLength, lastEnd } from '../src/length';
-import { PlayerSettings, useCaptionStyle } from './PlayerSettings';
+import { versionText } from '../src/versions';
+import { PlayerSettings, useCaptionStyle, useCaptionVersion } from './PlayerSettings';
 import { savedVideoWidth, saveVideoWidth } from './preferences';
 import { estimateEnd, formatTime } from './lineTime';
 import {
@@ -107,9 +107,10 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
   const isOpen = usePlayer((state) => state.isOpen);
   const isPlaying = usePlayer((state) => state.isPlaying);
   const activeId = usePlayer((state) => state.activeId);
+  const version = useCaptionVersion();
   const caption = useEditorStore((state) => {
     const cue = activeId === null ? undefined : state.cues.find((item) => item.id === activeId);
-    return cue && !cue.deleted ? currentText(cue) : '';
+    return cue && !cue.deleted ? versionText(cue, version) : '';
   });
   const isAss = useEditorStore((state) => state.document?.format === 'ass');
   const isInserting = useEditorStore((state) => state.inserting !== null);
@@ -138,6 +139,8 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
   useEffect(() => attachVideo(videoRef.current!), []);
 
   const captionStyle = useCaptionStyle();
+  /** Two languages take two lines. Their room is kept while there is no line, so the window does not jump. */
+  const captionRoom = version === 'translation-first' ? 'min-h-[calc(2lh+1rem)]' : 'min-h-[44px]';
   const isOnPicture = aspect !== null && problem !== 'unplayable' && captionStyle.position !== 'below';
 
   const isUpright = aspect !== null && aspect < 1;
@@ -367,7 +370,10 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
       {(!isOnPicture || isBeside) &&
         (canAdd ? (
           // As high as an empty caption, so the window keeps its size.
-          <div className={`${isOnPicture ? 'sm:hidden' : ''} min-h-[44px] flex items-center justify-center px-3 py-2`}>
+          <div
+            style={{ fontSize: captionStyle.css.fontSize, lineHeight: captionStyle.css.lineHeight }}
+            className={`${isOnPicture ? 'sm:hidden' : ''} ${captionRoom} flex items-center justify-center px-3 py-2`}
+          >
             <button type="button" onClick={addLineHere} className={addBelowClasses}>
               <PlusIcon className="w-3.5 h-3.5" />
               {text.addHere}
@@ -376,7 +382,7 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
         ) : (
           <p
             style={captionStyle.css}
-            className={`${isOnPicture ? 'sm:hidden' : ''} min-h-[44px] max-h-24 overflow-y-auto px-3 py-2 text-center font-medium whitespace-pre-line break-words`}
+            className={`${isOnPicture ? 'sm:hidden' : ''} ${captionRoom} max-h-24 overflow-y-auto px-3 py-2 text-center font-medium whitespace-pre-line break-words`}
           >
             {caption}
           </p>
