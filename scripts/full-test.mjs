@@ -1011,7 +1011,11 @@ describe('Editor: runs', () => {
     await until('the count', async () =>
       /Proofreading finished · 2 \/ 2/.test(await page.locator('header').innerText()),
     );
-    await page.getByText('Proofreading finished. Lines: 2.').waitFor();
+    // The line under the file name says it, so the bar stays away; screen readers are told.
+    await page
+      .getByRole('status')
+      .filter({ hasText: 'Proofreading finished. Lines: 2.' })
+      .waitFor({ state: 'attached' });
   });
   it('stops and goes on', async () => {
     const { ai, page, ui } = await start(Array.from({ length: 200 }, (_, i) => `l${i}`));
