@@ -1149,6 +1149,64 @@ describe('Editor: runs', () => {
     assert.ok(await group.locator('input[value="translate"]').isChecked());
     assert.deepEqual(page.problems, []);
   });
+  it('changes smoothly between the settings of the two tasks', async () => {
+    const { page } = await start(['one', 'two']);
+    const menu = page.locator('[aria-labelledby="start-title"]');
+    /** Presses a task and follows the menu frame by frame: its height, and where the row that both tasks have stands. */
+    const press = (task) =>
+      menu.evaluate(async (element, task) => {
+        const shared = [...element.querySelectorAll('select')].at(-1);
+        const look = () => ({
+          height: element.getBoundingClientRect().height,
+          top: shared.getBoundingClientRect().top - element.getBoundingClientRect().top,
+        });
+        const seen = [look()];
+        element.querySelector(`input[value="${task}"]`).click();
+        const until = performance.now() + 350;
+        while (performance.now() < until) {
+          await new Promise(requestAnimationFrame);
+          seen.push(look());
+        }
+        return seen;
+      }, task);
+    const follow = (seen, key) => {
+      const values = seen.map((look) => look[key]);
+      const [first, last] = [values[0], values.at(-1)];
+      const way = Math.sign(last - first);
+      const about = `${key}: ${values.map((value) => value.toFixed(1)).join(' ')}`;
+      assert.ok(Math.abs(last - first) > 20, about);
+      assert.ok(
+        values.some((value) => Math.abs(value - first) > 3 && Math.abs(value - last) > 3),
+        about,
+      );
+      // Straight there, without a jump back.
+      assert.ok(
+        values.every((value, index) => !index || (value - values[index - 1]) * way > -0.6),
+        about,
+      );
+    };
+    const isReachable = async (name) => (await menu.getByRole(name[0], { name: name[1] }).count()) > 0;
+    const language = ['combobox', 'Target language'];
+    const fillers = ['switch', /filler/i];
+    assert.deepEqual([await isReachable(language), await isReachable(fillers)], [false, true]);
+    const there = await press('translate');
+    for (const key of ['height', 'top']) follow(there, key);
+    assert.deepEqual([await isReachable(language), await isReachable(fillers)], [true, false]);
+    const back = await press('optimize');
+    for (const key of ['height', 'top']) follow(back, key);
+    // The rows that are folded away leave no gap.
+    assert.ok(Math.abs(back.at(-1).height - there[0].height) < 0.5);
+    const gaps = await menu.locator('fieldset').evaluate((element) => {
+      const rows = [...element.children].filter((item) => item.dataset.fold !== 'closed');
+      const boxes = rows.map((item) => {
+        const { top, bottom } = item.getBoundingClientRect();
+        return item.dataset.fold ? [top + 4, bottom - 4] : [top, bottom];
+      });
+      return boxes.slice(1).map(([top], index) => Math.round(top - boxes[index][1]));
+    });
+    assert.ok(gaps.length > 1 && gaps.every((gap) => gap === 10), gaps.join(' '));
+    assert.deepEqual(page.problems, []);
+  });
   it('asks for instructions in a form of the chat', async () => {
     const asked = [];
     const onAsk = (params) => {
