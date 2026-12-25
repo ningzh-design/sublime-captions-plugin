@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { IconButton } from '../components/ui/IconButton';
 import { ExchangeIcon, FloatIcon, SlidersIcon } from './icons';
@@ -215,111 +216,114 @@ export const PlayerSettings: React.FC<{
       >
         <SlidersIcon />
       </IconButton>
-      {isShown && (
-        <div
-          ref={panelRef}
-          inert={!isOpen}
-          role="dialog"
-          aria-label={text.playerSettings}
-          tabIndex={-1}
-          style={{ '--top': `${top}px` } as React.CSSProperties}
-          className={`appear fixed max-sm:inset-x-4 max-sm:top-[var(--top)] max-sm:max-h-[calc(100dvh-var(--top)-0.5rem)] sm:max-h-[calc(100dvh-1rem)] overflow-y-auto custom-scrollbar sm:absolute z-50 sm:w-72 p-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none text-left text-l5 ${places[side ?? lastSide.current]}`}
-        >
+      {/* A panel of the window, not of the bar with the button: it stands beside the whole window and has a look of its own. */}
+      {isShown &&
+        createPortal(
           <div
-            role="group"
-            aria-label={text.captionStyle}
-            title={text.captionStyleHint}
-            className="flex flex-col gap-2.5"
+            ref={panelRef}
+            inert={!isOpen}
+            role="dialog"
+            aria-label={text.playerSettings}
+            tabIndex={-1}
+            style={{ '--top': `${top}px` } as React.CSSProperties}
+            className={`appear fixed max-sm:inset-x-4 max-sm:top-[var(--top)] max-sm:max-h-[calc(100dvh-var(--top)-0.5rem)] sm:max-h-[calc(100dvh-1rem)] overflow-y-auto custom-scrollbar sm:absolute z-50 sm:w-72 p-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none text-left text-l5 ${places[side ?? lastSide.current]}`}
           >
-            {hasTranslation && (
-              <div className={row}>
-                <span className={name}>{text.captionContent}</span>
-                <div className="flex-1 max-w-52">
-                  <Segments
-                    isFitted
-                    label={text.captionContent}
-                    value={style.content}
-                    options={(Object.keys(CONTENTS) as CaptionStyle['content'][]).map((content) => [
-                      content,
-                      text.captionContents[content],
-                    ])}
-                    onChange={(content) => set({ content: content as CaptionStyle['content'] })}
-                  />
-                </div>
-              </div>
-            )}
-            <div className={row}>
-              <span className={name}>{text.captionSize}</span>
-              <div className="flex-1 max-w-52">
-                <Segments
-                  label={text.captionSize}
-                  value={style.size}
-                  options={(Object.keys(SIZES) as CaptionStyle['size'][]).map((size) => [
-                    size,
-                    text.captionSizes[size],
-                  ])}
-                  onChange={(size) => set({ size: size as CaptionStyle['size'] })}
-                />
-              </div>
-            </div>
-            {hasPicture && (
-              <div className={`${row} ${isBeside ? 'max-sm:hidden' : ''}`}>
-                <span className={name}>{text.captionPosition}</span>
-                <div className="flex-1 max-w-52">
-                  <Segments
-                    label={text.captionPosition}
-                    value={style.position}
-                    options={(['top', 'bottom', 'below'] as const).map((place) => [
-                      place,
-                      text.captionPositions[place],
-                    ])}
-                    onChange={(position) => set({ position: position as CaptionStyle['position'] })}
-                  />
-                </div>
-              </div>
-            )}
-            {fonts.length > 1 && (
-              <Select
-                label={text.captionFont}
-                value={fonts.includes(style.font) ? style.font : 'sans'}
-                options={fonts.map((font) => [font, isCommon(font) ? text.captionFonts[font] : font])}
-                onChange={(font) => set({ font })}
-              />
-            )}
-          </div>
-          {/* In a narrow window the video has a place of its own and never covers the list. */}
-          <div className="max-sm:hidden" title={text.makeRoomHint}>
-            <Switch label={text.makeRoom} checked={makesRoom} onChange={setMakesRoom} />
-          </div>
-          <div className="-mx-1 -mb-1 pt-1.5 border-t border-slate-200 dark:border-slate-700">
-            <button
-              type="button"
-              aria-haspopup="menu"
-              onClick={() => {
-                setSide(null);
-                chooseVideo(true);
-              }}
-              className={action}
+            <div
+              role="group"
+              aria-label={text.captionStyle}
+              title={text.captionStyleHint}
+              className="flex flex-col gap-2.5"
             >
-              <ExchangeIcon />
-              {text.otherVideo}
-            </button>
-            {onFloat && (
+              {hasTranslation && (
+                <div className={row}>
+                  <span className={name}>{text.captionContent}</span>
+                  <div className="flex-1 max-w-52">
+                    <Segments
+                      isFitted
+                      label={text.captionContent}
+                      value={style.content}
+                      options={(Object.keys(CONTENTS) as CaptionStyle['content'][]).map((content) => [
+                        content,
+                        text.captionContents[content],
+                      ])}
+                      onChange={(content) => set({ content: content as CaptionStyle['content'] })}
+                    />
+                  </div>
+                </div>
+              )}
+              <div className={row}>
+                <span className={name}>{text.captionSize}</span>
+                <div className="flex-1 max-w-52">
+                  <Segments
+                    label={text.captionSize}
+                    value={style.size}
+                    options={(Object.keys(SIZES) as CaptionStyle['size'][]).map((size) => [
+                      size,
+                      text.captionSizes[size],
+                    ])}
+                    onChange={(size) => set({ size: size as CaptionStyle['size'] })}
+                  />
+                </div>
+              </div>
+              {hasPicture && (
+                <div className={`${row} ${isBeside ? 'max-sm:hidden' : ''}`}>
+                  <span className={name}>{text.captionPosition}</span>
+                  <div className="flex-1 max-w-52">
+                    <Segments
+                      label={text.captionPosition}
+                      value={style.position}
+                      options={(['top', 'bottom', 'below'] as const).map((place) => [
+                        place,
+                        text.captionPositions[place],
+                      ])}
+                      onChange={(position) => set({ position: position as CaptionStyle['position'] })}
+                    />
+                  </div>
+                </div>
+              )}
+              {fonts.length > 1 && (
+                <Select
+                  label={text.captionFont}
+                  value={fonts.includes(style.font) ? style.font : 'sans'}
+                  options={fonts.map((font) => [font, isCommon(font) ? text.captionFonts[font] : font])}
+                  onChange={(font) => set({ font })}
+                />
+              )}
+            </div>
+            {/* In a narrow window the video has a place of its own and never covers the list. */}
+            <div className="max-sm:hidden" title={text.makeRoomHint}>
+              <Switch label={text.makeRoom} checked={makesRoom} onChange={setMakesRoom} />
+            </div>
+            <div className="-mx-1 -mb-1 pt-1.5 border-t border-slate-200 dark:border-slate-700">
               <button
                 type="button"
+                aria-haspopup="menu"
                 onClick={() => {
                   setSide(null);
-                  onFloat();
+                  chooseVideo(true);
                 }}
                 className={action}
               >
-                <FloatIcon />
-                {text.floatVideo}
+                <ExchangeIcon />
+                {text.otherVideo}
               </button>
-            )}
-          </div>
-        </div>
-      )}
+              {onFloat && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSide(null);
+                    onFloat();
+                  }}
+                  className={action}
+                >
+                  <FloatIcon />
+                  {text.floatVideo}
+                </button>
+              )}
+            </div>
+          </div>,
+          windowRef.current!,
+        )}
     </>
   );
 };

@@ -78,7 +78,7 @@ export const PlayerControls: React.FC<{
 }> = ({ hasPicture, onFind, onAdd, addClassName = '' }) => {
   const text = useText();
   /** Play with the line before and the line after at its sides. */
-  const steps = (classes: string, small: string, large: string, icon = 'w-4 h-4', playIcon = 'w-5 h-5') => (
+  const steps = (classes: string, small: string, large: string, icon = 'w-6 h-6', playIcon = 'w-5 h-5') => (
     <>
       <IconButton label={text.previousLine} onClick={() => stepLine(-1)} className={`${classes} ${small}`}>
         <PreviousIcon className={icon} />
@@ -105,7 +105,8 @@ export const PlayerControls: React.FC<{
               discClasses,
               'w-[min(36px,20cqw)] aspect-square',
               'w-[min(64px,30cqw)] aspect-square',
-              'w-1/2 h-1/2',
+              // The symbols fill half of their grid.
+              'w-3/4 h-3/4',
               'w-1/2 h-1/2',
             )}
           </div>

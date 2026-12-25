@@ -48,9 +48,21 @@ export const EraseIcon = icon(
   'M12 9.75 14.25 12m0 0 2.25 2.25M14.25 12l2.25-2.25M14.25 12 12 14.25m-2.58 4.92-6.374-6.375a1.125 1.125 0 0 1 0-1.59L9.42 4.83c.21-.211.497-.33.795-.33H19.5a2.25 2.25 0 0 1 2.25 2.25v10.5a2.25 2.25 0 0 1-2.25 2.25h-9.284c-.298 0-.585-.119-.795-.33Z',
 );
 /** Corners, unlike the arrows that make the window of the video larger. */
-/** A step to the line before or after: plain arrowheads, as the bar-and-triangle of a music player means another file. */
-export const PreviousIcon = icon('M15 5.5 8.5 12l6.5 6.5', 2.5);
-export const NextIcon = icon('m9 5.5 6.5 6.5L9 18.5', 2.5);
+/** A step to the line before or after. “skip_previous” and “skip_next” of Google's Material Symbols (rounded, filled, 20px, Apache License 2.0). */
+const symbol = (path: string) => {
+  const Icon: React.FC<{ className?: string }> = ({ className }) => (
+    <svg aria-hidden="true" focusable="false" fill="currentColor" viewBox="0 -960 960 960" className={className}>
+      <path d={path} />
+    </svg>
+  );
+  return Icon;
+};
+export const PreviousIcon = symbol(
+  'M240-276v-408q0-15.3 10.29-25.65Q260.58-720 275.79-720t25.71 10.35Q312-699.3 312-684v408q0 15.3-10.29 25.65Q291.42-240 276.21-240t-25.71-10.35Q240-260.7 240-276Zm425-24L431-450q-8-5.44-12-13.15t-4-16.78q0-9.07 4-16.83 4-7.76 12-13.24l234-150q5-3 9.5-4.5t9.06-1.5q14.57 0 25.51 9.98Q720-646.04 720-629.71v299.38Q720-314 709.07-304q-10.94 10-25.51 10-4.56 0-9.06-1.5-4.5-1.5-9.5-4.5Z',
+);
+export const NextIcon = symbol(
+  'M648-276v-408q0-15.3 10.29-25.65Q668.58-720 683.79-720t25.71 10.35Q720-699.3 720-684v408q0 15.3-10.29 25.65Q699.42-240 684.21-240t-25.71-10.35Q648-260.7 648-276Zm-408-54.29v-299.38Q240-646 250.93-656q10.94-10 25.51-10 4.56 0 9.06 1.5 4.5 1.5 9.5 4.5l234 150q8 5.44 12 13.15t4 16.78q0 9.07-4 16.83-4 7.76-12 13.24L295-300q-5 3-9.5 4.5t-9.06 1.5q-14.57 0-25.51-9.98Q240-313.96 240-330.29Z',
+);
 export const FullscreenIcon = icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
 export const LeaveFullscreenIcon = icon('M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5');
 export const SoundIcon = icon(
