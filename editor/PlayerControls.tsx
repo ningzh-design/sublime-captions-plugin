@@ -105,7 +105,7 @@ export const PlayerControls: React.FC<{
               discClasses,
               'w-[min(36px,20cqw)] aspect-square',
               'w-[min(64px,30cqw)] aspect-square',
-              'w-[58%] h-[58%]',
+              'w-[62%] h-[62%]',
               'w-1/2 h-1/2',
             )}
           </div>

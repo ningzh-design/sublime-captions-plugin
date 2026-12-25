@@ -49,16 +49,16 @@ export const EraseIcon = icon(
 );
 /** Corners, unlike the arrows that make the window of the video larger. */
 /**
- * A step to the line before or after: the arrowhead of the play button points at lines of text. Drawn for this, as the
- * icons of music players stand for another file or for winding.
+ * A step to the line before or after: a hop from one stretch of the progress bar to the one beside it. Drawn for this, as
+ * the icons of music players stand for another file or for winding.
  */
 const StepIcon: React.FC<{ className?: string; isBack?: boolean }> = ({ className, isBack }) => (
   <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="currentColor" className={className}>
-    <g transform={isBack ? undefined : 'matrix(-1 0 0 1 24 0)'}>
-      <rect x="2.5" y="6.25" width="6.5" height="2.5" rx="1.25" />
-      <rect x="2.5" y="10.75" width="6.5" height="2.5" rx="1.25" />
-      <rect x="2.5" y="15.25" width="4" height="2.5" rx="1.25" />
-      <path d="M20 7.25v9.5L12.75 12Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+    <g transform={isBack ? undefined : 'matrix(-1 0 0 1 24 0)'} stroke="currentColor" strokeLinejoin="round">
+      <rect x="3" y="17.5" width="7" height="2.5" rx="1.25" stroke="none" />
+      <rect x="14" y="17.5" width="7" height="2.5" rx="1.25" stroke="none" opacity=".45" />
+      <path d="M17.5 13.5v-2a5.5 5.5 0 0 0-11 0" fill="none" strokeWidth="2" strokeLinecap="round" />
+      <path d="M4.1 11.6h4.8L6.5 14.6Z" strokeWidth="1.5" />
     </g>
   </svg>
 );
