@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRightIcon, ChevronDownIcon, RestartIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
 import type { RunOptions } from '../src/messages';
-import { FollowIcon } from './icons';
 import { saveRunOptions } from './preferences';
 import { Fold } from './Fold';
 import { useSmoothWidth } from './SmoothButton';
@@ -28,8 +27,6 @@ interface RunProgressProps {
   lineCount?: number;
   /** Nothing was done with this file yet, so the menu is open from the start. */
   isNew: boolean;
-  /** The list has stopped keeping up, because the user looked at something else. */
-  onFollow?: () => void;
   /** The settings of the run while it is on, otherwise those for the next one. */
   options: RunOptions;
   onOptions: (options: RunOptions) => void;
@@ -51,7 +48,6 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   isTranslation,
   lineCount,
   isNew,
-  onFollow,
   options,
   onOptions,
   onStarted,
@@ -185,8 +181,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
       ? text.waitingShort
       : label;
 
-  // The ring and the button back to the current line come and go too.
-  useSmoothWidth(pillRef, `${name} ${isUnfinished} ${onFollow !== undefined}`);
+  // The ring comes and goes too.
+  useSmoothWidth(pillRef, `${name} ${isUnfinished}`);
 
   const actionLabel = isRunning
     ? text.stopRun
@@ -260,17 +256,6 @@ export const RunProgress: React.FC<RunProgressProps> = ({
             className={`w-3 h-3 flex-shrink-0 opacity-80 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
           />
         </button>
-        {onFollow && (
-          <button
-            type="button"
-            onClick={onFollow}
-            aria-label={text.follow}
-            title={text.follow}
-            className="flex-shrink-0 w-6 h-7 rounded-full hover:text-slate-900 dark:hover:text-white transition-colors"
-          >
-            <FollowIcon className="mx-auto w-4 h-4" />
-          </button>
-        )}
         {/* One button for all, so the keyboard focus stays on it. It fills the round end of the shape. */}
         <button
           type="button"

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckIcon, XMarkIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
 import { currentText, taskProgress } from '../domain/subtitle/cueOps';
@@ -41,6 +41,7 @@ import { SmoothButton } from './SmoothButton';
 import { finishTyping, useTyping } from './typing';
 import { FileMenu } from './FileMenu';
 import { Strip } from './Fold';
+import { FollowIcon } from './icons';
 import { VideoMenu } from './VideoMenu';
 import { VideoWindow } from './VideoWindow';
 import { arrivingView, scrollToLine, setArriving, setDescribe, topLine } from './view';
@@ -84,19 +85,70 @@ async function copyText(value: string) {
   }
 }
 
+/** Over the end of the list and in its middle, which is not that of the window while the list makes room for the video. */
+const overEndOfList =
+  'absolute left-0 right-0 sm:right-[min(var(--reserved),100vw-26rem)] bottom-4 px-4 flex justify-center pointer-events-none';
+
+interface StatusBarProps {
+  /** What it takes of the height, now and when that changes. */
+  onHeight: (height: number) => void;
+  children: React.ReactNode;
+}
+
 /** The bar over the end of the list. It slides in and out, and still says what it said while it goes. */
-const StatusBar: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const StatusBar: React.FC<StatusBarProps> = ({ onHeight, children }) => {
+  const ref = useRef<HTMLDivElement>(null);
   const isOpen = Boolean(children);
   const isShown = usePresence(isOpen);
   const last = useRef(children);
   if (isOpen) last.current = children;
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    onHeight(element.offsetHeight);
+    const observer = new ResizeObserver(() => onHeight(element.offsetHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [isShown, onHeight]);
   return (
     isShown && (
       <div
+        ref={ref}
         inert={!isOpen}
         className="appear [--appear-from:0.5rem] pointer-events-auto max-w-full flex items-center gap-1 rounded-[22px] bg-slate-800 dark:bg-slate-700 text-white shadow-xl p-1"
       >
         {last.current}
+      </div>
+    )
+  );
+};
+
+interface FollowButtonProps {
+  isOpen: boolean;
+  /** The height of the bar it stays above. */
+  above: number;
+  onClick: () => void;
+}
+
+/** Takes the list back to the line the AI is at. There only after the user has looked at something else, so it is where they look. */
+const FollowButton: React.FC<FollowButtonProps> = ({ isOpen, above, onClick }) => {
+  const text = useText();
+  const isShown = usePresence(isOpen);
+  return (
+    isShown && (
+      <div
+        style={{ transform: `translateY(${above > 0 ? -above - 12 : 0}px)` }}
+        className={`${overEndOfList} z-30 transition-transform duration-200 ease-out`}
+      >
+        <button
+          type="button"
+          inert={!isOpen}
+          onClick={onClick}
+          className="appear [--appear-from:0.5rem] pointer-events-auto h-9 px-4 inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-xl text-l3 font-medium whitespace-nowrap text-slate-700 dark:text-slate-200"
+        >
+          <FollowIcon className="w-4 h-4" />
+          {text.follow}
+        </button>
       </div>
     )
   );
@@ -127,6 +179,7 @@ export const ReviewEditor: React.FC = () => {
   // Kept here, as the menu that shows them closes.
   const [runOptions, setRunOptions] = useState(() => restored?.runOptions ?? initialOptions(context, cues));
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [barHeight, setBarHeight] = useState(0);
 
   const hasMedia = usePlayer((state) => state.media !== null);
   const fileName = useEditorStore((state) => state.document?.fileName ?? '');
@@ -680,7 +733,6 @@ export const ReviewEditor: React.FC = () => {
               isTranslation={isTranslation}
               lineCount={context.lineCount}
               isNew={isNew && !restored}
-              onFollow={canFollow && !isFollowing ? () => setIsFollowing(true) : undefined}
               options={isRunning ? initialOptions(context, cues) : runOptions}
               onOptions={setRunOptions}
               onStarted={handleStarted}
@@ -694,6 +746,12 @@ export const ReviewEditor: React.FC = () => {
       <main
         className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[24px] bg-white dark:bg-slate-950 ${isWorking ? 'workspace-shadow-breathe' : ''}`}
       >
+        {/* Before the list, so that the Tab key does not have to go through all lines first. */}
+        <FollowButton
+          isOpen={canFollow && !isFollowing}
+          above={status ? barHeight : 0}
+          onClick={() => setIsFollowing(true)}
+        />
         {/* Without the local server a change would go nowhere, so everything that makes one is off. */}
         <fieldset disabled={!online} className="contents">
           <Strip id="moving">
@@ -868,8 +926,8 @@ export const ReviewEditor: React.FC = () => {
             )}
           </div>
         </fieldset>
-        <div role="status" className="absolute z-50 inset-x-0 bottom-4 px-4 flex justify-center pointer-events-none">
-          <StatusBar>{status}</StatusBar>
+        <div role="status" className={`${overEndOfList} z-50`}>
+          <StatusBar onHeight={setBarHeight}>{status}</StatusBar>
         </div>
       </main>
     </div>

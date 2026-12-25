@@ -1015,6 +1015,45 @@ describe('Editor: runs', () => {
     const again = await ai.call('continue_run');
     assert.ok(again.remainingInRun > 0 && again.next.lines.length > 0);
   });
+  it('goes back to the line the AI is at with a button over the end of the list', async () => {
+    const { ai, page, ui } = await start(Array.from({ length: 200 }, (_, i) => `l${i}`));
+    const first = await ai.call('start_run', { mode: 'proofread' });
+    await ai.call('submit_lines', { lines: first.next.lines.map(({ id, text }) => ({ id, text })) });
+    const line = first.next.lines.length + 1;
+    const isInView = () => ui.row(line).evaluate((item) => item.getBoundingClientRect().top < innerHeight - 100);
+    const boxOf = (target) => target.evaluate((item) => item.getBoundingClientRect().toJSON());
+    const isStill = () =>
+      page.evaluate(
+        () =>
+          !document
+            .querySelector('main')
+            .getAnimations({ subtree: true })
+            .some((item) => item instanceof CSSTransition),
+      );
+    const follow = ui.button('Follow');
+    const bar = page.locator('main > [role=status] > *');
+    await until('the line', isInView);
+    assert.equal(await follow.count(), 0);
+    await page.mouse.move(600, 500);
+    await page.mouse.wheel(0, 9000);
+    await follow.waitFor();
+    await until('the end of the move', isStill);
+    const low = await boxOf(follow);
+    assert.ok(Math.abs(low.x + low.width / 2 - 640) < 2, `the middle is at ${low.x + low.width / 2}`);
+    // It makes room for the bar, and comes down again after it.
+    await page.locator('[data-cue-id] button[aria-pressed]').nth(150).click();
+    await bar.waitFor();
+    await until('the end of the move', isStill);
+    const [high, under] = await Promise.all([boxOf(follow), boxOf(bar)]);
+    assert.ok(high.bottom <= under.top, `${high.bottom} > ${under.top}`);
+    await ui.button('Clear selection').click();
+    await until('its old place', async () => Math.abs((await boxOf(follow)).y - low.y) < 1);
+    await follow.click();
+    await until('the button to go', async () => (await follow.count()) === 0);
+    await until('the line', () =>
+      ui.row(line).evaluate((item) => Math.abs(item.getBoundingClientRect().top - innerHeight / 2) < 200),
+    );
+  });
   it('starts a translation from its menu', async () => {
     const { ai, page, ui } = await start(['one']);
     await ui.panel().getByText('Translate').click();
