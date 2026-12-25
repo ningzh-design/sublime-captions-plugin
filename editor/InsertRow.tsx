@@ -5,7 +5,6 @@ import { IconButton } from '../components/ui/IconButton';
 import { seconds } from '../src/changes';
 import { EndMarkIcon, StartMarkIcon } from './icons';
 import { estimateEnd, formatTime, isTime, overlaps } from './lineTime';
-import { MARKS } from './marks';
 import { playStretch, showTime, usePlayer, videoTime, watchSeeking } from './player';
 import { goTo } from './review';
 import { useEditorStore, type Inserting } from './store';
@@ -216,8 +215,6 @@ export const InsertRow: React.FC = () => {
     );
   };
 
-  const { Icon, tint } = MARKS.added;
-
   return (
     <div
       ref={rowRef}
@@ -238,11 +235,9 @@ export const InsertRow: React.FC = () => {
 
       <div className="flex-1 min-w-0 max-w-[--line]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-[26px] pb-1 text-l7">
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-l7 font-medium whitespace-nowrap ${tint}`}
-          >
-            <Icon className="w-2.5 h-2.5 flex-shrink-0" />
-            {text.kinds.added.label}
+          {/* Plain words: a coloured label with a plus looks like a button here. */}
+          <span className="mr-1 font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+            {isNew ? text.newLine : text.editLine}
           </span>
           <span className="flex items-center gap-1 text-slate-500 dark:text-slate-400 whitespace-nowrap">
             {timeInput('start')}
