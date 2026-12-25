@@ -66,8 +66,8 @@ const MAX_DECISIONS = 20;
 const MAX_NAMED_LINES = 8;
 
 interface Notice {
-  /** `done` goes away by itself; `note` has something to act on. */
-  kind: 'done' | 'note' | 'error';
+  /** `done` goes away by itself; `note` has something to act on; `run` waits for a user who did something else meanwhile. */
+  kind: 'done' | 'note' | 'run' | 'error';
   message: string;
 }
 
@@ -302,6 +302,24 @@ export const ReviewEditor: React.FC = () => {
     const next = current.find((cue) => cue.revision.status === 'queued');
     scrollRef.current?.querySelector(`[data-cue-id="${next?.id}"]`)?.scrollIntoView({ block: 'center' });
   }, [canFollow, isFollowing, isTyping, processedCount]);
+  // A run takes minutes, so its end is said until the user has seen it or starts the next one.
+  const wasRunning = useRef(isRunning);
+  const isStopped = stopped.size > 0;
+  useEffect(() => {
+    if (isRunning || isStopped) setNotice((last) => (last?.kind === 'run' ? null : last));
+    const hasEnded = wasRunning.current && !isRunning;
+    wasRunning.current = isRunning;
+    if (!hasEnded || isStopped) return;
+    const open = countChanges(useEditorStore.getState().cues).check ?? 0;
+    const message = [
+      text.runDone
+        .replace('{task}', isTranslation ? text.translationDone : text.proofreadingDone)
+        .replace('{count}', String(runCount)),
+      ...(open > 0 ? [text.savedOpen.replace('{count}', String(open))] : []),
+    ].join(' ');
+    // What went wrong stays on screen.
+    setNotice((last) => (last?.kind === 'error' ? last : { kind: 'run', message }));
+  }, [isRunning, isStopped, isTranslation, runCount, text]);
   // Whoever looks for something or edits wants to see the text.
   const isEditing = useEditorStore((state) => state.editing !== null);
   useEffect(finishTyping, [filter, query, isEditing]);
@@ -567,10 +585,11 @@ export const ReviewEditor: React.FC = () => {
   ).length;
   /** The line a stopped run goes on with. */
   const stoppedAt = isRunning ? undefined : kept.find((cue) => stopped.has(cue.id));
+  const isAllDone = !isRunning && !stoppedAt && doneCount === kept.length;
   // Green while the AI works and when all is done, amber after a stop, gray while nothing moves.
   const taskColor = stoppedAt
     ? 'text-amber-800 dark:text-amber-400'
-    : isWorking || (!isRunning && doneCount === kept.length)
+    : isWorking || isAllDone
       ? 'text-primary-700 dark:text-primary-400'
       : '';
   const listed = new Set(shownIds);
@@ -640,7 +659,13 @@ export const ReviewEditor: React.FC = () => {
                   {hasStarted ? (
                     <>
                       <span className={`font-medium transition-colors ${taskColor}`}>
-                        {isTranslation ? text.translation : text.proofreading}
+                        {isAllDone
+                          ? isTranslation
+                            ? text.translationDone
+                            : text.proofreadingDone
+                          : isTranslation
+                            ? text.translation
+                            : text.proofreading}
                       </span>
                       {' · '}
                       {stoppedAt && `${text.stoppedAt.replace('{line}', String(stoppedAt.id))} · `}

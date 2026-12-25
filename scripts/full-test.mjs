@@ -997,7 +997,10 @@ describe('Editor: runs', () => {
     await ai.work(run.next, ({ text }) => text.replace('helo', 'hello'));
     await until('the result', async () => /hello/.test(await ui.row(1).innerText()));
     assert.deepEqual(await ai.texts(), ['hello', 'two']);
-    await until('the count', async () => /2 \/ 2/.test(await page.locator('header').innerText()));
+    await until('the count', async () =>
+      /Proofreading finished · 2 \/ 2/.test(await page.locator('header').innerText()),
+    );
+    await page.getByText('Proofreading finished. Lines: 2.').waitFor();
   });
   it('stops and goes on', async () => {
     const { ai, page, ui } = await start(Array.from({ length: 200 }, (_, i) => `l${i}`));
@@ -1010,6 +1013,7 @@ describe('Editor: runs', () => {
     assert.ok(late.stoppedByUser);
     assert.equal(late.next, null);
     await page.getByText(/stopped at #/).waitFor();
+    assert.equal(await page.getByText(/finished/).count(), 0);
     await ui.button('Continue').click();
     await until('the request', async () => (await ai.state()).continueAsked);
     const again = await ai.call('continue_run');
@@ -1041,7 +1045,7 @@ describe('Editor: runs', () => {
     const low = await boxOf(follow);
     assert.ok(Math.abs(low.x + low.width / 2 - 640) < 2, `the middle is at ${low.x + low.width / 2}`);
     // It makes room for the bar, and comes down again after it.
-    await page.locator('[data-cue-id] button[aria-pressed]').nth(150).click();
+    await ui.button('Select line #150').click();
     await bar.waitFor();
     await until('the end of the move', isStill);
     const [high, under] = await Promise.all([boxOf(follow), boxOf(bar)]);
