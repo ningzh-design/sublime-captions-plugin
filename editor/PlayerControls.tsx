@@ -116,7 +116,7 @@ export const PlayerControls: React.FC<{
         // The shade above the bar lets a press through to the picture and the buttons on it.
         className={`player-controls px-4 pb-1 ${
           hasPicture
-            ? 'absolute inset-x-0 bottom-0 pt-10 bg-gradient-to-t from-black/80 to-transparent opacity-0 pointer-events-none data-[visible]:opacity-100 data-[visible]:[&>*]:pointer-events-auto transition-opacity'
+            ? 'absolute inset-x-0 bottom-0 pt-10 bg-gradient-to-t from-black/80 to-transparent opacity-0 pointer-events-none data-[visible]:opacity-100 [&[data-visible]>*]:pointer-events-auto transition-opacity'
             : ''
         }`}
       >
