@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Container,
   Controls,
@@ -25,7 +25,7 @@ import { stepLine } from './player';
 import { useLanguage, useText } from './text';
 
 // The parts come from Video.js, which brings what they do, their keys and their names. The look is all from here.
-const { Player } = createPlayer({ features: videoFeatures });
+const { Player, usePlayer: useVideo } = createPlayer({ features: videoFeatures });
 /** Without a loader, only the languages imported above are in the bundle. */
 const { I18nProvider } = createI18n();
 const LOCALES = { en: 'en', zh: 'zh-CN', tw: 'zh-TW', fr: 'fr' } as const;
@@ -73,9 +73,22 @@ export const PlayerControls: React.FC<{
   addClassName?: string;
 }> = ({ hasPicture, onFind, onAdd, addClassName = '' }) => {
   const text = useText();
+  // While the pointer rests on the controls, they stay: the user is about to press one of them.
+  const keepControls = useVideo((state) => state.requestControlsLock);
+  const release = useRef<(() => void) | null>(null);
+  const hold = (event: React.PointerEvent) => {
+    if (event.pointerType === 'mouse') release.current ??= keepControls();
+  };
+  const letGo = () => {
+    release.current?.();
+    release.current = null;
+  };
+  useEffect(() => letGo, []);
   return (
     <Controls.Root visibility={hasPicture ? 'auto' : 'always'}>
       <Controls.Content
+        onPointerEnter={hold}
+        onPointerLeave={letGo}
         className={`player-controls px-4 pb-1 ${
           hasPicture
             ? 'absolute inset-x-0 bottom-0 pt-10 bg-gradient-to-t from-black/80 to-transparent opacity-0 pointer-events-none data-[visible]:opacity-100 data-[visible]:pointer-events-auto transition-opacity'
