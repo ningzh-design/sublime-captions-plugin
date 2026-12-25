@@ -9,6 +9,7 @@ import { Segments, Select, Switch } from './StartForm';
 import { useEditorStore } from './store';
 import { saveLook } from './sync';
 import { useText } from './text';
+import { usePresence } from './usePresence';
 
 /** In pixels. The first two are for the small window, the others for an enlarged one. */
 const SIZES = { small: 12, normal: 14, large: 18, huge: 24 };
@@ -131,6 +132,10 @@ export const PlayerSettings: React.FC<{
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const isOpen = side !== null;
+  const isShown = usePresence(isOpen);
+  /** The closed panel fades out where it was. */
+  const lastSide = useRef<NonNullable<typeof side>>('over');
+  if (side) lastSide.current = side;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -186,11 +191,12 @@ export const PlayerSettings: React.FC<{
   };
 
   const edge = isAtTop ? 'sm:top-0' : 'sm:bottom-0';
+  // Each opens from the side of the button.
   const places = {
-    left: `sm:right-full sm:mr-2 ${edge}`,
-    right: `sm:left-full sm:ml-2 ${edge}`,
-    above: 'sm:right-0 sm:bottom-full sm:mb-2',
-    over: 'sm:right-1 sm:top-10',
+    left: `sm:right-full sm:mr-2 ${edge} ${isAtTop ? 'sm:origin-top-right' : 'sm:origin-bottom-right'}`,
+    right: `sm:left-full sm:ml-2 ${edge} ${isAtTop ? 'sm:origin-top-left' : 'sm:origin-bottom-left'}`,
+    above: 'sm:right-0 sm:bottom-full sm:mb-2 sm:origin-bottom-right',
+    over: 'sm:right-1 sm:top-10 sm:origin-top-right',
   };
   const action =
     'w-full h-9 px-2 flex items-center gap-2.5 rounded-lg text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors';
@@ -209,14 +215,15 @@ export const PlayerSettings: React.FC<{
       >
         <SlidersIcon />
       </IconButton>
-      {side && (
+      {isShown && (
         <div
           ref={panelRef}
+          inert={!isOpen}
           role="dialog"
           aria-label={text.playerSettings}
           tabIndex={-1}
           style={{ '--top': `${top}px` } as React.CSSProperties}
-          className={`fixed max-sm:inset-x-4 max-sm:top-[var(--top)] max-sm:max-h-[calc(100dvh-var(--top)-0.5rem)] sm:max-h-[calc(100dvh-1rem)] overflow-y-auto custom-scrollbar sm:absolute z-50 sm:w-72 p-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none text-left text-l5 ${places[side]}`}
+          className={`appear fixed max-sm:inset-x-4 max-sm:top-[var(--top)] max-sm:max-h-[calc(100dvh-var(--top)-0.5rem)] sm:max-h-[calc(100dvh-1rem)] overflow-y-auto custom-scrollbar sm:absolute z-50 sm:w-72 p-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none text-left text-l5 ${places[side ?? lastSide.current]}`}
         >
           <div
             role="group"

@@ -2,6 +2,8 @@ import React from 'react';
 import { getInputModality } from './inputModality';
 
 interface MenuProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Off while the closed menu is still fading out. */
+  isOpen?: boolean;
   onClose: () => void;
   triggerRef?: React.RefObject<HTMLElement | null>;
 }
@@ -11,12 +13,21 @@ interface MenuProps extends React.HTMLAttributes<HTMLDivElement> {
  * It adds no styling; every visual class comes from the call site.
  */
 
-export const Menu: React.FC<MenuProps> = ({ onClose, triggerRef, className = '', children, onClick, ...props }) => {
+export const Menu: React.FC<MenuProps> = ({
+  isOpen = true,
+  onClose,
+  triggerRef,
+  className = '',
+  children,
+  onClick,
+  ...props
+}) => {
   const ref = React.useRef<HTMLDivElement>(null);
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
 
   React.useEffect(() => {
+    if (!isOpen) return;
     const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? []);
     items.forEach((item, index) => {
       item.tabIndex = index === 0 ? 0 : -1;
@@ -31,7 +42,7 @@ export const Menu: React.FC<MenuProps> = ({ onClose, triggerRef, className = '',
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [triggerRef]);
+  }, [isOpen, triggerRef]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? []);
@@ -71,6 +82,7 @@ export const Menu: React.FC<MenuProps> = ({ onClose, triggerRef, className = '',
       {...props}
       ref={ref}
       role="menu"
+      inert={!isOpen}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onClick={(event) => {

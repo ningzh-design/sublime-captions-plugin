@@ -90,7 +90,7 @@ export const AppPanel: React.FC = () => {
             aria-label={text.options}
             style={position}
             onToggle={(event) => setIsOpen(event.newState === 'open')}
-            className="fixed inset-auto m-0 w-[min(100vw-2rem,18rem)] max-h-[calc(100dvh-4.5rem)] overflow-y-auto custom-scrollbar p-4 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xl rounded-2xl border border-slate-200 dark:border-slate-700 text-l5"
+            className="appear origin-top fixed inset-auto m-0 w-[min(100vw-2rem,18rem)] max-h-[calc(100dvh-4.5rem)] overflow-y-auto custom-scrollbar p-4 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xl rounded-2xl border border-slate-200 dark:border-slate-700 text-l5"
           >
             <div className={rowClasses}>
               <PluginLogo className="h-6 w-auto" />
@@ -194,34 +194,32 @@ export const AppPanel: React.FC = () => {
             </div>
           </div>
 
-          {isPrivacyOpen && (
-            <Dialog
-              isOpen
-              onClose={closePrivacy}
-              labelledBy="privacy-title"
-              dismissOnBackdrop
-              backdropClassName="backdrop:bg-black/60"
-              className="bg-white dark:bg-slate-900 rounded-[32px] shadow-2xl w-[min(100vw-2rem,32rem)] max-h-[80vh] overflow-y-auto p-8"
-            >
-              <div className="flex items-center justify-between gap-4 pb-4">
-                <h2 id="privacy-title" className="text-lg font-medium text-slate-800 dark:text-slate-100">
-                  {text.privacy}
-                </h2>
-                <IconButton
-                  onClick={closePrivacy}
-                  label={text.titleClose}
-                  className="p-2 -mr-2 rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <XMarkIcon className="w-6 h-6" />
-                </IconButton>
-              </div>
-              <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                {text.privacyBody.map((paragraph) => (
-                  <p key={paragraph}>{paragraph}</p>
-                ))}
-              </div>
-            </Dialog>
-          )}
+          <Dialog
+            isOpen={isPrivacyOpen}
+            onClose={closePrivacy}
+            labelledBy="privacy-title"
+            dismissOnBackdrop
+            backdropClassName="backdrop:bg-black/60"
+            className="bg-white dark:bg-slate-900 rounded-[32px] shadow-2xl w-[min(100vw-2rem,32rem)] max-h-[80vh] overflow-y-auto p-8"
+          >
+            <div className="flex items-center justify-between gap-4 pb-4">
+              <h2 id="privacy-title" className="text-lg font-medium text-slate-800 dark:text-slate-100">
+                {text.privacy}
+              </h2>
+              <IconButton
+                onClick={closePrivacy}
+                label={text.titleClose}
+                className="p-2 -mr-2 rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <XMarkIcon className="w-6 h-6" />
+              </IconButton>
+            </div>
+            <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              {text.privacyBody.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
+            </div>
+          </Dialog>
         </>,
         document.body,
       )}

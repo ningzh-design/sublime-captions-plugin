@@ -9,6 +9,7 @@ import { labelClasses, planRun, smallButton, StartForm } from './StartForm';
 import { useEditorStore } from './store';
 import { askThenStart, controlRun, startRun, useConnection } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText } from './text';
+import { usePresence } from './usePresence';
 
 const RADIUS = 7;
 const LENGTH = 2 * Math.PI * RADIUS;
@@ -61,6 +62,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   const isRunning = isUnfinished && !isStopped;
   const cues = useEditorStore((state) => state.cues);
   const [isOpen, setIsOpen] = useState(isNew);
+  const isShown = usePresence(isOpen);
   /** Other choices were made after a stop, so the arrow starts with those instead of going on. */
   const [isChanged, setIsChanged] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -110,8 +112,9 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   }, [isRunning]);
 
   useEffect(() => {
-    if (!isOpen || !canRedo) setIsAsking(false);
-  }, [isOpen, canRedo]);
+    // Not before the menu has gone, so it does not change while it fades out.
+    if (!isShown || !canRedo) setIsAsking(false);
+  }, [isShown, canRedo]);
 
   const start = async (redo = plan.redo) => {
     setIsSending(true);
@@ -293,13 +296,14 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           {isStopped && text.stopped}
         </span>
       </div>
-      {isOpen && (
+      {isShown && (
         <div
           ref={panelRef}
+          inert={!isOpen}
           role="dialog"
           aria-labelledby="start-title"
           tabIndex={-1}
-          className="absolute top-full right-0 mt-2 z-50 w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100dvh-9rem)] overflow-y-auto custom-scrollbar p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none"
+          className="appear origin-top-right absolute top-full right-0 mt-2 z-50 w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100dvh-9rem)] overflow-y-auto custom-scrollbar p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none"
         >
           <div className="flex items-center justify-between gap-2">
             <h2 id="start-title" className="min-w-0 text-l3 font-semibold text-slate-900 dark:text-slate-100">

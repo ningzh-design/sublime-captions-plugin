@@ -43,6 +43,7 @@ import { FileMenu } from './FileMenu';
 import { VideoMenu } from './VideoMenu';
 import { VideoWindow } from './VideoWindow';
 import { arrivingView, scrollToLine, setArriving, setDescribe, topLine } from './view';
+import { usePresence } from './usePresence';
 
 const pillButton =
   'flex-shrink-0 px-3 py-1.5 rounded-full text-l5 font-medium text-white hover:bg-white/15 transition-colors';
@@ -81,6 +82,24 @@ async function copyText(value: string) {
     area.remove();
   }
 }
+
+/** The bar over the end of the list. It slides in and out, and still says what it said while it goes. */
+const StatusBar: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const isOpen = Boolean(children);
+  const isShown = usePresence(isOpen);
+  const last = useRef(children);
+  if (isOpen) last.current = children;
+  return (
+    isShown && (
+      <div
+        inert={!isOpen}
+        className="appear [--appear-from:0.5rem] pointer-events-auto max-w-full flex items-center gap-1 rounded-[22px] bg-slate-800 dark:bg-slate-700 text-white shadow-xl p-1"
+      >
+        {last.current}
+      </div>
+    )
+  );
+};
 
 export const ReviewEditor: React.FC = () => {
   const text = useText();
@@ -839,11 +858,7 @@ export const ReviewEditor: React.FC = () => {
           </div>
         </fieldset>
         <div role="status" className="absolute z-50 inset-x-0 bottom-4 px-4 flex justify-center pointer-events-none">
-          {status && (
-            <div className="pointer-events-auto max-w-full flex items-center gap-1 rounded-[22px] bg-slate-800 dark:bg-slate-700 text-white shadow-xl p-1">
-              {status}
-            </div>
-          )}
+          <StatusBar>{status}</StatusBar>
         </div>
       </main>
     </div>

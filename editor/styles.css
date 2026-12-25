@@ -290,6 +290,52 @@ body {
   animation: glow-pulse 2s ease-in-out infinite;
 }
 
+/* What opens above the page (menus, panels, dialogs, the bar at the bottom) fades in and out and comes a little from where
+   it belongs. `inert` marks what is closed and about to go, see usePresence.ts. Popovers and dialogs stay by themselves:
+   `display` and `overlay` change after the transition. Older browsers just show and hide it. */
+.appear,
+dialog {
+  transition-property: opacity, scale, translate, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog::backdrop {
+  transition-property: opacity, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+.appear[inert],
+.appear[popover]:not(:popover-open),
+dialog:not([open]) {
+  opacity: 0;
+  scale: 0.97;
+  translate: 0 var(--appear-from, -0.25rem);
+  pointer-events: none;
+}
+
+dialog:not([open])::backdrop {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@starting-style {
+  .appear,
+  .appear[popover]:popover-open,
+  dialog[open] {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 var(--appear-from, -0.25rem);
+  }
+
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
 /* Honour the OS reduced-motion setting. */
 @media (prefers-reduced-motion: reduce) {
   *,

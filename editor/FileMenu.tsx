@@ -7,6 +7,7 @@ import type { SubtitleChoice } from '../src/messages';
 import { fetchSubtitles, linkFile, openSubtitles } from './sync';
 import { useText } from './text';
 import { FileName } from './VideoMenu';
+import { usePresence } from './usePresence';
 
 const itemClasses =
   'w-full px-3 py-2 flex items-center gap-2.5 rounded-lg text-left text-l5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors';
@@ -20,6 +21,7 @@ export const FileMenu: React.FC = () => {
   const isFileOpen = useEditorStore((state) => state.document !== null);
   const isRunning = useEditorStore((state) => state.cues.some((cue) => cue.revision.status === 'queued'));
   const [isOpen, setIsOpen] = useState(false);
+  const isShown = usePresence(isOpen);
   const [choices, setChoices] = useState<SubtitleChoice[]>([]);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -52,12 +54,13 @@ export const FileMenu: React.FC = () => {
         {isFileOpen ? <span className="max-lg:hidden">{text.openShort}</span> : text.openFile}
       </button>
 
-      {isOpen && (
+      {isShown && (
         <Menu
+          isOpen={isOpen}
           onClose={() => setIsOpen(false)}
           triggerRef={triggerRef}
           aria-label={text.openFile}
-          className="absolute top-full right-0 max-sm:left-0 mt-2 sm:w-[26rem] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
+          className="appear origin-top-right absolute top-full right-0 max-sm:left-0 mt-2 sm:w-[26rem] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
         >
           {isRunning && <p className="px-3 py-2 text-l4 text-amber-700 dark:text-amber-300">{text.openWhileRunning}</p>}
           <button type="button" role="menuitem" onClick={pick} className={itemClasses}>

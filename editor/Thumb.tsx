@@ -30,11 +30,8 @@ export function useSlidingThumb<T extends HTMLElement>(value: string) {
     choice.current = now;
     if (!thumb || !before || !now || before === now) return;
 
-    const start = ref.current!.getBoundingClientRect().left;
-    const placeOf = (element: HTMLElement): Place => {
-      const { left, width } = element.getBoundingClientRect();
-      return { left: left - start, width };
-    };
+    // Not getBoundingClientRect: a menu that is just opening is still a little smaller.
+    const placeOf = ({ offsetLeft, offsetWidth }: HTMLElement): Place => ({ left: offsetLeft, width: offsetWidth });
     const to = placeOf(now);
     let from = placeOf(before);
     // Pressed again on the way: go on from where it is.
@@ -49,7 +46,7 @@ export function useSlidingThumb<T extends HTMLElement>(value: string) {
     const animation = thumb.animate(
       {
         transform: [`translateX(${from.left - to.left}px)`, 'translateX(0)'],
-        width: [`${from.width}px`, `${to.width}px`],
+        width: [`${from.width}px`, '100%'],
       },
       { duration: 200, easing: 'ease-out' },
     );

@@ -217,6 +217,12 @@ async function newPage({ builtIn = false, ...options } = {}) {
   return page;
 }
 
+/** Waits until what has just opened has its full size: before, places in it cannot be measured or pressed exactly. */
+const settled = (target) =>
+  until('the end of the transition', () =>
+    target.evaluate((element) => !element.closest('.appear, dialog').getAnimations().length),
+  );
+
 /** The editor in a browser, with what the user can do in it. */
 async function openEditor(ai, options = {}) {
   const { url } = await ai.call('open_editor', { browser: 'built-in' });
@@ -234,7 +240,7 @@ function uiOf(page) {
     ids: () => page.locator('main [data-cue-id]').evaluateAll((rows) => rows.map((item) => Number(item.dataset.cueId))),
     /** With a new file the menu for the first run is open, over the lines. */
     async closeRunMenu() {
-      if (!(await this.panel().isVisible())) return;
+      if (!(await this.isRunMenuOpen())) return;
       await page.keyboard.press('Escape');
       await this.panel().waitFor({ state: 'hidden' });
     },
@@ -262,8 +268,16 @@ function uiOf(page) {
       await page.getByRole('menuitemradio', { name: item }).click();
     },
     panel: () => page.getByRole('radiogroup', { name: 'Let the AI work on the subtitles' }),
+    /** Not whether it can be seen: it fades out for a moment. */
+    isRunMenuOpen: () =>
+      page.evaluate(
+        () =>
+          [...document.querySelectorAll('header button[aria-haspopup="dialog"][aria-expanded]')]
+            .at(-1)
+            ?.getAttribute('aria-expanded') === 'true',
+      ),
     async openRunMenu() {
-      if (!(await this.panel().isVisible()))
+      if (!(await this.isRunMenuOpen()))
         await page.locator('header button[aria-haspopup="dialog"][aria-expanded]').last().click();
       await this.panel().waitFor();
     },
@@ -1098,6 +1112,7 @@ describe('Editor: runs', () => {
       ['en-US', 'zh-CN', 'fr-FR'].map(async (locale) => {
         const { page } = await start(['one', 'two'], { locale });
         const menu = page.locator('[aria-labelledby="start-title"]');
+        await settled(menu);
         await menu.locator('input[value="translate"]').check({ force: true });
         const fields = menu.locator('select');
         assert.equal(await fields.count(), 3);
@@ -1105,6 +1120,7 @@ describe('Editor: runs', () => {
           await check(page, fields.nth(index), `${locale}, ${name}`);
         await page.keyboard.press('Escape');
         await page.locator('button[popovertarget]').first().click();
+        await settled(page.locator('[popover]').first());
         // Last, as it changes the language of all.
         await check(page, page.locator('[popover] select'), `${locale}, language of the editor`);
         assert.deepEqual(page.problems, []);
@@ -1114,6 +1130,7 @@ describe('Editor: runs', () => {
   it('slides the ground of a choice to the next one, and goes on from there when it is pressed again', async () => {
     const { page } = await start(['one', 'two']);
     const group = page.locator('[aria-labelledby="start-title"] [role="radiogroup"]').first();
+    await settled(group);
     /** Presses a choice and stops the slide at some point, to see where the thumb is between the two. */
     const press = (value, time) =>
       group.evaluate(
@@ -1152,6 +1169,7 @@ describe('Editor: runs', () => {
   it('changes smoothly between the settings of the two tasks', async () => {
     const { page } = await start(['one', 'two']);
     const menu = page.locator('[aria-labelledby="start-title"]');
+    await settled(menu);
     /** Presses a task and follows the menu frame by frame: its height, and where the row that both tasks have stands. */
     const press = (task) =>
       menu.evaluate(async (element, task) => {
@@ -1207,6 +1225,71 @@ describe('Editor: runs', () => {
     assert.ok(gaps.length > 1 && gaps.every((gap) => gap === 10), gaps.join(' '));
     assert.deepEqual(page.problems, []);
   });
+  it('fades menus, panels, dialogs and the bar at the bottom in and out', async () => {
+    const { page, ui } = await start(['one', 'two']);
+    await ui.closeRunMenu();
+    /** Does something and follows how visible the element is, frame by frame, until it stands still or is gone. */
+    const follow = async (selector, act) => {
+      await page.evaluate((selector) => {
+        const seen = (window.seen = []);
+        const until = performance.now() + 420;
+        const look = () => {
+          const element = document.querySelector(selector);
+          const isThere = element && getComputedStyle(element).display !== 'none';
+          seen.push(isThere ? Number(getComputedStyle(element).opacity) : null);
+          if (performance.now() < until) requestAnimationFrame(look);
+        };
+        look();
+      }, selector);
+      await act();
+      await wait(460);
+      return page.evaluate(() => window.seen);
+    };
+    const isBetween = (value) => value !== null && value > 0.02 && value < 0.98;
+    const opens = async (name, selector, act) => {
+      const seen = await follow(selector, act);
+      assert.ok(seen[0] === null && seen.some(isBetween) && seen.at(-1) === 1, `${name} opens: ${seen.join(' ')}`);
+    };
+    const closes = async (name, selector, act) => {
+      const seen = await follow(selector, act);
+      assert.ok(seen[0] === 1 && seen.some(isBetween) && seen.at(-1) === null, `${name} closes: ${seen.join(' ')}`);
+    };
+    const escape = () => page.keyboard.press('Escape');
+    const runMenu = '[aria-labelledby="start-title"]';
+    const trigger = page.locator('header button[aria-haspopup="dialog"][aria-expanded]').last();
+    await opens('the run menu', runMenu, () => trigger.click());
+    await closes('the run menu', runMenu, escape);
+    await opens('a menu', '[role="menu"]', () => ui.button('Open subtitles').click());
+    await closes('a menu', '[role="menu"]', escape);
+    await opens('the panel', '[popover]', () => page.locator('button[popovertarget]').first().click());
+    await closes('the panel', '[popover]', escape);
+    await opens('the dialog', 'dialog[open]', () => ui.button('Save file').click());
+    await closes('the dialog', 'dialog:has(h2)', escape);
+    const bar = 'main > [role="status"] > div';
+    await opens('the bar', bar, () => page.locator('header input[type="checkbox"]').check({ force: true }));
+    await closes('the bar', bar, () => page.locator('header input[type="checkbox"]').uncheck({ force: true }));
+
+    // What is closed cannot be pressed or reached any more, although it can still be seen.
+    await trigger.click();
+    await settled(page.locator(runMenu));
+    const closing = await page.locator(runMenu).evaluate(async (element) => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise(requestAnimationFrame);
+      return { isThere: element.isConnected, isInert: element.inert };
+    });
+    assert.deepEqual(closing, { isThere: true, isInert: true });
+    // Opened again on the way, it stays, and works.
+    await trigger.click();
+    await wait(400);
+    assert.equal(await page.locator(runMenu).evaluate((element) => element.inert), false);
+    await escape();
+    await page.locator(runMenu).waitFor({ state: 'detached' });
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const still = await follow(runMenu, () => trigger.click());
+    assert.ok(!still.some(isBetween) && still.at(-1) === 1, still.join(' '));
+    assert.deepEqual(page.problems, []);
+  });
   it('asks for instructions in a form of the chat', async () => {
     const asked = [];
     const onAsk = (params) => {
@@ -1218,6 +1301,7 @@ describe('Editor: runs', () => {
     };
     const { ai, page } = await start(['one'], { onAsk });
     const row = page.getByRole('button', { name: /^Custom instructions/ });
+    await settled(row);
     // As wide as the fields above it. It says where it leads until something is set, and then what.
     const field = row.locator('> span').last();
     const [box, above] = await Promise.all([
@@ -2430,7 +2514,9 @@ describe('Editor: browsers, language and connection', () => {
   const isDark = (page) => page.evaluate(() => document.documentElement.classList.contains('dark'));
   const settings = async (page) => {
     await page.locator('button[popovertarget]').first().click();
-    return page.locator('[popover]').first();
+    const panel = page.locator('[popover]').first();
+    await settled(panel);
+    return panel;
   };
   it('asks for a browser once and remembers it', async () => {
     const ai = await startAi();

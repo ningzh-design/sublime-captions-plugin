@@ -6,6 +6,7 @@ import { FolderIcon, VideoIcon } from './icons';
 import { chooseVideo, closePlayer, openPlayer, usePlayer } from './player';
 import { fetchVideos, linkFile, linkVideo } from './sync';
 import { useText } from './text';
+import { usePresence } from './usePresence';
 
 const itemClasses =
   'w-full px-3 py-2 flex items-center gap-2.5 rounded-lg text-left text-l5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors';
@@ -61,6 +62,11 @@ export const VideoMenu: React.FC = () => {
   }, [isChoosing]);
 
   const isMenuOpen = isChoosing && choices !== null;
+  const isShown = usePresence(isMenuOpen);
+  /** The closed menu still has them while it fades out. */
+  const lastChoices = useRef<MediaChoice[]>([]);
+  if (choices) lastChoices.current = choices;
+  const listed = choices ?? lastChoices.current;
   const label = !media ? text.linkVideo : isOpen ? text.hideVideo : text.showVideo;
   const isOnlyHere = media?.src.startsWith('blob:') ?? false;
   const notes = { fits: text.lengthFits, long: text.lengthLong, short: text.lengthShort, unknown: '' };
@@ -86,12 +92,13 @@ export const VideoMenu: React.FC = () => {
         <VideoIcon isLinked={media !== null} isOpen={isOpen} />
       </button>
 
-      {isMenuOpen && (
+      {isShown && (
         <Menu
+          isOpen={isMenuOpen}
           onClose={() => chooseVideo(false)}
           triggerRef={triggerRef}
           aria-label={text.linkVideo}
-          className="absolute top-full left-0 mt-2 w-[min(24rem,calc(100vw-2rem))] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
+          className="appear origin-top-left absolute top-full left-0 mt-2 w-[min(24rem,calc(100vw-2rem))] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
         >
           {isOnlyHere && (
             <button type="button" role="menuitemradio" aria-checked onClick={openPlayer} className={itemClasses}>
@@ -102,12 +109,12 @@ export const VideoMenu: React.FC = () => {
               </span>
             </button>
           )}
-          {choices.length > 0 && (
+          {listed.length > 0 && (
             <p aria-hidden="true" className="px-3 pt-1.5 pb-1 text-l4 text-slate-500 dark:text-slate-400">
               {text.videosHere}
             </p>
           )}
-          {choices.map(({ name, duration, length, isLinked }) => {
+          {listed.map(({ name, duration, length, isLinked }) => {
             const isCurrent = isLinked && !isOnlyHere;
             const isWrong = length === 'long' || length === 'short';
             return (
@@ -135,7 +142,7 @@ export const VideoMenu: React.FC = () => {
             type="button"
             role="menuitem"
             onClick={() => inputRef.current?.click()}
-            className={`${itemClasses} ${choices.length > 0 || isOnlyHere ? 'mt-1' : ''}`}
+            className={`${itemClasses} ${listed.length > 0 || isOnlyHere ? 'mt-1' : ''}`}
           >
             <FolderIcon />
             <span className="min-w-0 flex-1">

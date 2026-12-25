@@ -5,6 +5,7 @@ import { CHANGE_KINDS, type ChangeKind } from '../src/changes';
 import { MARKS } from './marks';
 import { useSmoothWidth } from './SmoothButton';
 import type { EditorText } from './text';
+import { usePresence } from './usePresence';
 
 /**
  * `all` has the original beside the result, with the changes marked. `preview` and `source` are not about changes:
@@ -61,6 +62,7 @@ const markOf = (value: Filter) =>
 /** The first press turns the segment on; from then on it opens a menu with the other views of its kind. */
 const MenuSegment: React.FC<MenuSegmentProps> = ({ isOn, label, count = 0, menuLabel, filter, items, onChange }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const isShown = usePresence(isOpen);
   const triggerRef = useRef<HTMLButtonElement>(null);
   useSmoothWidth(triggerRef, `${label} ${count} ${isOn}`);
   return (
@@ -84,12 +86,13 @@ const MenuSegment: React.FC<MenuSegmentProps> = ({ isOn, label, count = 0, menuL
           />
         )}
       </button>
-      {isOpen && (
+      {isShown && (
         <Menu
+          isOpen={isOpen}
           onClose={() => setIsOpen(false)}
           triggerRef={triggerRef}
           aria-label={menuLabel}
-          className={`absolute top-full left-0 mt-2 w-max ${items.some((item) => item.count !== undefined) ? 'min-w-56' : 'min-w-[max(100%,8rem)]'} max-w-[min(24rem,calc(100vw-2rem))] p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none`}
+          className={`appear origin-top-left absolute top-full left-0 mt-2 w-max ${items.some((item) => item.count !== undefined) ? 'min-w-56' : 'min-w-[max(100%,8rem)]'} max-w-[min(24rem,calc(100vw-2rem))] p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none`}
         >
           {items.map(({ value, label: name, count: lines }) => {
             const mark = markOf(value);
