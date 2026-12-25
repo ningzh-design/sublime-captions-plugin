@@ -36,6 +36,11 @@ export const saveVideoWidth = (isUpright: boolean, width: number) => write(width
 /** Null until the user has chosen one. */
 export const savedVideoWidth = (isUpright: boolean): number | null => Number(read(widthName(isUpright))) || null;
 
+// Also of its own in each browser, as the displays can stand at different distances.
+export const saveTextSize = (size: number) => write('text_size', String(size));
+/** Null until the user has chosen one. */
+export const savedTextSize = (): number | null => Number(read('text_size')) || null;
+
 /** The user's last choices for a run. */
 export const saveRunOptions = (options: RunOptions) => write('run', encodeURIComponent(JSON.stringify(options)));
 

@@ -52,6 +52,11 @@
   }
 }
 
+/* The size chosen in the settings panel. It scales what fits the room, so the text still adapts to the window. */
+.line-list .line-text {
+  zoom: var(--text-size, 1);
+}
+
 /* Same colour as the page in main.tsx. */
 body {
   background-color: #e2e8f0;

@@ -1684,6 +1684,32 @@ describe('Editor: browsers, language and connection', () => {
     const fresh = await openEditor(next, { locale: 'zh-CN' });
     await until('the choice', async () => (await langOf(fresh)) === 'fr' && (await isDark(fresh)));
   });
+  it('makes the text of the lines larger and smaller, and remembers it', async () => {
+    const { page } = await start();
+    const height = () =>
+      page
+        .locator('[data-cue-id="1"] .line-text')
+        .first()
+        .evaluate((item) => item.offsetHeight * item.currentCSSZoom);
+    const usual = await height();
+    const panel = await settings(page);
+    const slider = panel.getByRole('slider', { name: 'Text size' });
+    await slider.press('ArrowRight');
+    await panel.getByText('105%').waitFor();
+    assert.ok((await height()) > usual, 'larger');
+    await slider.press('End');
+    await panel.getByText('160%').waitFor();
+    await page.reload();
+    await until('the size after a reload', async () => (await height()) > usual * 1.5);
+    await settings(page);
+    await panel.getByText('160%').click();
+    await panel.getByText('100%').waitFor();
+    assert.equal(await height(), usual);
+    await slider.press('Home');
+    await panel.getByText('80%').waitFor();
+    assert.ok((await height()) < usual, 'smaller');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  });
   it('has every text in every language', async () => {
     const { page } = await start();
     const panel = await settings(page);

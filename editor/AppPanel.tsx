@@ -9,20 +9,22 @@ import { PluginLogo } from './PluginLogo';
 import { saveLanguage, saveTheme } from './preferences';
 import { saveLook } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText, type Lang } from './text';
+import { setTextSize, TEXT_SIZES, USUAL_SIZE, useTextSize } from './textSize';
 
 const PANEL_WIDTH = 288;
 const rowClasses = 'flex items-center justify-between gap-4';
 const labelClasses = 'text-slate-600 dark:text-slate-300';
 
 /**
- * What belongs to the app and not to the file: theme, language, privacy and links. Rarely needed, so the button is as
- * quiet as the one that moves the editor.
- * A panel, not a menu: it stays open while the theme and language are tried out.
+ * What belongs to the app and not to the file: theme, language, text size, privacy and links. Rarely needed, so the
+ * button is as quiet as the one that moves the editor.
+ * A panel, not a menu: it stays open while the theme, language and text size are tried out.
  */
 export const AppPanel: React.FC = () => {
   const text = useText();
   const lang = useLanguage((state) => state.lang);
   const theme = useTheme();
+  const textSize = useTextSize();
   const id = React.useId();
   const [isOpen, setIsOpen] = useState(false);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
@@ -135,6 +137,31 @@ export const AppPanel: React.FC = () => {
                 <ChevronDownIcon className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none text-slate-600 dark:text-slate-300" />
               </span>
             </label>
+
+            <div title={text.textSizeHint} className={`mt-3 ${rowClasses}`}>
+              <label htmlFor={`${id}-size`} className={labelClasses}>
+                {text.textSize}
+              </label>
+              <span className="h-9 w-[8.5rem] flex items-center gap-1">
+                <input
+                  id={`${id}-size`}
+                  type="range"
+                  {...TEXT_SIZES}
+                  value={textSize}
+                  aria-valuetext={`${textSize}%`}
+                  onChange={(event) => setTextSize(Number(event.target.value))}
+                  className="flex-1 min-w-0 cursor-pointer accent-primary-500 dark:[color-scheme:dark]"
+                />
+                <button
+                  type="button"
+                  title={text.usualText}
+                  onClick={() => setTextSize(USUAL_SIZE)}
+                  className="w-11 h-8 -mr-1 rounded-full text-center tabular-nums hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                >
+                  {textSize}%
+                </button>
+              </span>
+            </div>
 
             <div className="mt-3 pt-1.5 -mb-2 flex items-center justify-between gap-4 border-t border-slate-200 dark:border-slate-700 text-l4 text-slate-500 dark:text-slate-400">
               <button
