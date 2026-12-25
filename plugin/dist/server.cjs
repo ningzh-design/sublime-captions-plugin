@@ -35671,6 +35671,7 @@ function findProblems(cues, format) {
 
 // src/session.ts
 var BATCH_LINES = 60;
+var FIRST_BATCH_LINES = 15;
 var BATCH_CHARS = 6e3;
 var CONTEXT_LINES = 4;
 var addTerms = (known, added) => [.../* @__PURE__ */ new Set([...linesOf(known), ...linesOf(added)])].join("\n");
@@ -35723,6 +35724,8 @@ var CaptionSession = class {
   pending = /* @__PURE__ */ new Set();
   /** Of those, the lines the AI client has now. */
   batchIds = [];
+  /** Nothing of the current run has been handed out yet. */
+  isBeginning = false;
   /** Lines as they were before the run, to go back to when it is stopped. */
   beforeRun = /* @__PURE__ */ new Map();
   /** After a stop: the lines left over. */
@@ -35803,6 +35806,7 @@ var CaptionSession = class {
   }
   /** Goes on with the lines left over, except those the user has changed since. */
   continueRun() {
+    if (this.stopped.size > 0) this.isBeginning = true;
     const cues = this.data.cues.map((cue) => {
       const entry = this.stopped.get(cue.id);
       if (!entry) return cue;
@@ -35854,6 +35858,7 @@ var CaptionSession = class {
         trivial.set(cue.id, cue.revision.input);
     }
     this.stopped.clear();
+    this.isBeginning = true;
     this.beforeRun = new Map(this.data.cues.map((cue) => [cue.id, cue]));
     this.pending = new Set(prepared.queuedIds.filter((id) => !trivial.has(id)));
     this.data = { ...this.data, context, cues: applyResults(prepared.cues, trivial).cues };
@@ -35871,10 +35876,13 @@ var CaptionSession = class {
     this.batchIds = [];
     if (start === -1) return null;
     const { processingMode, targetLanguage } = this.data.context;
+    const isSmall = this.isBeginning && this.pending.size > 2 * FIRST_BATCH_LINES;
+    const limit = isSmall ? FIRST_BATCH_LINES : BATCH_LINES;
+    this.isBeginning = false;
     const lines = [];
     let chars = 0;
     let end = start;
-    for (; end < cues.length && lines.length < BATCH_LINES; end++) {
+    for (; end < cues.length && lines.length < limit; end++) {
       const cue = cues[end];
       if (!this.pending.has(cue.id)) continue;
       chars += cue.revision.input.length;
@@ -35888,6 +35896,14 @@ var CaptionSession = class {
       before: cues.slice(Math.max(0, start - CONTEXT_LINES), start).map(currentText),
       after: cues.slice(end, end + CONTEXT_LINES).map((cue) => switchMode(cue, processingMode).revision.input)
     };
+  }
+  /**
+   * The lines of the batch up to this one, as results that change nothing. None if the AI client does not have this line
+   * now, so that a wrong id never passes lines off as read.
+   */
+  unchangedUpTo(id) {
+    const ids = new Set(this.batchIds.slice(0, this.batchIds.indexOf(id) + 1));
+    return this.cuesById(ids).map((cue) => ({ id: cue.id, text: cue.revision.input }));
   }
   /** Records results for the current run. A line the user edited meanwhile keeps the user's text. */
   submit(lines) {
@@ -45400,6 +45416,7 @@ function rulesFor(context) {
     "All of these rules hold for every line, also when the user only mentioned one setting, such as punctuation: that comes on top of the proofreading and does not replace it.",
     // The user's punctuation setting is applied by postProcessPunctuation, not by the model.
     "Punctuation is not your task: leave it as it is, right or wrong. Only take out a mark that belonged to words you removed.",
+    "Submit only the lines you change or give a check, and set checked_to to the id of the last line you have read. The lines up to there that you leave out stay as they are, so read each one as closely as if you wrote it out.",
     "terms shows how things that may come up are spelled. It decides what a misheard word should be, if the context means that thing; a similar word with a meaning of its own stays.",
     context.keepFillers ? "Filler words stay." : "Remove words that are only fillers where they stand (\u55EF, um, but also \u90A3\u4E2A, \u5C31\u662F, like). A line with nothing else gets an empty text.",
     context.keepStutters ? "Repeated words stay." : "Remove accidental repetitions. Repetition for emphasis stays.",
@@ -45767,24 +45784,38 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
     "submit_lines",
     {
       title: "Submit finished lines",
-      description: "Submit results for lines from start_run or submit_lines. Results appear in the editor at once. Returns the next batch in next, or null when finished; then changes counts the lines per mark, as the editor shows them; a line can have several marks. problems lists lines viewers may stumble over.",
+      description: "Submit results for lines from start_run or submit_lines: when translating every line, when proofreading only those you change or give a check, with checked_to. Results appear in the editor at once. Returns the next batch in next, or null when finished; then changes counts the lines per mark, as the editor shows them; a line can have several marks. problems lists lines viewers may stumble over.",
       annotations: CHANGES,
       inputSchema: {
-        lines: external_exports.array(external_exports.object({ id: external_exports.number().int(), text: external_exports.string(), check: check2.optional() })).min(1)
+        lines: external_exports.array(external_exports.object({ id: external_exports.number().int(), text: external_exports.string(), check: check2.optional() })).default([]),
+        checked_to: external_exports.number().int().optional().describe(
+          "For proofread: id of the last line of the batch you have read. Lines up to it that are not in lines are finished as they are. Lines after it come again."
+        )
       }
     },
-    async ({ lines }) => {
+    async ({ lines, checked_to }) => {
       studio2.requireTakenOver();
       const { session } = studio2.open;
       const translating = session.data.context.processingMode === "translate";
       const unique = new Map(lines.map((line) => [line.id, line]));
       const empty = translating ? [...unique.values()].filter((line) => !line.text.trim()).map((line) => line.id) : [];
       empty.forEach((id) => unique.delete(id));
-      const accepted = new Set(studio2.submit([...unique.values()]));
-      const notWaiting = [...unique.keys()].filter((id) => !accepted.has(id));
+      if (unique.size === 0 && empty.length === 0 && (translating || checked_to === void 0))
+        throw new Error(
+          translating ? "Nothing was submitted: lines is empty." : "Nothing was submitted: give lines, checked_to or both."
+        );
+      const unchanged = translating || checked_to === void 0 ? [] : session.unchangedUpTo(checked_to);
+      const left = unchanged.filter((line) => !unique.has(line.id));
+      const finished = new Set(studio2.submit([...unique.values(), ...left]));
+      const accepted = [...unique.keys()].filter((id) => finished.has(id));
+      const notWaiting = [...unique.keys()].filter((id) => !finished.has(id));
       const next = runBatch();
       return reply({
-        accepted: accepted.size,
+        accepted: accepted.length,
+        ...left.length > 0 && { leftAsTheyAre: finished.size - accepted.length },
+        ...checked_to !== void 0 && unchanged.length === 0 && session.stoppedIds.length === 0 && {
+          checkedToIgnored: translating ? "Only for proofread. A translation needs a result for every line." : "Not a line of this batch. Only the lines you submitted are finished; the others come again."
+        },
         ...empty.length > 0 && { rejectedEmpty: empty },
         ...notWaiting.length > 0 && {
           ignored: notWaiting,

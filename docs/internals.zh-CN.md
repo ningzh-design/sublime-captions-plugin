@@ -16,6 +16,7 @@ AI 客户端 ──MCP (stdio)── 本地服务 ──HTTP (127.0.0.1)── �
 - `src/media.ts`：查找和分段读取关联的视频。同一文件夹里同名的视频或音频会自动关联，`talk_EN.srt` 也能找到 `talk.mp4`。视频明显比字幕长（多半是剪辑前的素材）或比字幕短时不自动关联，由 AI 列出候选请用户选。时长只能从 MP4、MOV、M4A 读出，其他格式只看名字。在编辑器里选或拖进来的字幕，先用 `src/locate.ts` 按内容找回它原来的文件夹，再按同样的规则关联那里的视频；有几份相同的字幕时，用旁边有视频的那一份。
 - `src/inbox.ts`：用户在编辑器里点“开始”或“继续”后通知 AI。MCP 服务自己不能唤起对话，所以由 AI 在后台运行 `open_editor` 返回的 `watch` 命令；用户点按钮时命令结束，AI 收到通知，用 `continue_run` 领取要处理的行，不再询问。命令没在运行时，编辑器会提示用户到对话里说一声。
 - `src/studio.ts` 的 `move`、`editor/view.ts`、`editor/BrowserSwitch.tsx`：在两个浏览器之间移动编辑器。文件、处理进度和结果本来就在本地服务里；页面另外把筛选、搜索、选中的行、正在输入的字、列表位置、最近 20 次判断和视频位置报给服务，新页面从那里接着显示，旧页面只留一句说明和“移回这里”。外部浏览器由服务直接打开；内置浏览器只有 AI 能打开，所以走 `inbox.ts` 的通知。是不是内置浏览器，看链接里的 `in=built-in`（`open_editor` 给内置浏览器的链接带这个标记）；Claude 桌面版另按 User-Agent 里的 `Claude/` 判断。选择存放在 `~/.sublime-captions/browser.json`。
+- 分批（`src/session.ts` 的 `nextBatch`、`unchangedUpTo`）：每批最多 60 行。一批全部写完才显示，所以开始和继续时第一批只给 15 行，总共不超过 30 行时不拆。校对时 AI 只提交有改动或要标“待确认”的行，再用 `checked_to` 说明读到哪一行，之前没提交的行按原文算完成，省下重写的时间；`checked_to` 不在当前这批里时不算数，那些行会再发一次。翻译仍要逐行提交。
 - `src/rules.ts`：每批字幕附带的处理规则。标点设置不交给模型：校对时模型不动标点，翻译时照常写标点，再由 `domain/subtitle/punctuation.ts` 按设置去除。
 - `src/errors.ts`：编辑器里会出现的错误的代码，文字在 `editor/text.ts` 里按界面语言给出。
 - `src/tools.ts`、`src/web.ts`：两侧的接口。`tools.ts` 里的 `INSTRUCTIONS` 是给所有客户端的服务说明，没加载 skill 的客户端也靠它工作，主流程写在前 512 个字符里。用户换了文件以后，AI 对旧文件的提交会被拒绝，直到它用 `get_editor_state` 看过新文件。

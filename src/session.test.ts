@@ -26,6 +26,41 @@ describe('CaptionSession', () => {
     expect(currentText(session.data.cues[129])).toBe('fr 130');
   });
 
+  it('begins a long run with a small batch, also after a stop, but does not split a short one', () => {
+    const sizeOf = (session: CaptionSession) => session.nextBatch()?.lines.length;
+    const finish = (session: CaptionSession) =>
+      session.submit(session.batchIds.map((id) => ({ id, text: `fr ${id}` })));
+    const session = open(200);
+    session.startRun(translate);
+    expect(sizeOf(session)).toBe(15);
+    finish(session);
+    expect(sizeOf(session)).toBe(60);
+    session.stopRun();
+    session.continueRun();
+    expect(sizeOf(session)).toBe(15);
+    // Asked for once more, for example when the editor has moved: the run is on already.
+    session.continueRun();
+    expect(sizeOf(session)).toBe(60);
+
+    const short = open(30);
+    short.startRun(translate);
+    expect(sizeOf(short)).toBe(30);
+  });
+
+  it('knows the unchanged lines only up to a line of the batch', () => {
+    const session = open(100);
+    session.startRun({ processingMode: 'optimize' });
+    session.nextBatch();
+    expect(session.unchangedUpTo(2)).toEqual([
+      { id: 1, text: 'line number 1' },
+      { id: 2, text: 'line number 2' },
+    ]);
+    expect(session.unchangedUpTo(15)).toHaveLength(15);
+    expect(session.unchangedUpTo(16)).toEqual([]);
+    session.stopRun();
+    expect(session.unchangedUpTo(2)).toEqual([]);
+  });
+
   it('says how long a translation may be, but not a proofread line', () => {
     const session = open(1);
     session.startRun(translate);

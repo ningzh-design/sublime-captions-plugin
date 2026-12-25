@@ -27,6 +27,7 @@ Read when needed:
    Begin with the first batch right away. Together with its results, tell the user in one or two sentences what you are doing and how you spell the names, for example “开始校对 982 行。人名按‘林晓雨’统一，‘陈嘉宁’不确定。要补充直接说。” Do not wait for an answer.
 4. **Work through the batches.** Follow the `rules`, `terms` and `notes` of each batch, answer with `submit_lines`, and continue with `next` until it is null.
    - Do not print the lines in the chat.
+   - When proofreading, submit only the lines you change or give a `check`, with `checked_to`: the lines up to there that you leave out stay as they are. Read them just as closely. A translation needs every line.
    - Punctuation settings are applied by a script. When proofreading, leave punctuation as it is.
    - Keep names and terms the same across batches. If a later line settles a name you had wrong, find the earlier lines with `get_lines` and `search`, and replace them with `correct_lines`.
    - Add `check` only where you cannot tell what was said or meant: normally a few lines in a hundred at most.

@@ -67,6 +67,47 @@ describe('MCP server', () => {
     expect(result.unsavedChanges).toBeUndefined();
   });
 
+  describe('lines that a proofread leaves out', () => {
+    const start = async (args: Record<string, unknown>) => {
+      const { file, client, call } = await setUp();
+      const line = (id: number) => `${id}\n00:00:0${id},000 --> 00:00:0${id},900\nline ${id}.\n`;
+      writeFileSync(file, [1, 2, 3, 4].map(line).join('\n'));
+      await call('open_subtitles', { path: file });
+      await call('start_run', args);
+      const texts = async () =>
+        (await call('get_lines')).lines.map(({ source, text }: { source: string; text?: string }) => text ?? source);
+      const submit = async (submitted: Record<string, unknown>) => (await client.callTool({ name: 'submit_lines', arguments: submitted })) as { isError?: boolean }; // prettier-ignore
+      return { call, texts, submit };
+    };
+
+    it('finishes them up to checked_to, and hands out the rest again', async () => {
+      const { call, texts } = await start({ mode: 'proofread', punctuation: 'remove-trailing' });
+      const result = await call('submit_lines', { lines: [{ id: 2, text: 'Line two.' }], checked_to: 3 });
+      expect(result).toMatchObject({ accepted: 1, leftAsTheyAre: 2, remainingInRun: 1 });
+      expect(result.next.lines).toEqual([{ id: 4, text: 'line 4.' }]);
+      // Nothing to change is an answer too. The punctuation setting holds for these lines as well.
+      expect(await call('submit_lines', { checked_to: 4 })).toMatchObject({ leftAsTheyAre: 1, next: null });
+      expect(await texts()).toEqual(['line 1', 'Line two', 'line 3', 'line 4']);
+    });
+
+    it('does not take them for finished without a checked_to from the batch', async () => {
+      const { call, submit } = await start({ mode: 'proofread' });
+      expect((await call('submit_lines', { lines: [{ id: 4, text: 'four' }] })).remainingInRun).toBe(3);
+      const wrong = await call('submit_lines', { lines: [{ id: 1, text: 'one' }], checked_to: 99 });
+      expect(wrong).toMatchObject({ accepted: 1, remainingInRun: 2 });
+      expect(wrong.checkedToIgnored).toBeDefined();
+      expect((await submit({})).isError).toBe(true);
+    });
+
+    it('never passes them off as translated', async () => {
+      const { call, submit } = await start({ mode: 'translate', target_language: 'fr' });
+      const result = await call('submit_lines', { lines: [{ id: 1, text: 'un' }], checked_to: 4 });
+      expect(result).toMatchObject({ accepted: 1, remainingInRun: 3 });
+      expect(result.checkedToIgnored).toBeDefined();
+      expect((await submit({ checked_to: 4 })).isError).toBe(true);
+    });
+  });
+
   it('refuses times instead of leaving them out in silence', async () => {
     const { file, client, call } = await setUp();
     await call('open_subtitles', { path: file });

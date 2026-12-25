@@ -41,6 +41,7 @@ export function rulesFor(context: ContextInfo): string[] {
     'All of these rules hold for every line, also when the user only mentioned one setting, such as punctuation: that comes on top of the proofreading and does not replace it.',
     // The user's punctuation setting is applied by postProcessPunctuation, not by the model.
     'Punctuation is not your task: leave it as it is, right or wrong. Only take out a mark that belonged to words you removed.',
+    'Submit only the lines you change or give a check, and set checked_to to the id of the last line you have read. The lines up to there that you leave out stay as they are, so read each one as closely as if you wrote it out.',
     'terms shows how things that may come up are spelled. It decides what a misheard word should be, if the context means that thing; a similar word with a meaning of its own stays.',
     context.keepFillers
       ? 'Filler words stay.'

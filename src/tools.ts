@@ -510,13 +510,20 @@ export function createMcpServer(
     {
       title: 'Submit finished lines',
       description:
-        'Submit results for lines from start_run or submit_lines. Results appear in the editor at once. Returns the next batch in next, or null when finished; then changes counts the lines per mark, as the editor shows them; a line can have several marks. problems lists lines viewers may stumble over.',
+        'Submit results for lines from start_run or submit_lines: when translating every line, when proofreading only those you change or give a check, with checked_to. Results appear in the editor at once. Returns the next batch in next, or null when finished; then changes counts the lines per mark, as the editor shows them; a line can have several marks. problems lists lines viewers may stumble over.',
       annotations: CHANGES,
       inputSchema: {
-        lines: z.array(z.object({ id: z.number().int(), text: z.string(), check: check.optional() })).min(1),
+        lines: z.array(z.object({ id: z.number().int(), text: z.string(), check: check.optional() })).default([]),
+        checked_to: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            'For proofread: id of the last line of the batch you have read. Lines up to it that are not in lines are finished as they are. Lines after it come again.',
+          ),
       },
     },
-    async ({ lines }) => {
+    async ({ lines, checked_to }) => {
       studio.requireTakenOver();
       const { session } = studio.open;
       const translating = session.data.context.processingMode === 'translate';
@@ -524,11 +531,29 @@ export function createMcpServer(
       const empty = translating ? [...unique.values()].filter((line) => !line.text.trim()).map((line) => line.id) : [];
       empty.forEach((id) => unique.delete(id));
 
-      const accepted = new Set(studio.submit([...unique.values()]));
-      const notWaiting = [...unique.keys()].filter((id) => !accepted.has(id));
+      if (unique.size === 0 && empty.length === 0 && (translating || checked_to === undefined))
+        throw new Error(
+          translating
+            ? 'Nothing was submitted: lines is empty.'
+            : 'Nothing was submitted: give lines, checked_to or both.',
+        );
+
+      const unchanged = translating || checked_to === undefined ? [] : session.unchangedUpTo(checked_to);
+      const left = unchanged.filter((line) => !unique.has(line.id));
+      const finished = new Set(studio.submit([...unique.values(), ...left]));
+      const accepted = [...unique.keys()].filter((id) => finished.has(id));
+      const notWaiting = [...unique.keys()].filter((id) => !finished.has(id));
       const next = runBatch();
       return reply({
-        accepted: accepted.size,
+        accepted: accepted.length,
+        ...(left.length > 0 && { leftAsTheyAre: finished.size - accepted.length }),
+        ...(checked_to !== undefined &&
+          unchanged.length === 0 &&
+          session.stoppedIds.length === 0 && {
+            checkedToIgnored: translating
+              ? 'Only for proofread. A translation needs a result for every line.'
+              : 'Not a line of this batch. Only the lines you submitted are finished; the others come again.',
+          }),
         ...(empty.length > 0 && { rejectedEmpty: empty }),
         ...(notWaiting.length > 0 && {
           ignored: notWaiting,

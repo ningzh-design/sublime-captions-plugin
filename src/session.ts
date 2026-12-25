@@ -36,6 +36,8 @@ import {
 } from '../domain/subtitle/cueOps';
 
 const BATCH_LINES = 60;
+/** Results show when a whole batch is done, so a run begins with a small one: the user soon sees that it works. */
+const FIRST_BATCH_LINES = 15;
 const BATCH_CHARS = 6000;
 const CONTEXT_LINES = 4;
 
@@ -169,6 +171,8 @@ export class CaptionSession {
   private pending = new Set<number>();
   /** Of those, the lines the AI client has now. */
   batchIds: number[] = [];
+  /** Nothing of the current run has been handed out yet. */
+  private isBeginning = false;
   /** Lines as they were before the run, to go back to when it is stopped. */
   private beforeRun = new Map<number, Cue>();
   /** After a stop: the lines left over. */
@@ -279,6 +283,7 @@ export class CaptionSession {
 
   /** Goes on with the lines left over, except those the user has changed since. */
   continueRun() {
+    if (this.stopped.size > 0) this.isBeginning = true;
     const cues = this.data.cues.map((cue) => {
       const entry = this.stopped.get(cue.id);
       if (!entry) return cue;
@@ -336,6 +341,7 @@ export class CaptionSession {
         trivial.set(cue.id, cue.revision.input);
     }
     this.stopped.clear();
+    this.isBeginning = true;
     this.beforeRun = new Map(this.data.cues.map((cue) => [cue.id, cue]));
     this.pending = new Set(prepared.queuedIds.filter((id) => !trivial.has(id)));
     this.data = { ...this.data, context, cues: applyResults(prepared.cues, trivial).cues };
@@ -358,10 +364,14 @@ export class CaptionSession {
     if (start === -1) return null;
 
     const { processingMode, targetLanguage } = this.data.context;
+    // A run that is short anyway is not worth a second round.
+    const isSmall = this.isBeginning && this.pending.size > 2 * FIRST_BATCH_LINES;
+    const limit = isSmall ? FIRST_BATCH_LINES : BATCH_LINES;
+    this.isBeginning = false;
     const lines: Batch['lines'] = [];
     let chars = 0;
     let end = start;
-    for (; end < cues.length && lines.length < BATCH_LINES; end++) {
+    for (; end < cues.length && lines.length < limit; end++) {
       const cue = cues[end];
       if (!this.pending.has(cue.id)) continue;
       chars += cue.revision.input.length;
@@ -375,6 +385,15 @@ export class CaptionSession {
       before: cues.slice(Math.max(0, start - CONTEXT_LINES), start).map(currentText),
       after: cues.slice(end, end + CONTEXT_LINES).map((cue) => switchMode(cue, processingMode).revision.input),
     };
+  }
+
+  /**
+   * The lines of the batch up to this one, as results that change nothing. None if the AI client does not have this line
+   * now, so that a wrong id never passes lines off as read.
+   */
+  unchangedUpTo(id: number): Result[] {
+    const ids = new Set(this.batchIds.slice(0, this.batchIds.indexOf(id) + 1));
+    return this.cuesById(ids).map((cue) => ({ id: cue.id, text: cue.revision.input }));
   }
 
   /** Records results for the current run. A line the user edited meanwhile keeps the user's text. */

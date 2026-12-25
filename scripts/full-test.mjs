@@ -441,6 +441,25 @@ describe('Proofreading', () => {
     assert.equal(fixed.corrected, 1);
     assert.equal((await ai.texts({ to: 1 }))[0], 'Li Lei 0');
   });
+  it('takes the changed lines of a proofread alone, and begins with a small batch', async () => {
+    const ai = await open(Array.from({ length: 100 }, (_, i) => (i % 10 ? `line ${i}` : `lien ${i}`)));
+    let { next } = await ai.call('start_run', { mode: 'proofread' });
+    assert.equal(next.lines.length, 15);
+    let last;
+    while (next) {
+      const lines = next.lines
+        .filter(({ text }) => text.startsWith('lien'))
+        .map(({ id, text }) => ({ id, text: text.replace('lien', 'line') }));
+      last = await ai.call('submit_lines', { lines, checked_to: next.lines.at(-1).id });
+      next = last.next;
+    }
+    assert.equal(last.remainingInRun, 0);
+    assert.deepEqual(
+      await ai.texts(),
+      Array.from({ length: 100 }, (_, i) => `line ${i}`),
+    );
+    assert.equal((await ai.lines({ filter: 'changed' })).length, 10);
+  });
   it('ignores results nobody waits for, and refuses changed times', async () => {
     const ai = await open(['one', 'two']);
     await ai.call('start_run', { mode: 'proofread' });
