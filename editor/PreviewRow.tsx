@@ -4,7 +4,7 @@ import { IconButton } from '../components/ui/IconButton';
 import { currentText } from '../domain/subtitle/cueOps';
 import { changeOf, isUnprocessed, labelOf, type ReviewCue } from '../src/changes';
 import { LineEditor } from './LineEditor';
-import { LineTimes, TimesEditor } from './LineTimes';
+import { LineTimes } from './LineTimes';
 import { Badge, type RowSelectionHandlers } from './ReviewRow';
 import { toggleLine, usePlayer } from './player';
 import { leaveEdit } from './review';
@@ -36,7 +36,6 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
   const text = useText();
   const editText = useEditorStore((state) => (state.editing?.id === cue.id ? state.editing.text : null));
   const isSelected = useEditorStore((state) => state.selectedIds.has(cue.id));
-  const isTiming = useEditorStore((state) => side !== 'source' && state.timingId === cue.id);
   const fileTimes = cue.fileTimes ?? cue;
   const hasMedia = usePlayer((state) => state.media !== null);
   const isActive = usePlayer((state) => state.activeId === cue.id);
@@ -96,16 +95,15 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
             #{label}
             {isChanged && <span className="sr-only"> {text.lineChanged}</span>}
           </span>
-          {isTiming ? (
-            <TimesEditor cue={cue} />
-          ) : isSource ? (
+          {isSource ? (
             <span className="text-slate-500 dark:text-slate-400">
               {fileTimes.start} → {fileTimes.end}
             </span>
           ) : (
-            <LineTimes cue={cue} />
+            // The fields over the text have them, and play them.
+            editText === null && <LineTimes cue={cue} />
           )}
-          {hasMedia && !isTiming && (
+          {hasMedia && (isSource || editText === null) && (
             <IconButton
               label={(isPlaying ? text.pauseLine : text.playLine).replace('{id}', label)}
               data-play

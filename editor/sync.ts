@@ -25,7 +25,7 @@ import type {
   SubtitleChoice,
 } from '../src/messages';
 import { sampleRanges } from '../src/sample';
-import type { Times } from '../src/changes';
+import { withTimesOf } from '../src/changes';
 import type { SessionPatch } from '../src/session';
 import { closePlayer, pickMedia, setMedia, usePlayer } from './player';
 import { errorText } from './text';
@@ -126,9 +126,22 @@ function flush(): Promise<void> {
         ...(cues.length > 0 && { cues }),
         ...(selectionChanged && { selectedIds: [...selectedIds] }),
       };
+      const known = new Map(cues.map((cue) => [cue.id, syncedCues.get(cue.id)]));
       await post('/api/patch', patch);
       cues.forEach((cue) => syncedCues.set(cue.id, cue));
       syncedSelection = selectedIds;
+      // The patch leaves times alone. The server answers these with the line, which may get another place in the list.
+      for (const { id, start, end } of cues) {
+        const before = known.get(id);
+        if (!before || (before.start === start && before.end === end)) continue;
+        await post('/api/times', { id, start, end }).catch(() => {
+          // Refused: the line shows the times it still has.
+          const restore = (cue: Cue) => (cue.id === id ? withTimesOf(before, cue) : cue);
+          useEditorStore.setState((state) => ({ cues: state.cues.map(restore) }));
+          const now = useEditorStore.getState().cues.find((cue) => cue.id === id);
+          if (now) syncedCues.set(id, now);
+        });
+      }
     });
   return sending;
 }
@@ -272,7 +285,12 @@ function receive(message: ServerMessage) {
       if (isSameFile) previous.saveEdit();
       // The file may have been exported again, with other lines or times under the same numbers.
       const sent = new Map(message.data.cues.map((cue) => [cue.id, cue]));
-      const unsent = isSameFile ? unsentCues().filter((cue) => isSameLine(cue, sent.get(cue.id))) : [];
+      const unsent = isSameFile
+        ? unsentCues().filter(({ id }) => {
+            const known = syncedCues.get(id);
+            return known !== undefined && isSameLine(known, sent.get(id));
+          })
+        : [];
       sessionId = message.session;
       setMedia(null);
       syncedMedia = undefined;
@@ -331,12 +349,6 @@ export async function saveLine(line: { start: string; end: string; text: string 
   // Edits of other lines go first, so that the server has them when it sends the list.
   await flush();
   return (await post<{ id: number }>('/api/line', { id, line })).id;
-}
-
-/** Changes when a line of the file starts and ends. It may get another place in the list, which the server says. */
-export async function saveTimes(id: number, times: Times): Promise<void> {
-  await flush();
-  await post('/api/times', { id, ...times });
 }
 
 /** Takes an added line out again. Lines of the file cannot be removed, only marked as deleted. */

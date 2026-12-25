@@ -32,7 +32,7 @@ import {
   type ReviewCue,
   type Segment,
 } from '../src/changes';
-import { LineTimes, TimesEditor } from './LineTimes';
+import { LineTimes } from './LineTimes';
 import { MARKS } from './marks';
 import { toggleLine, usePlayer } from './player';
 import { choicesOf, choose, leaveEdit, setCurrent, type Choice } from './review';
@@ -245,7 +245,6 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
       editedChoice: state.editing?.id === cue.id ? state.editing.choice : undefined,
     })),
   );
-  const isTiming = useEditorStore((state) => state.timingId === cue.id);
   const hasMedia = usePlayer((state) => state.media !== null);
   const isActive = usePlayer((state) => state.activeId === cue.id);
   const isPlaying = usePlayer((state) => state.isPlaying && state.activeId === cue.id);
@@ -356,14 +355,11 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         {/* As on the website: the number and the exact time above the text. Kinds of changes show when pointed at,
             above the result: the columns are those of the text, once the time fits into one. */}
         <div className="flex sm:grid sm:grid-cols-2 items-center gap-x-2 sm:gap-x-4 md:gap-x-6 min-h-[26px] text-l7 whitespace-nowrap">
-          <div
-            className={
-              isTiming ? 'col-span-2 min-w-0 flex items-center gap-2' : 'flex-shrink-0 flex items-center gap-2'
-            }
-          >
+          <div className="flex-shrink-0 flex items-center gap-2">
             <span className="text-slate-600 dark:text-slate-300">#{label}</span>
-            {isTiming ? <TimesEditor cue={cue} /> : <LineTimes cue={cue} />}
-            {hasMedia && !isTiming && (
+            {/* The fields over the text have them, and play them. */}
+            {editText === null && <LineTimes cue={cue} />}
+            {hasMedia && editText === null && (
               <IconButton
                 label={(isPlaying ? text.pauseLine : text.playLine).replace('{id}', label)}
                 data-play
@@ -374,7 +370,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
               </IconButton>
             )}
           </div>
-          {editText === null && !isTiming && !typing && !reverted && quietKinds.length > 0 && (
+          {editText === null && !typing && !reverted && quietKinds.length > 0 && (
             <span className="min-w-0 flex items-center gap-1.5 overflow-hidden opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 transition-opacity">
               {quietKinds.map((item) => (
                 <Badge

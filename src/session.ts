@@ -12,7 +12,16 @@ import { linesOf } from './glossary';
 import { DEFAULT_FRAME, toAfterEffects, toFcpxml, withoutMarkup, type VideoFrame } from './handoff';
 import { formatsFor, isHandoff, versionName, versionsOf, versionText, type SaveFormat, type Version } from './versions';
 import { findProblems, type Problems } from './problems';
-import { changeOf, readableLength, seconds, withTimesOf, type Check, type ReviewCue, type Times } from './changes';
+import {
+  changeOf,
+  readableLength,
+  seconds,
+  withTimes,
+  withTimesOf,
+  type Check,
+  type ReviewCue,
+  type Times,
+} from './changes';
 import {
   applyResults,
   currentText,
@@ -453,14 +462,13 @@ export class CaptionSession {
     if (!cue) throw new Error(`Unknown line ids: ${id}`);
     if (cue.added) throw new Error(`Line ${id} was added, and is changed with its text.`);
     this.checkTimes(times);
-    const { fileTimes = { start: cue.start, end: cue.end }, ...rest } = cue;
+    const { start, end } = cue.fileTimes ?? cue;
     // ASS files have no thousandths. The times of the file itself are taken as they are.
     const exact = (time: string) => (document.format === 'ass' ? time.replace(/\d$/, '0') : time);
-    const isBack = times.start === fileTimes.start && times.end === fileTimes.end;
-    const next = isBack ? fileTimes : { start: exact(times.start), end: exact(times.end) };
+    const isBack = times.start === start && times.end === end;
+    const next = isBack ? times : { start: exact(times.start), end: exact(times.end) };
     this.checkTimes(next);
-    const changed: ReviewCue = { ...rest, ...next, ...(!isBack && { fileTimes }) };
-    this.setTimeline(inOrder(cues, changed, document.format));
+    this.setTimeline(inOrder(cues, withTimes(cue, next), document.format));
   }
 
   /** Brings times the user changed over from work on the same file that is thrown away. Returns how many. */

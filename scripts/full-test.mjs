@@ -246,7 +246,7 @@ function uiOf(page) {
     },
     async edit(id, text) {
       await this.act(id, 'Edit');
-      await row(id).getByRole('textbox').fill(text);
+      await row(id).locator('textarea').fill(text);
       await button(/^Save/, row(id)).click();
     },
     async closeMenu() {
@@ -1059,7 +1059,7 @@ describe('Editor: reviewing', () => {
     await ui.edit(2, 'she said it');
     await until('the edit', async () => (await ai.texts({ from: 2, to: 2 }))[0] === 'she said it');
     await ui.row(5).dblclick({ position: { x: 200, y: 32 } });
-    await ui.row(5).getByRole('textbox').fill('not kept');
+    await ui.row(5).locator('textarea').fill('not kept');
     await page.keyboard.press('Escape');
     assert.equal((await ai.texts({ from: 5, to: 5 }))[0], 'five');
     await ui.act(5, 'Edit');
@@ -1071,7 +1071,7 @@ describe('Editor: reviewing', () => {
     await page.keyboard.press('ArrowDown');
     await until('the focus', () => ui.row(2).evaluate((item) => item.contains(document.activeElement)));
     await page.keyboard.press('e');
-    await ui.row(2).getByRole('textbox').fill('by key');
+    await ui.row(2).locator('textarea').fill('by key');
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
     await until('the edit by key', async () => (await ai.texts({ from: 2, to: 2 }))[0] === 'by key');
   });
@@ -1112,7 +1112,7 @@ describe('Editor: reviewing', () => {
     await until('the key', async () => (await waiting()).length === 1);
     assert.match((await ai.texts({ from: 3, to: 3 }))[0], /^too [AB]$/);
     await ui.button('Edit this wording', ui.row(4)).first().click();
-    await ui.row(4).getByRole('textbox').fill('my own');
+    await ui.row(4).locator('textarea').fill('my own');
     await ui.button(/^Save/, ui.row(4)).click();
     await until('the wording', async () => (await ai.texts({ from: 4, to: 4 }))[0] === 'my own');
     assert.deepEqual(await waiting(), []);
@@ -1165,45 +1165,62 @@ describe('Editor: reviewing', () => {
       .click();
     await until('all lines', async () => (await ai.state()).selectedIds.length === 6);
   });
-  it('changes the times of a line, keeps them on leaving, and goes back to those of the file', async () => {
+  it('changes the times of a line where its text is edited, and goes back to those of the file', async () => {
     const { ai, page, ui, file } = await start();
-    const times = async (id) => (await ai.call('get_lines', { from: id, to: id })).lines[0].time;
-    const before = await times(2);
-    const open = (id) => ui.row(id).locator('[data-times]').click();
+    const lineOf = async (id) => (await ai.call('get_lines', { from: id, to: id })).lines[0];
+    const times = async (id) => (await lineOf(id)).time;
+    const before = await lineOf(2);
     const field = (id, name) => ui.row(id).getByLabel(name, { exact: true });
 
-    await open(2);
+    // Only the pencil opens them.
+    await ui
+      .row(2)
+      .getByText(/00:00:02,000 →/)
+      .click();
+    assert.equal(await field(2, 'Start').count(), 0);
+    await ui.act(2, 'Edit');
     await field(2, 'End').fill('nonsense');
     await ui
       .row(2)
       .getByText(/Times are written like/)
       .waitFor();
-    assert.ok(await ui.button('Save', ui.row(2)).isDisabled());
+    assert.ok(await ui.button(/^Save/, ui.row(2)).isDisabled());
     await field(2, 'End').press('Escape');
     await field(2, 'End').waitFor({ state: 'detached' });
-    assert.equal(await times(2), before);
+    assert.equal(await times(2), before.time);
 
-    await open(2);
+    await ui.act(2, 'Edit');
     await field(2, 'Start').fill(stamp(2.3));
     await field(2, 'Start').press('ArrowUp');
     await field(2, 'End').fill(stamp(3.5));
     await field(2, 'End').press('Enter');
     await until('the times', async () => (await times(2)) === `${stamp(2.4)} --> ${stamp(3.5)}`);
     assert.match(await ui.row(2).innerText(), /00:00:02,400 → 00:00:03,500/);
+    // The text was left alone, and counts as such.
+    assert.equal((await lineOf(2)).userEdited, before.userEdited);
 
-    // The next line keeps the times when the user goes elsewhere.
-    await open(5);
+    // Text and times go together, also when the user goes on to another line or saves the file.
+    await ui.act(5, 'Edit');
     await field(5, 'End').fill(stamp(9.5));
-    await open(6);
+    await ui.row(5).locator('textarea').fill('both');
+    await ui.act(6, 'Edit');
     await until('the other line', async () => (await times(5)).endsWith(stamp(9.5)));
-    await field(6, 'Start').press('Escape');
-
+    assert.equal((await ai.texts({ from: 5, to: 5 }))[0], 'both');
+    await field(6, 'End').fill(stamp(12.5));
     await ui.save();
     const saved = readdirSync(path.dirname(file)).find((name) => name !== 'talk.srt');
-    assert.ok(read(path.join(path.dirname(file), saved)).includes(`${stamp(2.4)} --> ${stamp(3.5)}`));
+    const content = read(path.join(path.dirname(file), saved));
+    for (const [from, to] of [
+      [2.4, 3.5],
+      [8, 9.5],
+      [10, 12.5],
+    ])
+      assert.ok(content.includes(`${stamp(from)} --> ${stamp(to)}`), content);
 
-    await ui.button('Use the times of the file #2').click();
-    await until('the times of the file', async () => (await times(2)) === before);
+    await ui.act(2, 'Edit');
+    await ui.button('Use the times of the file', ui.row(2)).click();
+    await ui.button(/^Save/, ui.row(2)).click();
+    await until('the times of the file', async () => (await times(2)) === before.time);
     assert.deepEqual(page.problems, []);
   });
   it('adds a line, changes it and takes it out', async () => {
@@ -1641,8 +1658,9 @@ describe('Editor: video', () => {
       const { ai, page, ui, window, time } = await start();
       const times = async () => (await ai.call('get_lines', { from: 4, to: 4 })).lines[0].time;
       await ui.button('Show video').click();
-      await ui.row(4).locator('[data-times]').click();
+      await ui.act(4, 'Edit');
       const field = (name) => ui.row(4).getByLabel(name, { exact: true });
+      await field('Start').click();
       await until('the picture', async () => Math.abs((await time()) - 5) < 0.05);
       const box = await field('Start').boundingBox();
       const y = box.y + box.height / 2;
@@ -1660,7 +1678,7 @@ describe('Editor: video', () => {
       await page.mouse.click(dot.x - 6, dot.y + dot.height / 2);
       await until('the end', async () => (await field('End').inputValue()).startsWith('00:00:05,'));
       const end = await field('End').inputValue();
-      await ui.button('Save', ui.row(4)).click();
+      await ui.button(/^Save/, ui.row(4)).click();
       await until('the times', async () => (await times()) === `${stamp(4.7)} --> ${end}`);
       assert.deepEqual(page.problems, []);
     },
@@ -1787,14 +1805,14 @@ describe('Editor: browsers, language and connection', () => {
     await ui.edit(1, 'ONE');
     await ui.button('Select line #2').click();
     await ui.act(3, 'Edit');
-    await ui.row(3).getByRole('textbox').fill('half typ');
+    await ui.row(3).locator('textarea').fill('half typ');
     const count = openedLinks().length;
     await ui.button('Move to external browser').click();
     await until('the link', () => openedLinks().length > count);
     const outside = await newPage();
     await outside.goto(openedLinks().at(-1));
     const there = uiOf(outside);
-    await until('the typing', async () => (await there.row(3).getByRole('textbox').inputValue()) === 'half typ');
+    await until('the typing', async () => (await there.row(3).locator('textarea').inputValue()) === 'half typ');
     await outside.getByText(/1 selected/).waitFor();
     assert.match(await there.row(1).innerText(), /ONE/);
     await page.getByText(/now in the external browser/).waitFor();

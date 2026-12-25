@@ -245,7 +245,6 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
   return (
     <section
       ref={windowRef}
-      data-video-window
       aria-label={text.video}
       hidden={!isOpen}
       style={

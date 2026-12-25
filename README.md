@@ -110,7 +110,7 @@ When speech recognition missed a sentence, add a line in the editor and take its
 
 ### Adjusting times
 
-Click the time of a line to change when it starts and ends: drag it left or right, use `↑` `↓`, or take the position of the video. The times of the file are kept, and one click goes back to them.
+Press the pencil button on a line to change when it starts and ends, together with its text: drag a time left or right, use `↑` `↓`, or take the position of the video. The times of the file are kept, and one click goes back to them.
 
 ### Names and terms
 

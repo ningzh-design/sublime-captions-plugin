@@ -1,10 +1,13 @@
 import type { Cue } from '../domain/subtitle/model';
-import { seconds } from '../src/changes';
+import { seconds, type Times } from '../src/changes';
 
 /** The time of a line as subtitle files write it. */
 const TIME = /^\d{2,}:[0-5]\d:[0-5]\d,\d{3}$/;
 
 export const isTime = (value: string) => TIME.test(value);
+
+/** Whether a line can be shown from the one to the other. */
+export const isSpan = ({ start, end }: Times) => isTime(start) && isTime(end) && seconds(end) > seconds(start);
 
 /** Seconds as `00:01:02,500`. */
 export function formatTime(value: number): string {

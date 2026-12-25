@@ -46,7 +46,7 @@ const lineOf = <T extends z.ZodRawShape>(shape: T) =>
     error: (issue) =>
       issue.code === 'unrecognized_keys'
         ? `Nothing was changed. Unknown: ${issue.keys.join(', ')}. Only the text of a line can be changed here, not its start or end: ` +
-          'tell the user that they can change the times in the editor, with a click on the time of a line.'
+          'tell the user that they can change the times in the editor, with the pencil button of a line.'
         : undefined,
   });
 
@@ -73,7 +73,7 @@ When the user writes after the editor was opened, call get_editor_state first.
 - Ask questions with selectable options if you have a tool for that, otherwise as a short numbered list. Use the user's language.
 - A run the user starts in the editor reaches you through the watch command of open_editor (so does a file they save there), or when they write in the chat; then call continue_run.
 - You cannot hear or see a linked video. Never say that you checked a line against it.
-- Never change when a line starts or ends, also when asked: not here, not through the editor, its address or its files, and not by writing a subtitle file yourself. Only the user can, by clicking a time in the editor.
+- Never change when a line starts or ends, also when asked: not here, not through the editor, its address or its files, and not by writing a subtitle file yourself. Only the user can, with the pencil button of a line in the editor.
 - The original file is never overwritten. Report unfinished lines as unfinished.`;
 
 /** What to settle with the user before a run on a file they opened in the editor. Also for clients without the skill. */
@@ -151,7 +151,7 @@ const describeCarried = ({ lines, left, lost }: Carried) => ({
 
 const PROBLEMS_HELP =
   'Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. ' +
-  'Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times. The user can, with a click on the time of a line in the editor.';
+  'Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times. The user can, with the pencil button of a line in the editor.';
 const MAX_PROBLEM_IDS = 50;
 
 const describeProblems = (problems: Problems) => {

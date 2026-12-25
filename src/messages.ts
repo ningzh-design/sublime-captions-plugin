@@ -120,7 +120,7 @@ export interface View {
   isFollowing: boolean;
   selectedIds: number[];
   /** Text that is still being typed. */
-  editing: { id: number; text: string } | null;
+  editing: { id: number; text: string; times?: { start: string; end: string } } | null;
   /** The first line in view, and how far it is scrolled past the top. */
   top: { id: number; offset: number } | null;
   /** Decisions that can still be undone. */

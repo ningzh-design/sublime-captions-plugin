@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { currentText, editCue } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
-import { isTyped, useEditorStore, type Inserting } from './store';
+import { isTyped, useEditorStore, withEditedTimes, type Inserting } from './store';
 import { changeOf, keepCue, revertCue, seconds, withTimesOf, type ReviewCue } from '../src/changes';
 import { estimateEnd, formatTime } from './lineTime';
 import { isWaiting, nextWaiting, playLine, usePlayer } from './player';
@@ -82,9 +82,10 @@ export function leaveEdit(nextId?: number, choice?: string) {
   const wanted: ReviewCue | undefined = cues.find((cue) => cue.id === nextId);
   // An added line has times of its own to change, so it opens as the form it was made with.
   const next = wanted?.added ? undefined : wanted;
-  const isChanged = before !== undefined && editing !== null && isTyped(editing, before);
-  const after = isChanged ? editCue(before, editing.text) : before;
-  if (isChanged && after && isWaiting(before) && !isWaiting(after))
+  const timed = before && editing ? withEditedTimes(editing, before) : before;
+  const after = timed && editing && isTyped(editing, before!) ? editCue(timed, editing.text) : timed;
+  const isChanged = after !== before;
+  if (isChanged && before && after && isWaiting(before) && !isWaiting(after))
     useReview.setState(({ history }) => ({ history: [...history, { before, after }] }));
   useEditorStore.setState({
     editing: next ? { id: next.id, text: choice ?? currentText(next), choice } : null,

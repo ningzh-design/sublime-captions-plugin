@@ -34713,6 +34713,11 @@ var Draft = class _Draft {
 };
 
 // src/changes.ts
+function withTimes(cue, { start, end }) {
+  const { fileTimes = { start: cue.start, end: cue.end }, ...rest } = cue;
+  const isBack = start === fileTimes.start && end === fileTimes.end;
+  return { ...rest, start, end, ...!isBack && { fileTimes } };
+}
 function withTimesOf(cue, edited) {
   const { fileTimes: _before, ...rest } = edited;
   return { ...rest, start: cue.start, end: cue.end, ...cue.fileTimes && { fileTimes: cue.fileTimes } };
@@ -35958,13 +35963,12 @@ var CaptionSession = class {
     if (!cue) throw new Error(`Unknown line ids: ${id}`);
     if (cue.added) throw new Error(`Line ${id} was added, and is changed with its text.`);
     this.checkTimes(times);
-    const { fileTimes = { start: cue.start, end: cue.end }, ...rest } = cue;
+    const { start, end } = cue.fileTimes ?? cue;
     const exact = (time3) => document.format === "ass" ? time3.replace(/\d$/, "0") : time3;
-    const isBack = times.start === fileTimes.start && times.end === fileTimes.end;
-    const next = isBack ? fileTimes : { start: exact(times.start), end: exact(times.end) };
+    const isBack = times.start === start && times.end === end;
+    const next = isBack ? times : { start: exact(times.start), end: exact(times.end) };
     this.checkTimes(next);
-    const changed = { ...rest, ...next, ...!isBack && { fileTimes } };
-    this.setTimeline(inOrder(cues, changed, document.format));
+    this.setTimeline(inOrder(cues, withTimes(cue, next), document.format));
   }
   /** Brings times the user changed over from work on the same file that is thrown away. Returns how many. */
   keepTimes(cues) {
@@ -45433,7 +45437,7 @@ var check2 = external_exports.object({
   "Only when it is unclear what was said or meant: marks the line for the user in the editor. Not for style or tone."
 );
 var lineOf = (shape) => external_exports.strictObject(shape, {
-  error: (issue2) => issue2.code === "unrecognized_keys" ? `Nothing was changed. Unknown: ${issue2.keys.join(", ")}. Only the text of a line can be changed here, not its start or end: tell the user that they can change the times in the editor, with a click on the time of a line.` : void 0
+  error: (issue2) => issue2.code === "unrecognized_keys" ? `Nothing was changed. Unknown: ${issue2.keys.join(", ")}. Only the text of a line can be changed here, not its start or end: tell the user that they can change the times in the editor, with the pencil button of a line.` : void 0
 });
 var LENGTH_NOTES = {
   fits: "fits the subtitles",
@@ -45453,7 +45457,7 @@ When the user writes after the editor was opened, call get_editor_state first.
 - Ask questions with selectable options if you have a tool for that, otherwise as a short numbered list. Use the user's language.
 - A run the user starts in the editor reaches you through the watch command of open_editor (so does a file they save there), or when they write in the chat; then call continue_run.
 - You cannot hear or see a linked video. Never say that you checked a line against it.
-- Never change when a line starts or ends, also when asked: not here, not through the editor, its address or its files, and not by writing a subtitle file yourself. Only the user can, by clicking a time in the editor.
+- Never change when a line starts or ends, also when asked: not here, not through the editor, its address or its files, and not by writing a subtitle file yourself. Only the user can, with the pencil button of a line in the editor.
 - The original file is never overwritten. Report unfinished lines as unfinished.`;
 var ASK = [
   "The user can choose all of this in the editor and press Start there. If they say in the chat what to do, start_run takes everything they left out from panel, so do not ask about it. Ask only if they want to settle it in the chat.",
@@ -45492,7 +45496,7 @@ var describeCarried = ({ lines, left, lost }) => ({
   },
   carriedOverHelp: CARRIED_HELP
 });
-var PROBLEMS_HELP = "Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times. The user can, with a click on the time of a line in the editor.";
+var PROBLEMS_HELP = "Lines viewers may stumble over: fast has more text than can be read in the time, overlap starts while an earlier line is still shown, short is shown for less than half a second, empty has no text. Mention them in a few words with the numbers. Do not change them unless the user wants it: you can shorten or delete lines, but not change times. The user can, with the pencil button of a line in the editor.";
 var MAX_PROBLEM_IDS = 50;
 var describeProblems = (problems) => {
   const found = PROBLEM_KINDS.filter((kind) => problems[kind]);

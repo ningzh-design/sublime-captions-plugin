@@ -29,6 +29,13 @@ export interface Times {
 /** `fileTimes` are those of the file, for a line whose times the user changed. */
 export type ReviewCue = Cue & { check?: Check; added?: Added; fileTimes?: Times };
 
+/** A line with other times. Those of the file are kept, to go back to. */
+export function withTimes(cue: ReviewCue, { start, end }: Times): ReviewCue {
+  const { fileTimes = { start: cue.start, end: cue.end }, ...rest } = cue;
+  const isBack = start === fileTimes.start && end === fileTimes.end;
+  return { ...rest, start, end, ...(!isBack && { fileTimes }) };
+}
+
 /** `edited` with the times `cue` has now. */
 export function withTimesOf(cue: ReviewCue, edited: ReviewCue): ReviewCue {
   const { fileTimes: _before, ...rest } = edited;

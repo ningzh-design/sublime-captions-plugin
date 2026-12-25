@@ -49,7 +49,7 @@ The user can add a line that the file misses: with the “＋” on a line, the 
 
 ## Changing times
 
-A click on the time of a line opens its start and end. The user can drag them left or right, type, use the arrow keys (0.1 s, with Shift 1 s) or take the time the video is at. Enter or a click elsewhere keeps them, Esc does not. Changed times are green, with a button beside them that goes back to the times of the file. In ASS files they are rounded down to hundredths. `get_lines` shows the changed times. There is no way to shift all lines at once.
+The pencil button of a line (key E) opens its start and end above its text; a click on the time itself does nothing. The user can drag them left or right, type, use the arrow keys (0.1 s, with Shift 1 s) or take the time the video is at. They are saved and cancelled together with the text. Changed times are green in the list; while the line is edited, a button beside them goes back to the times of the file. In ASS files they are rounded down to hundredths. `get_lines` shows the changed times. There is no way to shift all lines at once.
 
 ## Video
 

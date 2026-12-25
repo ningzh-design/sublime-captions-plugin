@@ -135,7 +135,7 @@ export function useTimeFields({ start, end, change, isChecked = true, describedB
     onDragStart: (event) => event.preventDefault(),
   });
 
-  const input = (field: TimeField, onKeyDown: React.KeyboardEventHandler<HTMLInputElement>, autoFocus = false) => {
+  const input = (field: TimeField, onKeyDown: React.KeyboardEventHandler<HTMLInputElement>) => {
     const value = values[field];
     const isWrong = isChecked && (!isTime(value) || (field === 'end' && !isOrdered));
     const showValue = () => isTime(value) && show(seconds(value));
@@ -151,9 +151,6 @@ export function useTimeFields({ start, end, change, isChecked = true, describedB
         aria-invalid={isWrong || undefined}
         aria-describedby={describedBy}
         title={text.timeHint}
-        // Focus follows the user's explicit "change the times" action.
-        // eslint-disable-next-line jsx-a11y/no-autofocus
-        autoFocus={autoFocus}
         onChange={(event) => change({ [field]: event.target.value })}
         onKeyDown={onKeyDown}
         onFocus={showValue}
@@ -189,13 +186,17 @@ export function useTimeFields({ start, end, change, isChecked = true, describedB
     );
   };
 
-  const fields = (onKeyDown: React.KeyboardEventHandler<HTMLInputElement>, autoFocus?: TimeField) => (
-    <span className="flex items-center gap-1 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-      {input('start', onKeyDown, autoFocus === 'start')}
-      {nowButton('start')}
-      <span aria-hidden="true">→</span>
-      {input('end', onKeyDown, autoFocus === 'end')}
-      {nowButton('end')}
+  const fields = (onKeyDown: React.KeyboardEventHandler<HTMLInputElement>) => (
+    <span className="flex flex-wrap items-center gap-1 text-slate-500 dark:text-slate-400 whitespace-nowrap">
+      <span className="flex items-center gap-1">
+        {input('start', onKeyDown)}
+        {nowButton('start')}
+        <span aria-hidden="true">→</span>
+      </span>
+      <span className="flex items-center gap-1">
+        {input('end', onKeyDown)}
+        {nowButton('end')}
+      </span>
     </span>
   );
 
