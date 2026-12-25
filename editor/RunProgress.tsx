@@ -215,7 +215,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           aria-expanded={isOpen}
           title={isUnfinished ? `${label} · ${processed}` : text.startTitle}
           onClick={toggle}
-          className={`h-9 ${isUnfinished ? 'pl-2' : 'pl-3.5'} min-w-0 overflow-hidden flex-grow flex items-center gap-1.5 rounded-full font-medium hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors pr-2 ${isOpen ? 'bg-slate-100 dark:bg-slate-600' : ''}`}
+          // The text and its arrow stay together in the middle, also when the text is shorter than the button is wide.
+          className={`h-9 ${isUnfinished ? 'px-2' : 'px-3'} min-w-0 overflow-hidden flex-grow flex items-center justify-center gap-1.5 rounded-full font-medium hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors ${isOpen ? 'bg-slate-100 dark:bg-slate-600' : ''}`}
         >
           {/* Only for a run that is on or was stopped: a full ring from the last one would say that the file is done. */}
           {isUnfinished && (
@@ -250,7 +251,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           <span className="min-w-0 overflow-hidden">{name}</span>
           <ChevronDownIcon
             aria-hidden="true"
-            className={`w-3 h-3 ml-auto flex-shrink-0 opacity-80 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
+            className={`w-3 h-3 flex-shrink-0 opacity-80 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
           />
         </button>
         {onFollow && (
@@ -264,13 +265,13 @@ export const RunProgress: React.FC<RunProgressProps> = ({
             <ArrowDownIcon className="mx-auto w-3.5 h-3.5" />
           </button>
         )}
-        {/* One button for all, so the keyboard focus stays on it. */}
+        {/* One button for all, so the keyboard focus stays on it. It fills the round end of the shape. */}
         <button
           type="button"
           disabled={!online}
           onClick={act}
           title={actionLabel}
-          className={`flex-shrink-0 mr-1.5 w-6 h-6 flex items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
+          className={`flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
             isRunning
               ? 'bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50'
               : // Lighter than the save button, which is the main one.
@@ -279,9 +280,9 @@ export const RunProgress: React.FC<RunProgressProps> = ({
         >
           {/* An arrow, not a triangle: that one plays the video. */}
           {isRunning ? (
-            <span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm bg-red-500 dark:bg-red-400" />
+            <span aria-hidden="true" className="w-3 h-3 rounded-sm bg-red-500 dark:bg-red-400" />
           ) : (
-            <ArrowRightIcon className="w-3.5 h-3.5" />
+            <ArrowRightIcon className="w-4 h-4" />
           )}
           <span className="sr-only">{actionLabel}</span>
         </button>

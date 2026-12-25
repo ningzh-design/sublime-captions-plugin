@@ -952,11 +952,11 @@ describe('Local server', () => {
 });
 
 describe('Editor: runs', () => {
-  const start = async (lines, options = {}) => {
+  const start = async (lines, { locale = 'en-US', ...options } = {}) => {
     const ai = await startAi(options);
     const file = write(newFolder(), 'talk.srt', srt(lines));
     await ai.call('open_subtitles', { path: file });
-    const page = await openEditor(ai);
+    const page = await openEditor(ai, { locale });
     await page.ui.row(1).waitFor();
     return { ai, page, ui: page.ui, file };
   };
@@ -1014,6 +1014,61 @@ describe('Editor: runs', () => {
     await until('the translation', async () => /一/.test(await ui.row(1).innerText()));
     await ui.openRunMenu();
     await page.getByText(/Starts again from the original text/).waitFor();
+  });
+  it('keeps the text of its button and the arrow together in the middle, however long the text is', async () => {
+    const check = async (page, name) => {
+      const trigger = page.locator('header button[aria-haspopup="dialog"][aria-expanded]').last();
+      for (const width of [1280, 900, 600, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        await until('the width', () => page.evaluate(() => !document.querySelector('header [data-resizing]')));
+        // The arrow turns when the menu closes.
+        await until('the arrow', () => trigger.evaluate((item) => !item.lastElementChild.getAnimations().length));
+        const at = await trigger.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const label = element.querySelector(':scope > span');
+          const arrow = element.lastElementChild.getBoundingClientRect();
+          const text = label.getBoundingClientRect();
+          return {
+            left: element.firstElementChild.getBoundingClientRect().left - box.left,
+            right: box.right - arrow.right,
+            gap: arrow.left - text.right,
+            isCut: label.scrollWidth > label.clientWidth + 1,
+            // How far the round button at the end is from the edges of the shape around it.
+            end: (() => {
+              const [round, shape] = [
+                element.parentElement.querySelector(':scope > button:last-of-type'),
+                element.parentElement,
+              ].map((item) => item.getBoundingClientRect());
+              return [
+                round.top - shape.top,
+                shape.bottom - round.bottom,
+                shape.right - round.right,
+                round.width - shape.height,
+              ];
+            })(),
+          };
+        });
+        const about = `${name}, ${width} wide: ${JSON.stringify(at)}`;
+        assert.ok(Math.abs(at.left - at.right) <= 1 && at.left >= 7.5, about);
+        assert.ok(Math.abs(at.gap - 6) <= 1 && !at.isCut, about);
+        assert.ok(
+          at.end.every((distance) => Math.abs(distance) < 0.5),
+          about,
+        );
+      }
+    };
+    await Promise.all(
+      ['en-US', 'zh-CN', 'fr-FR'].map(async (locale) => {
+        const { ai, page } = await start(['one', 'two'], { locale });
+        assert.equal((await page.evaluate(() => document.documentElement.lang)).slice(0, 2), locale.slice(0, 2));
+        await page.keyboard.press('Escape');
+        await check(page, `${locale}, proofread`);
+        await ai.call('start_run', { mode: 'translate', target_language: 'de' });
+        await page.locator('header [role="progressbar"]').waitFor({ state: 'attached' });
+        await check(page, `${locale}, translating`);
+        assert.deepEqual(page.problems, []);
+      }),
+    );
   });
   it('asks for instructions in a form of the chat', async () => {
     const asked = [];
