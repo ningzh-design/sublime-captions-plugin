@@ -21,6 +21,8 @@ export default tseslint.config(
   },
   { files: ['**/*.tsx'], ...jsxA11y.flatConfigs.recommended },
   { files: ['src/**/*.ts', 'scripts/**/*.mjs', '*.config.mjs'], languageOptions: { globals: globals.node } },
+  // Parts of this script run in the page it tests.
+  { files: ['scripts/full-test.mjs'], languageOptions: { globals: globals.browser } },
   { files: ['tailwind.config.js'], languageOptions: { sourceType: 'commonjs', globals: globals.node } },
   prettier,
 );

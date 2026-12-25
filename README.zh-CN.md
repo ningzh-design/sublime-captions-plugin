@@ -204,7 +204,7 @@ npm run build
 claude --plugin-dir plugin
 ```
 
-`npm run check` 依次运行 lint、格式检查、类型检查、测试和构建。版本号写在 `package.json`、`src/index.ts` 和三份清单里，有测试核对是否一致。改了 `src/` 或 `editor/` 以后，重新构建并把 `plugin/dist` 一起提交。
+`npm run check` 依次运行 lint、格式检查、类型检查、测试和构建。`npm run test:full` 用真实的 MCP 客户端和浏览器测试构建好的插件，只在临时文件夹里进行；需要 Google Chrome，带视频的测试还需要 ffmpeg。版本号写在 `package.json`、`src/index.ts` 和三份清单里，有测试核对是否一致。改了 `src/` 或 `editor/` 以后，重新构建并把 `plugin/dist` 一起提交。
 
 ## 支持
 

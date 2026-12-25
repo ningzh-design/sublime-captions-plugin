@@ -204,7 +204,7 @@ npm run build
 claude --plugin-dir plugin
 ```
 
-`npm run check` runs lint, formatting, types, tests and the build. The version stands in `package.json`, `src/index.ts` and three manifests; a test compares them. After changing `src/` or `editor/`, rebuild and commit `plugin/dist` too.
+`npm run check` runs lint, formatting, types, tests and the build. `npm run test:full` tests the built plugin through a real MCP client and a real browser, in a temporary folder; it needs Google Chrome, and ffmpeg for the tests with a video. The version stands in `package.json`, `src/index.ts` and three manifests; a test compares them. After changing `src/` or `editor/`, rebuild and commit `plugin/dist` too.
 
 ## Support
 

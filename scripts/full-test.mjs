@@ -1,0 +1,1716 @@
+/**
+ * Tests the built plugin the way it is used: a real MCP client plays the AI, and a real browser plays the user.
+ *
+ *   npm run test:full                     everything
+ *   npm run test:full -- editor video     only groups whose name contains one of these words
+ *   npm run test:full -- --headed         shows the browser
+ *   npm run test:full -- --shots=folder   keeps a picture of the page where a test failed
+ *
+ * It works in a temporary folder with data of its own. Your drafts, glossaries, settings and browser are not touched.
+ * It needs Google Chrome or the Chromium of Playwright. Without ffmpeg, the tests with a video are skipped.
+ */
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { chromium } from 'playwright-core';
+
+const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SERVER = path.join(repository, 'plugin/dist/server.cjs');
+const words = process.argv.slice(2).filter((word) => !word.startsWith('--'));
+const shots = process.argv.find((word) => word.startsWith('--shots='))?.slice('--shots='.length);
+const isHeaded = process.argv.includes('--headed');
+/** Tests that run at the same time. */
+const AT_ONCE = 4;
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'captions-full-test-')));
+/** What each test started, so that tests can run at the same time and each cleans up after itself. */
+const current = new AsyncLocalStorage();
+const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+
+// --- Helpers ---
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(what, check, ms = 10_000) {
+  const end = Date.now() + ms;
+  let last;
+  for (;;) {
+    try {
+      const value = await check();
+      if (value) return value;
+      last = undefined;
+    } catch (error) {
+      last = error;
+    }
+    if (Date.now() > end) throw new Error(`Waited in vain: ${what}${last ? ` (${last.message.split('\n')[0]})` : ''}`);
+    await wait(60);
+  }
+}
+
+let folders = 0;
+function newFolder() {
+  const folder = path.join(root, `f${++folders}`, 'show');
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+const write = (folder, name, content) => {
+  const file = path.join(folder, name);
+  writeFileSync(file, content);
+  return file;
+};
+const read = (file) => readFileSync(file, 'utf8');
+
+const stamp = (seconds, mark = ',') => {
+  const ms = Math.round(seconds * 1000);
+  const pad = (value, length = 2) => String(value).padStart(length, '0');
+  return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}${mark}${pad(ms % 1000, 3)}`;
+};
+/** Lines of `length` seconds one after another, or `[start, end, text]`. */
+const srt = (lines, { from = 0, length = 2 } = {}) =>
+  lines
+    .map((line, index) => {
+      const [start, end, text] = Array.isArray(line)
+        ? line
+        : [from + index * length, from + (index + 1) * length, line];
+      return `${index + 1}\n${stamp(start)} --> ${stamp(end)}\n${text}\n`;
+    })
+    .join('\n');
+
+const ASS = `[Script Info]
+; A comment that has to stay
+Title: Sample
+ScriptType: v4.00+
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour
+Style: Default,Arial,48,&H00FFFFFF
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Comment: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,not a line
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\i1}Helo{\\i0} world, again
+Dialogue: 0,0:00:03.00,0:00:05.00,Default,,0,0,0,,{\\p1}m 0 0 l 100 0 100 100{\\p0}
+Dialogue: 0,0:00:05.00,0:00:07.00,Default,,0,0,0,,Second\\Nline
+`;
+
+/** Programs that open something on the user's screen are replaced, and say what they were asked to open. */
+const bin = path.join(root, 'bin');
+mkdirSync(bin);
+for (const name of ['open', 'xdg-open']) {
+  writeFileSync(path.join(bin, name), `#!/bin/sh\nprintf '%s\\n' "$1" >> "$CAPTIONS_TEST_OPENED"\n`);
+  chmodSync(path.join(bin, name), 0o755);
+}
+const openedLinks = () => {
+  const { opened } = current.getStore();
+  return existsSync(opened) ? read(opened).trim().split('\n') : [];
+};
+
+/** An AI client with its own server. `data` is shared by the sessions of one user. */
+async function startAi({ data = path.join(root, `data${++folders}`), onAsk } = {}) {
+  const test = current.getStore();
+  const client = new Client(
+    { name: 'full-test', version: '1' },
+    { capabilities: onAsk ? { elicitation: { form: {} } } : {} },
+  );
+  if (onAsk) client.setRequestHandler(ElicitRequestSchema, ({ params }) => onAsk(params));
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [SERVER],
+    env: {
+      ...process.env,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      CAPTIONS_DATA_DIR: data,
+      CAPTIONS_TEST_OPENED: test.opened,
+    },
+    stderr: 'pipe',
+  });
+  const errors = [];
+  transport.stderr?.on('data', (chunk) => errors.push(String(chunk)));
+  await client.connect(transport);
+  const ai = {
+    client,
+    data,
+    errors,
+    async call(name, args = {}) {
+      const result = await client.callTool({ name, arguments: args });
+      const text = result.content[0].text;
+      if (result.isError) throw new Error(text);
+      return JSON.parse(text);
+    },
+    /** Answers batch after batch. `answer` gets a line and returns its text, or a whole result. */
+    async work(first, answer = ({ text }) => text) {
+      let [next, last] = [first, null];
+      while (next) {
+        const lines = next.lines.map((line) => {
+          const result = answer(line);
+          return typeof result === 'string' ? { id: line.id, text: result } : { id: line.id, ...result };
+        });
+        last = await ai.call('submit_lines', { lines });
+        next = last.next;
+      }
+      return last;
+    },
+    async lines(args = {}) {
+      return (await ai.call('get_lines', args)).lines;
+    },
+    async texts(args) {
+      return (await ai.lines(args)).map((line) => line.text ?? line.source);
+    },
+    state: () => ai.call('get_editor_state'),
+    async close() {
+      if (!test.ais.delete(ai)) return;
+      await client.close();
+    },
+  };
+  test.ais.add(ai);
+  return ai;
+}
+
+const refused = (promise, pattern) =>
+  assert.rejects(promise, (error) => {
+    assert.match(error.message, pattern);
+    return true;
+  });
+
+let browser;
+function launch() {
+  const settings = { headless: !isHeaded, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] };
+  // Chrome plays H.264, which Playwright's own Chromium does not.
+  return chromium.launch({ ...settings, channel: 'chrome' }).catch(() => chromium.launch(settings));
+}
+async function newPage({ builtIn = false, ...options } = {}) {
+  browser ??= launch();
+  const context = await (
+    await browser
+  ).newContext({
+    locale: 'en-US',
+    viewport: { width: 1280, height: 860 },
+    ...(builtIn && { userAgent: 'Mozilla/5.0 Claude/1.0 Chrome/150 Safari/537.36' }),
+    ...options,
+  });
+  current.getStore().contexts.push(context);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  page.problems = [];
+  page.on('pageerror', (error) => page.problems.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error' && !/Failed to load resource|net::ERR/.test(message.text()))
+      page.problems.push(message.text());
+  });
+  return page;
+}
+
+/** The editor in a browser, with what the user can do in it. */
+async function openEditor(ai, options = {}) {
+  const { url } = await ai.call('open_editor', { browser: 'built-in' });
+  const page = await newPage({ builtIn: true, ...options });
+  await page.goto(url);
+  return Object.assign(page, { url, ui: uiOf(page) });
+}
+
+function uiOf(page) {
+  const row = (id) => page.locator(`[data-cue-id="${id}"]`);
+  const button = (name, within = page) => within.getByRole('button', { name, exact: typeof name === 'string' });
+  return {
+    row,
+    button,
+    ids: () => page.locator('main [data-cue-id]').evaluateAll((rows) => rows.map((item) => Number(item.dataset.cueId))),
+    /** With a new file the menu for the first run is open, over the lines. */
+    async closeRunMenu() {
+      if (!(await this.panel().isVisible())) return;
+      await page.keyboard.press('Escape');
+      await this.panel().waitFor({ state: 'hidden' });
+    },
+    /** Row actions only show when the row is pointed at. */
+    async act(id, name) {
+      await this.closeRunMenu();
+      await row(id).hover();
+      await button(name, row(id)).click();
+    },
+    async edit(id, text) {
+      await this.act(id, 'Edit');
+      await row(id).getByRole('textbox').fill(text);
+      await button(/^Save/, row(id)).click();
+    },
+    async closeMenu() {
+      await page.keyboard.press('Escape');
+    },
+    /** Picks a view or a kind of change. `segment` is the button that has it. */
+    async filter(segment, item) {
+      const group = page.getByRole('group', { name: 'What the list shows' });
+      const target = group.getByRole('button', { name: segment }).first();
+      if ((await target.getAttribute('aria-pressed')) !== 'true') await target.click();
+      if (!item) return;
+      if ((await target.getAttribute('aria-expanded')) !== 'true') await target.click();
+      await page.getByRole('menuitemradio', { name: item }).click();
+    },
+    panel: () => page.getByRole('radiogroup', { name: 'Let the AI work on the subtitles' }),
+    async openRunMenu() {
+      if (!(await this.panel().isVisible()))
+        await page.locator('header button[aria-haspopup="dialog"][aria-expanded]').last().click();
+      await this.panel().waitFor();
+    },
+    async notice(pattern) {
+      await page.getByText(pattern).first().waitFor();
+    },
+    async save({ format, version, name, folder } = {}) {
+      await button('Save file').click();
+      const dialog = page.getByRole('dialog', { name: 'Save file' });
+      await dialog.waitFor();
+      if (version) await dialog.getByText(version, { exact: true }).click();
+      if (format) await dialog.getByLabel('File format').selectOption(format);
+      if (name) await dialog.getByLabel('File name').fill(name);
+      if (folder) await dialog.getByLabel('Location').fill(folder);
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+    },
+  };
+}
+
+/** The command that wakes the AI client. */
+function watch(command) {
+  const [, script, inbox] = /^node "(.+)" --watch "(.+)"$/.exec(command);
+  const child = spawn(process.execPath, [script, '--watch', inbox], { stdio: ['ignore', 'pipe', 'ignore'] });
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  const ended = new Promise((resolve) => child.on('exit', () => resolve(output)));
+  return {
+    kill: () => child.kill(),
+    message: (ms = 6000) =>
+      Promise.race([
+        ended,
+        wait(ms).then(() => {
+          child.kill();
+          throw new Error('The watch command did not end.');
+        }),
+      ]),
+    isRunning: () => child.exitCode === null,
+  };
+}
+
+const videos = {};
+function video(seconds, { size = '320x180', rate = '25', extension = 'mp4', audioOnly = false } = {}) {
+  const key = [seconds, size, rate, extension, audioOnly].join(' ');
+  if (videos[key]) return videos[key];
+  const file = path.join(root, `video${Object.keys(videos).length}.${extension}`);
+  const picture = ['-f', 'lavfi', '-i', `testsrc=s=${size}:r=${rate}:d=${seconds}`];
+  const sound = ['-f', 'lavfi', '-i', `sine=frequency=440:d=${seconds}`];
+  const codecs = audioOnly ? [] : ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '10'];
+  execFileSync('ffmpeg', ['-loglevel', 'error', ...(audioOnly ? [] : picture), ...sound, ...codecs, file]);
+  return (videos[key] = file);
+}
+const copyVideo = (folder, name, ...args) => write(folder, name, readFileSync(video(...args)));
+
+// --- The tests ---
+
+const tests = [];
+let group = '';
+const describe = (name, define) => {
+  group = name;
+  define();
+};
+const it = (name, run, { needsVideo = false, isAlone = false } = {}) =>
+  tests.push({ group, name, run, needsVideo, isAlone });
+
+describe('Opening files', () => {
+  it('reads SRT with a byte order mark, Windows line ends and several lines of text', async () => {
+    const file = write(newFolder(), 'a.srt', `\ufeff${srt(['one', 'two\nmore'])}`.replace(/\n/g, '\r\n'));
+    const ai = await startAi();
+    const opened = await ai.call('open_subtitles', { path: file });
+    assert.equal(opened.format, 'srt');
+    assert.equal(opened.lines, 2);
+    assert.deepEqual(await ai.texts(), ['one', 'two\nmore']);
+  });
+  it('reads VTT, ASS and SSA, and lists no drawings or comments', async () => {
+    const folder = newFolder();
+    const ai = await startAi();
+    const vtt = write(
+      folder,
+      'a.vtt',
+      'WEBVTT\n\nNOTE hello\n\nid1\n00:01.000 --> 00:02.000 align:start\nHi <i>you</i>\n',
+    );
+    assert.equal((await ai.call('open_subtitles', { path: vtt })).lines, 1);
+    for (const name of ['a.ass', 'a.ssa']) {
+      const opened = await ai.call('open_subtitles', { path: write(folder, name, ASS) });
+      assert.equal(opened.format, 'ass');
+      assert.deepEqual(await ai.texts(), ['Helo world, again', 'Second\nline']);
+    }
+  });
+  it('reads UTF-16 and GB18030 files', async () => {
+    const folder = newFolder();
+    const ai = await startAi();
+    const utf16 = write(folder, 'utf16.srt', Buffer.from(`\ufeff${srt(['你好'])}`, 'utf16le'));
+    await ai.call('open_subtitles', { path: utf16 });
+    assert.deepEqual(await ai.texts(), ['你好']);
+    const [before, after] = srt(['X']).split('X');
+    const gbk = Buffer.concat([Buffer.from(before), Buffer.from('c4e3bac3cac0bde7', 'hex'), Buffer.from(after)]);
+    await ai.call('open_subtitles', { path: write(folder, 'gbk.srt', gbk) });
+    assert.deepEqual(await ai.texts(), ['你好世界']);
+  });
+  it('refuses other files, empty ones, missing ones and very large ones', async () => {
+    const folder = newFolder();
+    const ai = await startAi();
+    await refused(ai.call('open_subtitles', { path: write(folder, 'a.txt', 'hello') }), /subtitle|SRT/i);
+    await refused(ai.call('open_subtitles', { path: write(folder, 'a.srt', 'hello') }), /No subtitles/i);
+    await refused(ai.call('open_subtitles', { path: path.join(folder, 'none.srt') }), /no|not/i);
+    await refused(ai.call('open_subtitles', { path: write(folder, 'big.srt', 'x'.repeat(10_500_000)) }), /10 MB/);
+    await refused(ai.call('start_run', { mode: 'proofread' }), /No subtitle file is open/);
+  });
+  it('opens names with spaces, quotes and Chinese', async () => {
+    const ai = await startAi();
+    const file = write(newFolder(), '第 1 集 “终”.srt', srt(['一']));
+    await ai.call('open_subtitles', { path: file });
+    assert.equal(path.basename((await ai.call('save_subtitles')).path), '第 1 集 “终”_proofread.srt');
+  });
+});
+
+describe('Proofreading', () => {
+  const open = async (lines, options) => {
+    const ai = await startAi();
+    const file = write(newFolder(), 'talk.srt', srt(lines, options));
+    await ai.call('open_subtitles', { path: file });
+    return Object.assign(ai, { file });
+  };
+  it('goes through a long file in batches with context, and does not start finished lines again', async () => {
+    const ai = await open(Array.from({ length: 300 }, (_, i) => `line ${i + 1}`));
+    const run = await ai.call('start_run', { mode: 'proofread' });
+    assert.ok(run.next.lines.length < 300, 'more than one batch');
+    assert.ok(JSON.stringify(run.next.after ?? '').includes('line'), 'the text that follows is given');
+    assert.ok(run.next.rules.length > 5);
+    const seen = [];
+    const last = await ai.work(run.next, ({ id, text }) => (seen.push(id), text.replace('line', 'Line')));
+    assert.deepEqual(
+      seen,
+      Array.from({ length: 300 }, (_, i) => i + 1),
+    );
+    assert.equal(last.remainingInRun, 0);
+    assert.equal((await ai.texts({ from: 300 }))[0], 'Line 300');
+    assert.equal((await ai.call('start_run', { mode: 'proofread' })).next, null);
+  });
+  it('puts the settings into the rules', async () => {
+    const ai = await open(['um one', 'two']);
+    const usual = (await ai.call('start_run', { mode: 'proofread' })).next.rules.join('\n');
+    assert.match(usual, /Remove words that are only fillers/);
+    assert.match(usual, /Remove accidental repetitions/);
+    assert.match(usual, /Profanity stays/);
+    const all = { keep_fillers: true, keep_stutters: true, keep_profanity: false, redo: true };
+    const other = await ai.call('start_run', { mode: 'proofread', ...all });
+    assert.match(other.next.rules.join('\n'), /Filler words stay[\s\S]*Repeated words stay[\s\S]*Soften profanity/);
+    assert.equal(other.settings.keep_fillers, true);
+  });
+  it('keeps, trims or removes punctuation', async () => {
+    const expected = {
+      keep: '好的，我们走。',
+      'remove-trailing': '好的，我们走',
+      'remove-all': '好的 我们走',
+    };
+    for (const [punctuation, text] of Object.entries(expected)) {
+      const ai = await open(['好的，我们走。']);
+      await ai.work((await ai.call('start_run', { mode: 'proofread', punctuation })).next);
+      assert.deepEqual(await ai.texts(), [text], punctuation);
+    }
+  });
+  it('gives terms and notes to every batch, also when they come halfway', async () => {
+    const ai = await open(Array.from({ length: 200 }, (_, i) => `Lee Lay ${i}`));
+    const { next } = await ai.call('start_run', { mode: 'proofread', terms: 'Li Lei', notes: 'casual' });
+    assert.equal(next.terms, 'Li Lei');
+    assert.equal(next.notes, 'casual');
+    const noted = await ai.call('set_notes', { terms: 'Li Lei\nHan Mei', notes: 'formal' });
+    assert.equal(noted.terms, 'Li Lei\nHan Mei');
+    const second = await ai.call('submit_lines', { lines: next.lines.map(({ id, text }) => ({ id, text })) });
+    assert.equal(second.next.terms, 'Li Lei\nHan Mei');
+    assert.equal(second.next.notes, 'formal');
+    const fixed = await ai.call('correct_lines', { lines: [{ id: 1, text: 'Li Lei 0' }] });
+    assert.equal(fixed.corrected, 1);
+    assert.equal((await ai.texts({ to: 1 }))[0], 'Li Lei 0');
+  });
+  it('ignores results nobody waits for, and refuses changed times', async () => {
+    const ai = await open(['one', 'two']);
+    await ai.call('start_run', { mode: 'proofread' });
+    const result = await ai.call('submit_lines', {
+      lines: [
+        { id: 1, text: 'One' },
+        { id: 99, text: 'x' },
+      ],
+    });
+    assert.deepEqual([result.accepted, result.ignored], [1, [99]]);
+    await refused(ai.call('edit_lines', { edits: [{ id: 1, start: '00:00:09,000' }] }), /time|start/i);
+    await refused(ai.call('correct_lines', { lines: [{ id: 1, text: 'x', end: '1' }] }), /time|end/i);
+  });
+  it('works on named lines with wishes of their own, and leaves edited lines alone otherwise', async () => {
+    const ai = await open(['one', 'two', 'three']);
+    await ai.work((await ai.call('start_run', { mode: 'proofread', notes: 'all' })).next);
+    await ai.call('edit_lines', { edits: [{ id: 2, text: 'MINE' }] });
+    const part = await ai.call('start_run', { mode: 'proofread', line_ids: [1], notes: 'short' });
+    assert.deepEqual(
+      part.next.lines.map(({ id }) => id),
+      [1],
+    );
+    assert.equal(part.next.notes, 'all\nshort');
+    await ai.work(part.next, () => 'ONE');
+    const redo = await ai.call('start_run', { mode: 'proofread', redo: true });
+    assert.deepEqual(
+      redo.next.lines.map(({ id }) => id),
+      [1, 3],
+    );
+    assert.equal(redo.next.notes, 'all');
+    assert.deepEqual(
+      redo.next.lines.map(({ text }) => text),
+      ['one', 'three'],
+    );
+    await ai.work(redo.next);
+    assert.deepEqual(await ai.texts(), ['one', 'MINE', 'three']);
+  });
+  it('keeps questions for the user', async () => {
+    const ai = await open(['one', 'two']);
+    const { next } = await ai.call('start_run', { mode: 'proofread' });
+    const last = await ai.work(next, ({ id, text }) =>
+      id === 2 ? { text, check: { reason: 'Two or too?', options: ['too', 'to'] } } : text,
+    );
+    assert.equal(last.changes.check, 1);
+    assert.deepEqual((await ai.state()).waitingForDecision, [2]);
+    assert.deepEqual(
+      (await ai.lines({ mark: 'check' })).map(({ id }) => id),
+      [2],
+    );
+    await ai.call('edit_lines', { edits: [{ id: 2, text: 'too' }] });
+    assert.deepEqual((await ai.state()).waitingForDecision, []);
+  });
+});
+
+describe('Translating', () => {
+  const LANGUAGES = [
+    'zh',
+    'zh-Hant',
+    'en',
+    'ja',
+    'ko',
+    'fr',
+    'de',
+    'es',
+    'pt',
+    'ru',
+    'it',
+    'ar',
+    'hi',
+    'th',
+    'vi',
+    'id',
+  ];
+  const open = async (lines) => {
+    const ai = await startAi();
+    const file = write(newFolder(), 'talk.srt', srt(lines));
+    await ai.call('open_subtitles', { path: file });
+    return Object.assign(ai, { file, folder: path.dirname(file) });
+  };
+  it('asks for a language and knows all of them', async () => {
+    const ai = await open(['one']);
+    await refused(ai.call('start_run', { mode: 'translate' }), /target_language is required/);
+    await refused(ai.call('start_run', { mode: 'translate', target_language: 'xx' }), /target_language|invalid/i);
+    const goals = new Set();
+    for (const language of LANGUAGES) {
+      const { next } = await ai.call('start_run', { mode: 'translate', target_language: language, redo: true });
+      goals.add(next.rules[0]);
+    }
+    assert.equal(goals.size, LANGUAGES.length);
+    assert.ok([...goals].some((goal) => /Traditional/.test(goal)));
+  });
+  it('puts the style into the rules and gives each line a length', async () => {
+    const ai = await open(['one']);
+    for (const style of ['faithful', 'natural', 'localized']) {
+      const { next } = await ai.call('start_run', { mode: 'translate', target_language: 'fr', style, redo: true });
+      assert.match(next.rules.join('\n'), new RegExp(`Style: ${style}`));
+      assert.ok(next.lines[0].max > 0);
+    }
+  });
+  it('takes no empty translation', async () => {
+    const ai = await open(['one', 'two']);
+    await ai.call('start_run', { mode: 'translate', target_language: 'fr' });
+    const result = await ai.call('submit_lines', {
+      lines: [
+        { id: 1, text: ' ' },
+        { id: 2, text: 'deux' },
+      ],
+    });
+    assert.deepEqual([result.accepted, result.rejectedEmpty, result.remainingInRun], [1, [1], 1]);
+  });
+  it('proofreads before and after, and saves every version', async () => {
+    const ai = await open(['helo\nthere', 'two']);
+    await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ({ text }) =>
+      text.replace('helo', 'hello'),
+    );
+    const run = await ai.call('start_run', { mode: 'translate', target_language: 'zh' });
+    assert.equal(run.next.lines[0].text, 'hello\nthere', 'translates the proofread text');
+    await ai.work(run.next, ({ id }) => ['你好', '二'][id - 1]);
+    const again = await ai.call('start_run', { mode: 'proofread' });
+    assert.equal(again.next.lines[0].text, '你好', 'proofreads the translation');
+    await ai.work(again.next, ({ text }) => text.replace('你好', '您好'));
+
+    const saved = async (version) => {
+      const { path: file } = await ai.call('save_subtitles', version ? { version } : {});
+      return [path.basename(file), read(file).split('\n').slice(2, 4)];
+    };
+    assert.deepEqual(await saved(), ['talk_ZH.srt', ['您好', '']]);
+    assert.deepEqual(await saved('translation-first'), ['talk_ZH-original.srt', ['您好', 'hello there']]);
+    assert.deepEqual(await saved('original-first'), ['talk_original-ZH.srt', ['hello there', '您好']]);
+    assert.deepEqual(await saved('original'), ['talk_original.srt', ['hello', 'there']]);
+    assert.deepEqual(await saved('unproofread'), ['talk_ZH_unproofread.srt', ['你好', '']]);
+  });
+});
+
+describe('Reading and editing lines', () => {
+  it('finds lines by number, text, mark, problem and what the user did', async () => {
+    const ai = await startAi();
+    const long = '这一行的字数实在太多观众根本没有办法在这么短的时间里面全部读完';
+    const lines = [
+      [0, 2, 'helo, um'],
+      [2, 4, 'two'],
+      [4, 5, long],
+      [4.5, 6, 'overlap'],
+      [6, 6.2, 'blink'],
+      [7, 9, 'last'],
+    ];
+    await ai.call('open_subtitles', { path: write(newFolder(), 'a.srt', srt(lines)) });
+    const last = await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ({ id, text }) =>
+      id === 1 ? 'hello,' : text,
+    );
+    assert.deepEqual(Object.keys(last.problems).sort(), ['fast', 'overlap', 'short']);
+    await ai.call('edit_lines', {
+      edits: [
+        { id: 2, text: 'TWO' },
+        { id: 6, deleted: true },
+      ],
+    });
+    const ids = async (args) => (await ai.lines(args)).map(({ id }) => id);
+    assert.deepEqual(await ids({ from: 2, to: 3 }), [2, 3]);
+    assert.deepEqual(await ids({ search: 'HELO' }), [1]);
+    assert.deepEqual(await ids({ filter: 'changed' }), [1, 2, 6]);
+    assert.deepEqual(await ids({ filter: 'user_edited' }), [2]);
+    assert.deepEqual(await ids({ mark: 'deleted' }), [6]);
+    assert.deepEqual(await ids({ mark: 'wording' }), [1]);
+    assert.deepEqual(await ids({ problem: 'fast' }), [3]);
+    assert.deepEqual(await ids({ problem: 'overlap' }), [4]);
+    assert.deepEqual(await ids({ problem: 'short' }), [5]);
+    await ai.call('edit_lines', {
+      edits: [
+        { id: 6, deleted: false },
+        { id: 5, text: '' },
+      ],
+    });
+    assert.deepEqual(await ids({ problem: 'empty' }), [5]);
+    assert.deepEqual(await ids({ mark: 'deleted' }), []);
+  });
+  it('gives long files in parts', async () => {
+    const ai = await startAi();
+    const file = write(newFolder(), 'a.srt', srt(Array.from({ length: 1000 }, (_, i) => `n${i + 1}`)));
+    await ai.call('open_subtitles', { path: file });
+    const seen = [];
+    let from = 1;
+    while (from) {
+      const part = await ai.call('get_lines', { from });
+      assert.equal(part.total, 1000 - from + 1);
+      seen.push(...part.lines.map(({ id }) => id));
+      from = part.nextFrom;
+    }
+    assert.equal(new Set(seen).size, 1000);
+  });
+});
+
+describe('Saving', () => {
+  const open = async (name, content) => {
+    const ai = await startAi();
+    const file = write(newFolder(), name, content);
+    await ai.call('open_subtitles', { path: file });
+    return Object.assign(ai, { file, folder: path.dirname(file) });
+  };
+  it('writes a new file, replaces only its own and never the original', async () => {
+    const content = srt(['one', 'two']);
+    const ai = await open('a.srt', content);
+    write(ai.folder, 'a_proofread.srt', 'of someone else');
+    await ai.call('edit_lines', { edits: [{ id: 1, text: 'ONE' }] });
+    assert.equal((await ai.state()).unsavedChanges, true);
+    const first = await ai.call('save_subtitles');
+    assert.notEqual(path.basename(first.path), 'a_proofread.srt');
+    assert.equal(read(first.path), content.replace('one', 'ONE'));
+    assert.equal((await ai.state()).unsavedChanges, false);
+    await ai.call('edit_lines', { edits: [{ id: 2, deleted: true }] });
+    assert.equal((await ai.call('save_subtitles')).path, first.path);
+    assert.equal(read(first.path), srt(['ONE']));
+    assert.equal(read(path.join(ai.folder, 'a_proofread.srt')), 'of someone else');
+    assert.equal(read(ai.file), content);
+    await refused(ai.call('save_subtitles', { path: ai.file, overwrite: true }), /original|source/i);
+  });
+  it('saves at a path, and asks before it replaces a file', async () => {
+    const ai = await open('a.srt', srt(['one']));
+    const target = path.join(ai.folder, 'out.srt');
+    assert.equal((await ai.call('save_subtitles', { path: target })).path, target);
+    const other = write(ai.folder, 'other.srt', 'x');
+    await refused(ai.call('save_subtitles', { path: other }), /exist|overwrite/i);
+    await ai.call('save_subtitles', { path: other, overwrite: true });
+    assert.equal(read(other), srt(['one']));
+    await refused(ai.call('save_subtitles', { path: path.join(ai.folder, 'no/such/a.srt') }), /folder|directory/i);
+  });
+  it('converts between SRT and VTT, and from ASS', async () => {
+    const ai = await open('a.srt', srt(['a < b & <i>c</i>']));
+    const vtt = await ai.call('save_subtitles', { format: 'vtt' });
+    assert.match(read(vtt.path), /^WEBVTT\n\n[\s\S]*00:00:00\.000 --> 00:00:02\.000\na &lt; b &amp; <i>c<\/i>/);
+    assert.ok(vtt.unsavedChanges === undefined || /extra file/.test(vtt.unsavedChanges));
+    await refused(ai.call('save_subtitles', { format: 'ass' }), /only ASS/);
+    await ai.call('open_subtitles', { path: vtt.path });
+    const back = await ai.call('save_subtitles', { format: 'srt' });
+    assert.equal(read(back.path), srt(['a < b & <i>c</i>']));
+    await ai.call('open_subtitles', { path: write(ai.folder, 'b.ass', ASS) });
+    assert.match(
+      read((await ai.call('save_subtitles', { format: 'srt' })).path),
+      /00:00:05,000 --> 00:00:07,000\nSecond\nline/,
+    );
+  });
+  it('keeps everything else of VTT and ASS files', async () => {
+    const vtt = 'WEBVTT - title\n\nSTYLE\n::cue { color: red }\n\n1\n00:00:01.000 --> 00:00:02.000 align:start\nHelo\n';
+    const ai = await open('a.vtt', vtt);
+    await ai.call('edit_lines', { edits: [{ id: 1, text: 'Hello' }] });
+    assert.equal(read((await ai.call('save_subtitles')).path).trim(), vtt.replace('Helo', 'Hello').trim());
+    await ai.call('open_subtitles', { path: write(ai.folder, 'b.ass', ASS) });
+    await ai.call('edit_lines', { edits: [{ id: 1, text: 'Hello world, again' }] });
+    const saved = await ai.call('save_subtitles');
+    assert.equal(path.extname(saved.path), '.ass');
+    assert.equal(read(saved.path), ASS.replace('Helo', 'Hello'));
+    await ai.call('edit_lines', { edits: [{ id: 1, text: 'Something else' }] });
+    assert.match((await ai.call('save_subtitles')).warnings.join(), /style tags were removed.*1/);
+  });
+  it('names lines viewers may stumble over, and says what is unfinished', async () => {
+    const ai = await open(
+      'a.srt',
+      srt([
+        [0, 0.2, 'a'],
+        [0.1, 2, 'b'],
+      ]),
+    );
+    await ai.call('start_run', { mode: 'proofread' });
+    const saved = await ai.call('save_subtitles');
+    assert.deepEqual(Object.keys(saved.problems).sort(), ['overlap', 'short']);
+    assert.equal(saved.unfinishedLines, 2);
+  });
+  it('writes a valid Final Cut Pro project', async () => {
+    const ai = await open(
+      'a.srt',
+      srt([
+        [0, 2, 'A & <b>B</b>'],
+        [1, 3, '第二\n行'],
+        [3, 4, 'c'],
+      ]),
+    );
+    const saved = await ai.call('save_subtitles', { format: 'fcpxml' });
+    assert.match(saved.howToUse, /Final Cut Pro/);
+    assert.match(saved.frame, /1920x1080, 30 fps/);
+    assert.ok(saved.frameNote);
+    const xml = read(saved.path);
+    assert.equal(xml.match(/<title /g).length, 3);
+    assert.match(xml, />A &amp; B</);
+    const dtd =
+      '/Applications/Final Cut Pro.app/Contents/Frameworks/Interchange.framework/Versions/A/Resources/FCPXMLv1_10.dtd';
+    if (!existsSync(dtd)) return 'Final Cut Pro is not here, so its own definition of the format was not used';
+    const copy = write(ai.folder, 'fcp.dtd', readFileSync(dtd));
+    const check = spawnSync('xmllint', ['--noout', '--dtdvalid', copy, saved.path], { encoding: 'utf8' });
+    assert.equal(check.status, 0, check.stderr);
+  });
+  it('writes an After Effects script that any system can read', async () => {
+    const ai = await open('a.srt', srt(['你好\n“世界”', 'b']));
+    const saved = await ai.call('save_subtitles', { format: 'jsx' });
+    assert.match(saved.howToUse, /After Effects/);
+    assert.match(read(saved.path), /^[\n\x20-\x7e]*$/);
+    assert.match(read(saved.path), /\[0, 2, "\\u4f60\\u597d\\r/);
+    new Function(read(saved.path));
+  });
+});
+
+describe('Drafts and new exports', () => {
+  it('has the unsaved work after a restart, until a fresh start is asked for', async () => {
+    const data = path.join(root, `data${++folders}`);
+    const file = write(newFolder(), 'a.srt', srt(['one', 'two']));
+    const first = await startAi({ data });
+    await first.call('open_subtitles', { path: file });
+    await first.call('set_notes', { terms: 'Ann' });
+    await first.call('edit_lines', { edits: [{ id: 1, text: 'ONE' }] });
+    await wait(1500);
+    await first.close();
+    const second = await startAi({ data });
+    const opened = await second.call('open_subtitles', { path: file });
+    assert.deepEqual([opened.resumedUnsavedWork, opened.changedLines], [true, 1]);
+    assert.equal((await second.state()).terms, 'Ann');
+    assert.equal((await second.call('open_subtitles', { path: file, fresh: true })).resumedUnsavedWork, false);
+    assert.deepEqual(await second.texts(), ['one', 'two']);
+  });
+  it('goes on with a run that was cut off', async () => {
+    const data = path.join(root, `data${++folders}`);
+    const file = write(newFolder(), 'a.srt', srt(Array.from({ length: 200 }, (_, i) => `l${i}`)));
+    const first = await startAi({ data });
+    await first.call('open_subtitles', { path: file });
+    const { next } = await first.call('start_run', { mode: 'proofread' });
+    await first.call('submit_lines', { lines: next.lines.map(({ id, text }) => ({ id, text })) });
+    await first.close();
+    const second = await startAi({ data });
+    await second.call('open_subtitles', { path: file });
+    const again = await second.call('start_run', { mode: 'proofread' });
+    assert.equal(again.next.lines[0].id, next.lines.at(-1).id + 1);
+  });
+  it('carries the work over to a new export', async () => {
+    const ai = await startAi();
+    const folder = newFolder();
+    const file = write(folder, 'a.srt', srt(['wun', 'two', 'three', 'four']));
+    await ai.call('open_subtitles', { path: file });
+    await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ({ text }) => text.replace('wun', 'one'));
+    await ai.call('edit_lines', { edits: [{ id: 4, text: 'MINE' }] });
+    await ai.call('save_subtitles');
+    writeFileSync(file, srt(['wun', 'new', 'two', 'three'], { from: 5 }));
+    assert.ok((await ai.state()).sourceChanged);
+    assert.ok((await ai.call('save_subtitles')).sourceChanged);
+    const { carriedOver } = await ai.call('open_subtitles', { path: file });
+    assert.deepEqual([carriedOver.lines, carriedOver.left, carriedOver.lost[0].text], [3, 1, 'MINE']);
+    const lines = await ai.lines();
+    assert.deepEqual(
+      lines.map((line) => line.text ?? line.source),
+      ['one', 'new', 'two', 'three'],
+    );
+    assert.match(lines[0].time, /^00:00:05,000/);
+    const run = await ai.call('start_run', { mode: 'proofread' });
+    assert.deepEqual(
+      run.next.lines.map(({ text }) => text),
+      ['new'],
+    );
+  });
+  it('finds the earlier work under another name only when told', async () => {
+    const ai = await startAi();
+    const folder = newFolder();
+    const old = write(folder, 'a.srt', srt(['one', 'two']));
+    await ai.call('open_subtitles', { path: old });
+    await ai.call('edit_lines', { edits: [{ id: 1, text: 'ONE' }] });
+    const next = write(folder, 'b.srt', srt(['one', 'two'], { from: 3 }));
+    const opened = await ai.call('open_subtitles', { path: next, work_from: old });
+    assert.equal(opened.carriedOver.lines, 1);
+    const other = write(folder, 'c.srt', srt(['x', 'y']));
+    assert.ok((await ai.call('open_subtitles', { path: other, work_from: old })).workFromNote);
+  });
+});
+
+describe('Glossary', () => {
+  it('goes along to other files in the folder and by name to other folders', async () => {
+    const data = path.join(root, `data${++folders}`);
+    const [folder, elsewhere] = [newFolder(), newFolder()];
+    const first = await startAi({ data });
+    await first.call('open_subtitles', { path: write(folder, '1.srt', srt(['one'])) });
+    const made = await first.call('glossary', { name: 'Show', add: 'Li Lei\nHan Mei' });
+    assert.deepEqual(made.glossary.terms, ['Li Lei', 'Han Mei']);
+    await first.close();
+
+    const ai = await startAi({ data });
+    mkdirSync(path.join(folder, 'inside'));
+    const opened = await ai.call('open_subtitles', { path: write(folder, 'inside/2.srt', srt(['two'])) });
+    assert.equal(opened.glossary.name, 'Show');
+    assert.equal((await ai.call('start_run', { mode: 'proofread' })).next.terms, 'Li Lei\nHan Mei');
+    const other = await ai.call('open_subtitles', { path: write(elsewhere, '3.srt', srt(['three'])) });
+    assert.deepEqual([other.glossary, other.otherGlossaries], [undefined, ['Show']]);
+    await ai.call('glossary', { name: 'show' });
+    assert.equal((await ai.state()).terms, 'Li Lei\nHan Mei');
+    await ai.call('glossary', { remove: 'Li Lei', add: 'Lucy' });
+    assert.equal((await ai.state()).terms, 'Han Mei\nLucy');
+    assert.equal((await ai.call('glossary')).glossary.name, 'Show');
+    assert.equal((await ai.call('glossary', { remove: 'Han Mei\nLucy' })).glossary, null);
+  });
+});
+
+describe('Linking a video', () => {
+  const lines = ['one', 'two', 'three', 'four'];
+  it(
+    'links the one with the same name, and lists others with what their length says',
+    async () => {
+      const folder = newFolder();
+      const ai = await startAi();
+      copyVideo(folder, 'a.mp4', 8);
+      copyVideo(folder, 'raw.mp4', 60);
+      const file = write(folder, 'a.srt', srt(lines));
+      assert.equal((await ai.call('open_subtitles', { path: file })).video, path.join(folder, 'a.mp4'));
+      const opened = await ai.call('open_subtitles', { path: write(folder, 'b.srt', srt(lines)) });
+      assert.equal(opened.video, null);
+      assert.deepEqual(
+        opened.videoCandidates.map((item) => [path.basename(item.path), item.seconds]),
+        [
+          ['a.mp4', 8],
+          ['raw.mp4', 60],
+        ],
+      );
+      const linked = await ai.call('link_video', { path: path.join(folder, 'raw.mp4') });
+      assert.match(linked.length, /long|raw/i);
+      await refused(ai.call('link_video', { path: file }), /not a supported/);
+      await refused(ai.call('link_video', { path: path.join(folder, 'no.mp4') }), /no|not/i);
+    },
+    { needsVideo: true },
+  );
+  it(
+    'takes sound alone',
+    async () => {
+      const folder = newFolder();
+      const ai = await startAi();
+      copyVideo(folder, 'a.m4a', 8, { extension: 'm4a', audioOnly: true });
+      assert.match((await ai.call('open_subtitles', { path: write(folder, 'a.srt', srt(lines)) })).video, /a\.m4a$/);
+    },
+    { needsVideo: true },
+  );
+  it(
+    'reads size and frame rate for Final Cut Pro',
+    async () => {
+      const folder = newFolder();
+      const ai = await startAi();
+      copyVideo(folder, 'a.mp4', 8, { size: '180x320', rate: '30000/1001' });
+      await ai.call('open_subtitles', { path: write(folder, 'a.srt', srt(lines)) });
+      const saved = await ai.call('save_subtitles', { format: 'fcpxml' });
+      assert.deepEqual([saved.frame, saved.frameNote], ['180x320, 29.97 fps', undefined]);
+    },
+    { needsVideo: true },
+  );
+});
+
+describe('Local server', () => {
+  const request = (url, options = {}) =>
+    new Promise((resolve, reject) => {
+      const { method = 'GET', headers = {}, body } = options;
+      const call = http.request(url, { method, headers }, (response) => {
+        let text = '';
+        response.on('data', (chunk) => (text += chunk));
+        response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, text }));
+      });
+      call.on('error', reject);
+      call.end(body);
+    });
+  it('lets nobody in without the key, and no other website', async () => {
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(newFolder(), 'a.srt', srt(['secret'])) });
+    const { url } = await ai.call('open_editor', { browser: 'built-in' });
+    const { origin, host } = new URL(url);
+    assert.match(origin, /^http:\/\/127\.0\.0\.1:/);
+    assert.equal((await request(origin)).status, 401);
+    assert.equal((await request(`${origin}/api/events`)).status, 401);
+    assert.equal((await request(`${origin}/?key=wrong`)).status, 401);
+    const entry = await request(url);
+    assert.equal(entry.status, 303);
+    assert.match(entry.headers['set-cookie'][0], /HttpOnly; SameSite=Strict/);
+    const cookie = entry.headers['set-cookie'][0].split(';')[0];
+    const page = await request(origin, { headers: { cookie } });
+    assert.equal(page.status, 200);
+    assert.match(page.headers['content-security-policy'], /default-src 'self'/);
+    assert.equal((await request(origin, { headers: { cookie, host: 'evil.example' } })).status, 403);
+    assert.equal((await request(origin, { headers: { cookie, origin: 'https://evil.example' } })).status, 403);
+    assert.equal((await request(`${origin}/..%2f..%2fserver.cjs`, { headers: { cookie } })).status, 404);
+    assert.equal(
+      (await request(`${origin}/api/start`, { method: 'POST', headers: { cookie, host }, body: '{}' })).status,
+      400,
+    );
+  });
+  it('gives two AI sessions an editor each', async () => {
+    const data = path.join(root, `data${++folders}`);
+    const [one, two] = [await startAi({ data }), await startAi({ data })];
+    const first = (await one.call('open_editor', { browser: 'built-in' })).url;
+    const second = (await two.call('open_editor', { browser: 'built-in' })).url;
+    assert.notEqual(new URL(first).port, new URL(second).port);
+  });
+});
+
+describe('Editor: runs', () => {
+  const start = async (lines, options = {}) => {
+    const ai = await startAi(options);
+    const file = write(newFolder(), 'talk.srt', srt(lines));
+    await ai.call('open_subtitles', { path: file });
+    const page = await openEditor(ai);
+    await page.ui.row(1).waitFor();
+    return { ai, page, ui: page.ui, file };
+  };
+  it('starts a run with the chosen settings, wakes the AI and shows results as they come', async () => {
+    const { ai, page, ui } = await start(['helo.', 'two.']);
+    const { watch: command } = await ai.call('open_editor');
+    const watcher = watch(command);
+    await wait(700);
+    await ui.panel().waitFor();
+    await page.getByLabel(/^Punctuation/).selectOption('remove-trailing');
+    await page.getByText('Remove filler words').click();
+    await page.getByText('Soften profanity').click();
+    await ui.button('Start proofreading').click();
+    assert.match(await watcher.message(), /continue_run/);
+    await page
+      .getByText(/The AI has been told|Waiting for/)
+      .first()
+      .waitFor();
+    await until('the request', async () => (await ai.state()).continueAsked);
+    const run = await ai.call('continue_run');
+    assert.equal(run.settings.punctuation, 'remove-trailing');
+    assert.deepEqual([run.settings.keep_fillers, run.settings.keep_profanity], [true, false]);
+    await page.getByText('Proofreading', { exact: true }).first().waitFor();
+    await ai.work(run.next, ({ text }) => text.replace('helo', 'hello'));
+    await until('the result', async () => /hello/.test(await ui.row(1).innerText()));
+    assert.deepEqual(await ai.texts(), ['hello', 'two']);
+    await until('the count', async () => /2 \/ 2/.test(await page.locator('header').innerText()));
+  });
+  it('stops and goes on', async () => {
+    const { ai, page, ui } = await start(Array.from({ length: 200 }, (_, i) => `l${i}`));
+    const first = await ai.call('start_run', { mode: 'proofread' });
+    const asIs = ({ id, text }) => ({ id, text });
+    const { next } = await ai.call('submit_lines', { lines: first.next.lines.map(asIs) });
+    await ui.button('Stop').click();
+    await until('the stop', async () => (await ai.state()).stoppedByUser);
+    const late = await ai.call('submit_lines', { lines: next.lines.map(asIs) });
+    assert.ok(late.stoppedByUser);
+    assert.equal(late.next, null);
+    await page.getByText(/stopped at #/).waitFor();
+    await ui.button('Continue').click();
+    await until('the request', async () => (await ai.state()).continueAsked);
+    const again = await ai.call('continue_run');
+    assert.ok(again.remainingInRun > 0 && again.next.lines.length > 0);
+  });
+  it('starts a translation from its menu', async () => {
+    const { ai, page, ui } = await start(['one']);
+    await ui.panel().getByText('Translate').click();
+    await page.getByLabel('Target language').selectOption({ label: '繁體中文' });
+    await page.getByLabel('Translation style').selectOption({ label: 'Localized' });
+    await ui.button('Start translating').click();
+    await until('the request', async () => (await ai.state()).continueAsked);
+    const run = await ai.call('continue_run');
+    assert.match(run.next.rules.join('\n'), /Traditional[\s\S]*Style: localized/);
+    await ai.work(run.next, () => '一');
+    await until('the translation', async () => /一/.test(await ui.row(1).innerText()));
+    await ui.openRunMenu();
+    await page.getByText(/Starts again from the original text/).waitFor();
+  });
+  it('asks for instructions in a form of the chat', async () => {
+    const asked = [];
+    const onAsk = (params) => {
+      asked.push(params);
+      const [instructions, then] = Object.keys(params.requestedSchema.properties);
+      const choice = params.requestedSchema.properties[then];
+      const values = choice.enum ?? choice.oneOf?.map((item) => item.const);
+      return { action: 'accept', content: { [instructions]: 'Write Li Lei', [then]: values[0] } };
+    };
+    const { ai, page } = await start(['one'], { onAsk });
+    await page.getByText('Custom instructions').click();
+    await until('the form', () => asked.length === 1);
+    assert.match(asked[0].message, /instruction/);
+    await until('the start', async () => (await ai.state()).continueAsked);
+    const { next } = await ai.call('continue_run');
+    assert.match(`${next.terms}\n${next.notes}`, /Write Li Lei/);
+  });
+  it('sends the user to the chat when the client has no form, and shows what was said there', async () => {
+    const { ai, page, ui } = await start(['one']);
+    await page.getByText('Custom instructions are optional. Say them in the chat.').waitFor();
+    await ai.call('set_notes', { terms: 'Li Lei', notes: 'casual' });
+    await ui.panel().waitFor();
+    for (const known of ['Li Lei', 'casual']) await page.locator('header').getByText(known).waitFor();
+    await page
+      .locator('header')
+      .getByRole('button', { name: /^Remove: / })
+      .first()
+      .click();
+    await until('the terms to go', async () => !(await ai.state()).terms);
+    assert.equal((await ai.state()).notes, 'casual');
+  });
+});
+
+describe('Editor: reviewing', () => {
+  const LINES = ['helo um there', 'he said it', 'too', 'four', 'five', 'six.'];
+  const RESULTS = { 1: 'hello there', 6: 'six' };
+  const start = async () => {
+    const ai = await startAi();
+    const file = write(newFolder(), 'talk.srt', srt(LINES));
+    await ai.call('open_subtitles', { path: file });
+    await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ({ id, text }) =>
+      id === 3 || id === 4
+        ? { text, check: { reason: `Why ${id}?`, options: [`${text} A`, `${text} B`] } }
+        : (RESULTS[id] ?? text),
+    );
+    const page = await openEditor(ai);
+    await page.ui.row(1).waitFor();
+    return { ai, page, ui: page.ui, file };
+  };
+  it('marks what changed and undoes and reapplies one line', async () => {
+    const { ai, ui } = await start();
+    assert.ok((await ui.row(1).locator('del').count()) > 0);
+    assert.ok((await ui.row(1).locator('ins').count()) > 0);
+    await ui.act(1, 'Use the original');
+    await until('the original', async () => (await ai.texts({ to: 1 }))[0] === LINES[0]);
+    await ui.act(1, 'Restore');
+    await until('the result', async () => (await ai.texts({ to: 1 }))[0] === RESULTS[1]);
+  });
+  it('edits, deletes and restores lines, also by keyboard', async () => {
+    const { ai, page, ui } = await start();
+    await ui.edit(2, 'she said it');
+    await until('the edit', async () => (await ai.texts({ from: 2, to: 2 }))[0] === 'she said it');
+    await ui.row(5).dblclick({ position: { x: 200, y: 32 } });
+    await ui.row(5).getByRole('textbox').fill('not kept');
+    await page.keyboard.press('Escape');
+    assert.equal((await ai.texts({ from: 5, to: 5 }))[0], 'five');
+    await ui.act(5, 'Edit');
+    await ui.button('Delete line', ui.row(5)).click();
+    await until('the deletion', async () => (await ai.state()).deleted.includes(5));
+    await ui.act(5, 'Restore');
+    await until('the line', async () => !(await ai.state()).deleted.includes(5));
+    await ui.button(/Select line #1$/).focus();
+    await page.keyboard.press('ArrowDown');
+    await until('the focus', () => ui.row(2).evaluate((item) => item.contains(document.activeElement)));
+    await page.keyboard.press('e');
+    await ui.row(2).getByRole('textbox').fill('by key');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+    await until('the edit by key', async () => (await ai.texts({ from: 2, to: 2 }))[0] === 'by key');
+  });
+  it('shows one kind of change, and undoes and reapplies all of it', async () => {
+    const { ai, page, ui } = await start();
+    await ui.filter(/^Changed/);
+    assert.deepEqual(await ui.ids(), [1, 6]);
+    await ui.filter(/^Changed/, /^Punctuation/);
+    assert.deepEqual(await ui.ids(), [6]);
+    await ui.button('Undo these 1').click();
+    await until('the undo', async () => (await ai.texts({ from: 6 }))[0] === 'six.');
+    await ui.button('Apply these 1 again').click();
+    await until('the redo', async () => (await ai.texts({ from: 6 }))[0] === 'six');
+    await ui.button('Undo these 1').click();
+    await ui.filter(/^Punctuation/, /^Undone/);
+    assert.deepEqual(await ui.ids(), [6]);
+    await page
+      .getByRole('group', { name: 'What the list shows' })
+      .getByRole('button', { name: 'All', exact: true })
+      .click();
+    assert.equal((await ui.ids()).length, 6);
+  });
+  it('settles open questions with a click, a key, an own wording, and takes them back', async () => {
+    const { ai, page, ui } = await start();
+    const waiting = async () => (await ai.state()).waitingForDecision;
+    await ui.filter(/^Needs review/);
+    assert.deepEqual(await ui.ids(), [3, 4]);
+    const shown = await ui.row(3).innerText();
+    assert.match(shown, /Why 3\?/);
+    assert.match(shown, /he said it/, 'the line before');
+    await ui.row(3).locator('[data-choice]').filter({ hasText: 'A' }).first().click();
+    await until('the click', async () => (await ai.texts({ from: 3, to: 3 }))[0] === 'too A');
+    assert.deepEqual(await waiting(), [4]);
+    await ui.button('Undo last').click();
+    await until('the undo', async () => (await waiting()).length === 2);
+    await ui.row(3).locator('button').first().focus();
+    await page.keyboard.press('2');
+    await until('the key', async () => (await waiting()).length === 1);
+    assert.match((await ai.texts({ from: 3, to: 3 }))[0], /^too [AB]$/);
+    await ui.button('Edit this wording', ui.row(4)).first().click();
+    await ui.row(4).getByRole('textbox').fill('my own');
+    await ui.button(/^Save/, ui.row(4)).click();
+    await until('the wording', async () => (await ai.texts({ from: 4, to: 4 }))[0] === 'my own');
+    assert.deepEqual(await waiting(), []);
+    await page.getByText('Nothing left to review.').waitFor();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+    await until('the undo by key', async () => (await waiting()).length === 1);
+  });
+  it('searches by text, number and time', async () => {
+    const { page, ui } = await start();
+    await ui.button('Search').click();
+    const field = page.getByPlaceholder(/Search by text/);
+    for (const [query, ids] of [
+      ['HELLO', [1]],
+      ['helo', [1]],
+      ['#4', [4]],
+      ['00:00:08', [5]],
+      ['nothing', []],
+    ]) {
+      await field.fill(query);
+      await until(`the lines for ${query}`, async () => JSON.stringify(await ui.ids()) === JSON.stringify(ids));
+    }
+    await page.getByText('No matching lines.').waitFor();
+  });
+  it('shows the result and the original alone', async () => {
+    const { page, ui } = await start();
+    await ui.edit(5, '');
+    await ui.act(6, 'Edit');
+    await ui.button('Delete line', ui.row(6)).click();
+    await ui.filter('All', 'Result');
+    await page.getByText(/As it will be saved: 5 lines/).waitFor();
+    await ui.row(1).getByText('hello there').waitFor();
+    await ui.filter('Result', 'Original');
+    await page.getByText(/The text of the subtitle file: 6 lines/).waitFor();
+    await ui.row(1).getByText('helo um there').waitFor();
+  });
+  it('tells the AI which lines are selected', async () => {
+    const { ai, page, ui } = await start();
+    await ui.button('Select line #2').click();
+    await ui.button('Select line #4').click();
+    await page.getByText(/2 selected/).waitFor();
+    await until('the selection', async () => (await ai.state()).selectedIds.join() === '2,4');
+    assert.deepEqual(
+      (await ai.state()).selected.map(({ id }) => id),
+      [2, 4],
+    );
+    await ui.button('Clear selection').click();
+    await page
+      .locator('label')
+      .filter({ has: page.getByRole('checkbox', { name: 'All' }) })
+      .click();
+    await until('all lines', async () => (await ai.state()).selectedIds.length === 6);
+  });
+  it('adds a line, changes it and takes it out', async () => {
+    const { ai, page, ui } = await start();
+    await ui.act(2, 'Add a line below');
+    const form = page.locator('[data-insert-row]');
+    await form.getByPlaceholder('What the file misses here').fill('missed');
+    assert.equal(await form.getByLabel('Start', { exact: true }).inputValue(), stamp(4));
+    await form.getByLabel('End', { exact: true }).fill('nonsense');
+    await form.getByText(/Times are written like/).waitFor();
+    await form.getByLabel('End', { exact: true }).fill(stamp(3));
+    await form.getByText(/has to end after it starts/).waitFor();
+    await form.getByLabel('End', { exact: true }).fill(stamp(5));
+    await form.getByText(/shares time with a line/).waitFor();
+    await ui.button(/^Add/, form).click();
+    const added = await until('the line', async () => (await ai.lines({ search: 'missed' }))[0]);
+    // Line 3 starts at the same time, and what was added goes after it.
+    await until('its place', async () => (await ui.ids()).join() === `1,2,3,${added.id},4,5,6`);
+    const { path: saved } = await ai.call('save_subtitles');
+    assert.match(read(saved), /\n4\n00:00:04,000 --> 00:00:05,000\nmissed\n\n5\n/);
+    await ui.act(added.id, 'Edit');
+    await form.getByPlaceholder('What the file misses here').fill('found');
+    await ui.button(/^Save/, form).click();
+    await until('the change', async () => (await ai.lines({ search: 'found' })).length === 1);
+    await ui.act(added.id, 'Remove this line');
+    await until('the removal', async () => (await ai.lines()).length === 6);
+    await wait(100);
+    await ui.button('Select line #2').focus();
+    // Closed again, the form gives the keyboard to the line above it.
+    for (const [key, start, above] of [
+      ['i', 4, 2],
+      ['Shift+I', 1.5, 1],
+    ]) {
+      await page.keyboard.press(key);
+      assert.equal(await form.getByLabel('Start', { exact: true }).inputValue(), stamp(start), key);
+      await page.keyboard.press('Escape');
+      await form.waitFor({ state: 'hidden' });
+      await until('the focus', () => ui.row(above).evaluate((item) => item.contains(document.activeElement)));
+    }
+  });
+  it('has no errors in the console, also on a phone width', async () => {
+    const { page, ui } = await start();
+    await page.setViewportSize({ width: 375, height: 760 });
+    await ui.filter(/^Needs review/);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(width <= 375, `the page is ${width} wide`);
+    for (const name of ['Save file', 'Open subtitles', 'Search', 'Link video'])
+      assert.ok(await ui.button(name).first().isVisible(), name);
+    assert.deepEqual(page.problems, []);
+  });
+});
+
+describe('Editor: files', () => {
+  it('starts without a file, and opens one from the disk', async () => {
+    const ai = await startAi();
+    const { watch: command } = await ai.call('open_editor', { browser: 'built-in' });
+    const page = await openEditor(ai);
+    const watcher = watch(command);
+    await page.getByText(/No subtitle file is open/).waitFor();
+    assert.equal((await ai.state()).file, null);
+    await page
+      .locator('input[type=file][accept*=".srt"]')
+      .first()
+      .setInputFiles({ name: 'mine.srt', mimeType: '', buffer: Buffer.from(srt(['one', 'two'])) });
+    await page.ui.row(1).waitFor();
+    const state = await ai.state();
+    assert.match(state.file, /mine\.srt$/);
+    assert.ok(state.openedByUser && state.ask);
+    watcher.kill();
+  });
+  it('takes subtitles that are dropped on the page', async () => {
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(newFolder(), 'a.srt', srt(['one'])) });
+    const page = await openEditor(ai);
+    await page.ui.row(1).waitFor();
+    const dropped = await page.evaluateHandle(
+      (content) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([content], 'dropped.srt'));
+        return transfer;
+      },
+      srt(['x', 'y', 'z']),
+    );
+    for (const type of ['dragenter', 'dragover', 'drop'])
+      await page.locator('main').dispatchEvent(type, { dataTransfer: dropped });
+    await page.ui.row(3).waitFor();
+    assert.match((await ai.state()).file, /dropped\.srt$/);
+  });
+  it('switches between the files of the folder and keeps the work of each', async () => {
+    const folder = newFolder();
+    const ai = await startAi();
+    write(folder, 'b.srt', srt(['bee']));
+    await ai.call('open_subtitles', { path: write(folder, 'a.srt', srt(['one'])) });
+    const page = await openEditor(ai);
+    await page.ui.edit(1, 'ONE');
+    const choose = async (name) => {
+      await page.ui.button('Open subtitles').click();
+      await page.getByRole('menuitemradio').filter({ hasText: name }).click();
+    };
+    await choose('b.srt');
+    await until('the other file', async () => /bee/.test(await page.ui.row(1).innerText()));
+    await choose('a.srt');
+    await until('the work', async () => /ONE/.test(await page.ui.row(1).innerText()));
+    assert.match(await page.title(), /^a\.srt/);
+  });
+  it('says what is wrong with a file', async () => {
+    const ai = await startAi();
+    const page = await openEditor(ai);
+    await page.getByText(/No subtitle file is open/).waitFor();
+    await page
+      .locator('input[type=file][accept*=".srt"]')
+      .first()
+      .setInputFiles({ name: 'bad.srt', mimeType: '', buffer: Buffer.from('nothing') });
+    await page.getByText(/No subtitles were found in the file/).waitFor();
+  });
+  it('marks a file that was exported again and carries the work over', async () => {
+    const ai = await startAi();
+    const file = write(newFolder(), 'a.srt', srt(['one', 'two', 'three']));
+    await ai.call('open_subtitles', { path: file });
+    const page = await openEditor(ai);
+    await page.ui.edit(1, 'ONE');
+    await page.ui.edit(3, 'MINE');
+    writeFileSync(file, srt(['one', 'new', 'two'], { from: 4 }));
+    await page.ui.button('Open subtitles').click();
+    await page.getByText(/Exported again/).click();
+    await page.getByText(/keep the earlier work: 1.*still to be processed: 2|keep the earlier work: 1/).waitFor();
+    await page.getByText(/not in the new file: 1 \(#3 MINE\)/).waitFor();
+    await until('the first line', async () => /00:00:04,000[\s\S]*ONE/.test(await page.ui.row(1).innerText()));
+    assert.ok((await ai.state()).carriedOver);
+  });
+  it('saves with name, folder, format and version, and tells the AI', async () => {
+    const folder = newFolder();
+    const target = path.join(folder, 'out');
+    mkdirSync(target);
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(folder, 'a.srt', srt(['one', [2, 2.2, 'two']])) });
+    await ai.work(
+      (await ai.call('start_run', { mode: 'translate', target_language: 'fr' })).next,
+      ({ id }) => ['un', 'deux'][id - 1],
+    );
+    const page = await openEditor(ai);
+    await page.ui.row(1).waitFor();
+    const { watch: command } = await ai.call('open_editor');
+    const watcher = watch(command);
+    await page.ui.save({ format: 'vtt', version: 'Bilingual, original on top', name: 'both', folder: target });
+    assert.match(read(path.join(target, 'both.vtt')), /WEBVTT[\s\S]*one\nun/);
+    assert.match(await watcher.message(), /user saved .*both\.vtt/);
+    await page.ui.save({ format: 'srt', version: 'Translation only' });
+    await page
+      .getByText(/Saved to .*a_FR\.srt/)
+      .waitFor()
+      .catch(() => page.getByText(/Saved to/).waitFor());
+    await page.getByText(/less than half a second: 1 \(#2\)/).waitFor();
+    await page
+      .locator('header')
+      .getByText(/· *Saved$/)
+      .waitFor();
+    for (const format of ['fcpxml', 'jsx']) await page.ui.save({ format });
+    assert.equal((await ai.state()).savedFiles.length, 4);
+    await page.ui.button('Save file').click();
+    const dialog = page.getByRole('dialog', { name: 'Save file' });
+    await dialog.getByLabel('File name').fill('a/b');
+    await dialog.getByText(/cannot be used as a file name/).waitFor();
+  });
+});
+
+describe('Editor: video', () => {
+  const start = async (ending = ({ text }) => text, options = {}) => {
+    const folder = newFolder();
+    const ai = await startAi();
+    copyVideo(folder, 'talk.mp4', options.seconds ?? 10);
+    // The third second to the fourth has no line.
+    const lines = [
+      [0.2, 1, 'one'],
+      [1.2, 2, 'two'],
+      [2.2, 3, 'three'],
+      [5, 6, 'four'],
+      [6.2, 9.5, 'five'],
+    ];
+    await ai.call('open_subtitles', { path: write(folder, 'talk.srt', srt(lines)) });
+    if (options.link) await ai.call('link_video', { path: path.join(folder, 'talk.mp4') });
+    await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ending);
+    const page = await openEditor(ai);
+    await page.ui.row(1).waitFor();
+    const time = () => page.locator('video').evaluate((video) => video.currentTime);
+    const isPaused = () => page.locator('video').evaluate((video) => video.paused);
+    return { ai, page, ui: page.ui, folder, time, isPaused, window: page.getByRole('region', { name: 'Video' }) };
+  };
+  const needsVideo = { needsVideo: true };
+  it(
+    'plays one line and stops at its end',
+    async () => {
+      const { page, ui, time, isPaused, window } = await start();
+      await ui.act(2, 'Play line 2');
+      await until('the picture', async () => (await time()) > 1.2);
+      await until('the end', isPaused);
+      const stopped = await time();
+      assert.ok(stopped >= 1.9 && stopped < 2.3, `it stopped at ${stopped}`);
+      assert.match(await window.innerText(), /two/);
+      assert.equal(await page.locator('video').evaluate((video) => video.videoWidth), 320);
+    },
+    needsVideo,
+  );
+  it(
+    'shows, hides, enlarges, moves and resizes the window',
+    async () => {
+      const { page, ui, window } = await start();
+      await ui.button('Show video').click();
+      await window.waitFor();
+      const box = () => window.boundingBox();
+      const first = await box();
+      await ui.button('Larger', window).click();
+      await until('the size', async () => (await box()).width > first.width + 100);
+      await ui.button('Smaller', window).click();
+      await until('the old size', async () => Math.abs((await box()).width - first.width) < 2);
+      await ui.button(/Move the video/, window).focus();
+      await page.keyboard.press('ArrowUp');
+      await until('the move', async () => (await box()).y < first.y - 10);
+      await ui.button(/Resize the video/, window).focus();
+      await page.keyboard.press('ArrowLeft');
+      await until('the resize', async () => (await box()).width > first.width + 10);
+      await ui.button('Close the video', window).click();
+      await window.waitFor({ state: 'hidden' });
+    },
+    needsVideo,
+  );
+  it(
+    'reviews by ear, one open line after another',
+    async () => {
+      const ending = ({ id, text }) =>
+        id === 1 || id === 4 ? { text, check: { reason: '?', options: [`${text}!`] } } : text;
+      const { ai, page, ui, time } = await start(ending);
+      await ui.filter(/^Needs review/);
+      await ui.button('Review by ear').click();
+      await until('the first line', async () => (await time()) > 0.2);
+      await ui.row(1).locator('[data-choice]').first().click();
+      await until('the next line', async () => (await time()) >= 5);
+      await page.keyboard.press('1');
+      await until('the end', async () => (await ai.state()).waitingForDecision.length === 0);
+    },
+    needsVideo,
+  );
+  it(
+    'adds a line where the video stands',
+    async () => {
+      const { ai, page, ui, window } = await start();
+      await ui.button('Show video').click();
+      await page.locator('video').evaluate(async (video) => {
+        if (video.readyState < 1)
+          await new Promise((resolve) => video.addEventListener('loadedmetadata', resolve, { once: true }));
+        video.currentTime = 3.5;
+      });
+      await ui.button('Add a subtitle here', window).click();
+      const form = page.locator('[data-insert-row]');
+      assert.equal(await form.getByLabel('Start', { exact: true }).inputValue(), stamp(3.5));
+      await page.locator('video').evaluate((video) => (video.currentTime = 4.2));
+      await wait(300);
+      await form.getByRole('button', { name: /^End, Take the time/ }).click();
+      assert.equal(await form.getByLabel('End', { exact: true }).inputValue(), stamp(4.2));
+      await form.getByPlaceholder('What the file misses here').fill('heard');
+      await ui.button(/^Add/, form).click();
+      const line = await until('the line', async () => (await ai.lines({ search: 'heard' }))[0]);
+      assert.equal(line.time, `${stamp(3.5)} --> ${stamp(4.2)}`);
+    },
+    needsVideo,
+  );
+  it(
+    'changes how the caption looks',
+    async () => {
+      const { page, ui, window } = await start();
+      await ui.act(1, 'Play line 1');
+      await window.waitFor();
+      const size = () =>
+        window
+          .getByText('one', { exact: true })
+          .first()
+          .evaluate((item) => getComputedStyle(item).fontSize);
+      const before = await size();
+      await ui.button('Player settings', window).click();
+      await page.getByText('XL', { exact: true }).click();
+      await until('the size', async () => (await size()) !== before);
+      await page.getByText('Top', { exact: true }).click();
+    },
+    needsVideo,
+  );
+  it(
+    'warns about a video of another length, and links another one',
+    async () => {
+      const { page, ui, folder, window } = await start(undefined, { seconds: 60, link: true });
+      copyVideo(folder, 'cut.mp4', 10);
+      await ui.button('Show video').click();
+      await window.getByText(/much longer than the subtitles/).waitFor();
+      await ui.button('Choose another file', window).click();
+      await page.getByRole('menuitemradio').filter({ hasText: 'cut.mp4' }).click();
+      await until(
+        'the other video',
+        async () => (await page.locator('video').evaluate((video) => video.duration)) < 11,
+      );
+      assert.equal(await window.getByText(/much longer/).count(), 0);
+    },
+    needsVideo,
+  );
+  it(
+    'takes a video the user picks, also from another folder',
+    async () => {
+      const ai = await startAi();
+      await ai.call('open_subtitles', {
+        path: write(newFolder(), 'a.srt', srt(['one', 'two', 'three', 'four', 'five'])),
+      });
+      const page = await openEditor(ai);
+      await page.ui.row(1).waitFor();
+      await page.locator('input[type=file][accept*="video"]').first().setInputFiles(video(10));
+      await until('the video', async () => (await page.locator('video').evaluate((item) => item.duration)) > 9);
+    },
+    needsVideo,
+  );
+});
+
+describe('Editor: browsers, language and connection', () => {
+  const start = async (options) => {
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(newFolder(), 'a.srt', srt(['one', 'two', 'three'])) });
+    const page = await openEditor(ai, options);
+    await page.ui.row(1).waitFor();
+    return { ai, page, ui: page.ui };
+  };
+  const langOf = (page) => page.evaluate(() => document.documentElement.lang);
+  const isDark = (page) => page.evaluate(() => document.documentElement.classList.contains('dark'));
+  const settings = async (page) => {
+    await page.locator('button[popovertarget]').first().click();
+    return page.locator('[popover]').first();
+  };
+  it('asks for a browser once and remembers it', async () => {
+    const ai = await startAi();
+    assert.equal((await ai.call('open_editor')).opened, false);
+    const count = openedLinks().length;
+    assert.equal((await ai.call('open_editor', { browser: 'external' })).browser, 'external');
+    await until('the browser', () => openedLinks().length === count + 1);
+    assert.equal((await ai.call('open_editor')).browser, 'external');
+  });
+  it('moves to the other browser and back with everything on screen', async () => {
+    const { ai, page, ui } = await start();
+    await ui.edit(1, 'ONE');
+    await ui.button('Select line #2').click();
+    await ui.act(3, 'Edit');
+    await ui.row(3).getByRole('textbox').fill('half typ');
+    const count = openedLinks().length;
+    await ui.button('Move to external browser').click();
+    await until('the link', () => openedLinks().length > count);
+    const outside = await newPage();
+    await outside.goto(openedLinks().at(-1));
+    const there = uiOf(outside);
+    await until('the typing', async () => (await there.row(3).getByRole('textbox').inputValue()) === 'half typ');
+    await outside.getByText(/1 selected/).waitFor();
+    assert.match(await there.row(1).innerText(), /ONE/);
+    await page.getByText(/now in the external browser/).waitFor();
+    assert.equal((await ai.state()).browser, 'external');
+    await there.button(/^Save/, there.row(3)).click();
+    // Longer than a browser takes to report what it shows.
+    await wait(700);
+    await ui.button('Move back here').click();
+    await ui.row(3).waitFor();
+    await until('the text', async () => /half typ/.test(await ui.row(3).innerText()));
+    assert.equal((await ai.state()).browser, 'built-in');
+  });
+  it('asks the AI to open its own browser', async () => {
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(newFolder(), 'a.srt', srt(['one'])) });
+    const { url, watch: command } = await ai.call('open_editor', { browser: 'external' });
+    const page = await newPage();
+    await page.goto(url);
+    const watcher = watch(command);
+    await wait(700);
+    await uiOf(page).button('Move to built-in browser').click();
+    assert.match(await watcher.message(), /open_editor with browser "built-in"/);
+    assert.ok((await ai.state()).moveAsked);
+  });
+  it('keeps language, theme and caption style in every browser and session', async () => {
+    const { ai, page, ui } = await start({ locale: 'zh-CN' });
+    assert.equal(await langOf(page), 'zh-CN');
+    const count = openedLinks().length;
+    await ui
+      .button('移到外部浏览器')
+      .click()
+      .catch(() => page.locator('header button[title*="浏览器"]').first().click());
+    await until('the link', () => openedLinks().length > count);
+    const outside = await newPage({ locale: 'en-US' });
+    await outside.goto(openedLinks().at(-1));
+    await outside.locator('[data-cue-id]').first().waitFor();
+    assert.equal(await langOf(outside), 'zh-CN', 'the language stays');
+    const panel = await settings(outside);
+    for (const [value, lang] of [
+      ['tw', 'zh-TW'],
+      ['en', 'en'],
+      ['fr', 'fr'],
+    ]) {
+      await panel.locator('select').selectOption(value);
+      await until(value, async () => (await langOf(outside)) === lang);
+    }
+    await panel.locator('input[value=dark]').check({ force: true });
+    await until('the other browser', async () => (await langOf(page)) === 'fr' && (await isDark(page)));
+    const { data } = ai;
+    await ai.close();
+    const next = await startAi({ data });
+    await next.call('open_subtitles', { path: write(newFolder(), 'b.srt', srt(['one'])) });
+    const fresh = await openEditor(next, { locale: 'zh-CN' });
+    await until('the choice', async () => (await langOf(fresh)) === 'fr' && (await isDark(fresh)));
+  });
+  it('has every text in every language', async () => {
+    const { page } = await start();
+    const panel = await settings(page);
+    for (const value of ['zh', 'tw', 'fr', 'en']) {
+      await panel.locator('select').selectOption(value);
+      const text = await page.locator('body').innerText();
+      assert.doesNotMatch(text, /undefined|\{\w+\}/, value);
+    }
+  });
+  it('comes back after the AI client restarted, with what was typed meanwhile', async () => {
+    const { ai, page, ui } = await start();
+    const { file } = await ai.state();
+    await ui.edit(1, 'ONE');
+    await until('the edit', async () => (await ai.texts({ to: 1 }))[0] === 'ONE');
+    await wait(1200);
+    const { data } = ai;
+    await ai.close();
+    await page.getByText(/Disconnected/).waitFor();
+    const next = await startAi({ data });
+    await next.call('open_subtitles', { path: file });
+    await next.call('open_editor', { browser: 'built-in' });
+    await page.getByText(/Disconnected/).waitFor({ state: 'hidden', timeout: 15000 });
+    assert.match(await ui.row(1).innerText(), /ONE/);
+    await ui.edit(2, 'TWO');
+    await until('the next edit', async () => (await next.texts({ from: 2, to: 2 }))[0] === 'TWO');
+  });
+});
+
+describe('Long files', () => {
+  it(
+    'stays quick with 5000 lines',
+    async () => {
+      const ai = await startAi();
+      const file = write(
+        newFolder(),
+        'long.srt',
+        srt(Array.from({ length: 5000 }, (_, i) => `this is line number ${i + 1}`)),
+      );
+      let from = Date.now();
+      await ai.call('open_subtitles', { path: file });
+      const opened = Date.now() - from;
+      from = Date.now();
+      const page = await openEditor(ai);
+      await page.ui.row(5000).waitFor({ state: 'attached' });
+      const shown = Date.now() - from;
+      from = Date.now();
+      await page.ui.edit(3, 'quick');
+      await until('the edit', async () => (await ai.texts({ from: 3, to: 3 }))[0] === 'quick');
+      const edited = Date.now() - from;
+      await ai.call('save_subtitles');
+      writeFileSync(file, srt(Array.from({ length: 5000 }, (_, i) => `this is line number ${i + 3}`)));
+      from = Date.now();
+      await ai.call('open_subtitles', { path: file });
+      const carried = Date.now() - from;
+      const note = `open ${opened} ms, editor ${shown} ms, edit ${edited} ms, new export ${carried} ms`;
+      assert.ok(opened < 3000 && shown < 8000 && edited < 4000 && carried < 5000, note);
+      return note;
+    },
+    { isAlone: true },
+  );
+});
+
+describe('Package', () => {
+  it('has the same tools in the server and in the skill, and one version everywhere', async () => {
+    const ai = await startAi();
+    const { tools } = await ai.client.listTools();
+    const names = new Set(tools.map(({ name }) => name));
+    assert.equal(names.size, 13);
+    const skill = path.join(repository, 'plugin/skills/edit-subtitles');
+    const texts = [
+      path.join(skill, 'SKILL.md'),
+      ...readdirSync(path.join(skill, 'references')).map((name) => path.join(skill, 'references', name)),
+    ].map(read);
+    const known = /`((?:open|link|start|set|submit|correct|continue|get|edit|save)_[a-z_]+)`/g;
+    for (const [, name] of texts.join('\n').matchAll(known))
+      if (!/_(ids|language|from|fillers|stutters|profanity|edited)$/.test(name)) assert.ok(names.has(name), name);
+    const { version } = JSON.parse(read(path.join(repository, 'package.json')));
+    assert.equal(ai.client.getServerVersion().version, version);
+  });
+  it('has no paths of this computer in the built files', () => {
+    const files = readdirSync(path.join(repository, 'plugin/dist'), { recursive: true, withFileTypes: true });
+    for (const file of files.filter((item) => item.isFile()))
+      assert.doesNotMatch(
+        readFileSync(path.join(file.parentPath, file.name), 'latin1'),
+        /\/Users\/[a-z]|\/private\/tmp/,
+        file.name,
+      );
+  });
+});
+
+// --- Running them ---
+
+const wanted = tests.filter(
+  ({ group: name }) => words.length === 0 || words.some((word) => name.toLowerCase().includes(word.toLowerCase())),
+);
+
+/** Runs a test and says how it went. */
+async function runTest({ name, run, needsVideo }) {
+  if (needsVideo && !hasFfmpeg) return { kind: 'skipped', report: `  – ${name} (skipped: no ffmpeg)` };
+  const mine = { ais: new Set(), contexts: [], opened: path.join(root, `opened${++folders}.txt`) };
+  const from = Date.now();
+  let timer;
+  const tooLong = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The test took more than a minute.')), 60_000);
+  });
+  try {
+    const note = await Promise.race([current.run(mine, run), tooLong]);
+    return { kind: 'passed', report: `  ✓ ${name} (${Date.now() - from} ms)${note ? `\n      ${note}` : ''}` };
+  } catch (error) {
+    if (shots)
+      for (const [index, page] of mine.contexts.flatMap((context) => context.pages()).entries())
+        await page.screenshot({ path: path.join(shots, `${name} ${index + 1}.png`) }).catch(() => {});
+    const lines = [...(error.stack ?? '').matchAll(/full-test\.mjs:(\d+)/g)].map((match) => match[1]);
+    const message = error.message.split('\n').slice(0, 12).join('\n      ');
+    return { kind: 'failed', report: `  ✗ ${name}\n      ${message}\n      line ${lines.join(' < ')}` };
+  } finally {
+    clearTimeout(timer);
+    await Promise.all(mine.contexts.map((context) => context.close().catch(() => {})));
+    await Promise.all([...mine.ais].map((ai) => ai.close().catch(() => {})));
+  }
+}
+
+const started = Date.now();
+const results = new Map();
+const waiting = wanted.filter(({ isAlone }) => !isAlone);
+const work = async () => {
+  for (let test = waiting.shift(); test; test = waiting.shift()) results.set(test, await runTest(test));
+};
+await Promise.all(Array.from({ length: AT_ONCE }, work));
+// What is measured must not wait for other tests.
+for (const test of wanted.filter(({ isAlone }) => isAlone)) results.set(test, await runTest(test));
+await (await browser)?.close();
+rmSync(root, { recursive: true, force: true });
+
+let shownGroup = '';
+for (const test of wanted) {
+  if (test.group !== shownGroup) console.log(`\n${(shownGroup = test.group)}`);
+  console.log(results.get(test).report);
+}
+const count = (kind) => [...results.values()].filter((result) => result.kind === kind).length;
+const seconds = Math.round((Date.now() - started) / 1000);
+console.log(`\n${count('passed')} passed, ${count('failed')} failed, ${count('skipped')} skipped in ${seconds} s`);
+process.exit(count('failed') > 0 ? 1 : 0);
