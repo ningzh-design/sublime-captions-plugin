@@ -1483,7 +1483,7 @@ describe('Editor: video', () => {
       const { next } = await ai.call('start_run', { mode: 'translate', target_language: 'fr' });
       await ai.work(next, ({ id, text }) => (id === 2 ? 'deux' : text));
       await page.locator('video').evaluate((video) => (video.currentTime = 1.5));
-      const caption = window.locator('p.whitespace-pre-line');
+      const caption = window.locator('p.whitespace-pre-line:visible');
       const shows = (text) => until(text, async () => (await caption.innerText()) === text);
       await shows('deux');
       await ui.button('Player settings', window).click();
@@ -1505,40 +1505,90 @@ describe('Editor: video', () => {
     needsVideo,
   );
   it(
-    'has the button for a new line beside the time, or above it without room',
+    'has the button for a new line over the dot of the progress bar',
     async () => {
-      const { page, ui, window } = await start();
+      const { ai, page, ui, window, time, isPaused } = await start();
       await ui.button('Show video').click();
-      const seek = (time) => page.locator('video').evaluate((video, to) => (video.currentTime = to), time);
-      await seek(3.5);
-      await ui.button('Player settings', window).click();
-      await page.getByText('Bottom', { exact: true }).click();
-      await page.keyboard.press('Escape');
+      const seek = (to) => page.locator('video').evaluate((video, to) => (video.currentTime = to), to);
+      const bar = window.getByRole('slider', { name: 'Seek' });
       const add = ui.button('Add a subtitle here', window);
-      /** From the left and the lower edge of the picture to the middle of the button. */
-      const place = async () => {
-        const [picture, button] = [await page.locator('video').boundingBox(), await add.boundingBox()];
-        return {
-          left: button.x - picture.x,
-          right: picture.x + picture.width - button.x - button.width,
-          up: picture.y + picture.height - button.y - button.height / 2,
-        };
+      const middle = async (item) => {
+        const box = await item.boundingBox();
+        return box.x + box.width / 2;
       };
-      const small = await place();
-      assert.ok(small.left > 115 && small.left < 125, `it stands at ${small.left}`);
-      assert.ok(small.right >= 144, 'it is clear of the buttons at the right');
-      assert.equal(small.up, 48);
-      await seek(9.8);
+      for (const to of [3.5, 4.8]) {
+        await seek(to);
+        await until('the button over the dot', async () => Math.abs((await middle(add)) - (await middle(bar))) < 1);
+      }
+      await seek(5.5);
+      await add.waitFor({ state: 'hidden' });
+
+      // Dragging the dot moves the video and adds nothing.
+      await seek(3.5);
       await add.waitFor();
-      assert.deepEqual(await place(), small, 'it stays while the time changes');
-      await ui.button('Larger', window).click();
-      await until('the large picture', async () => (await place()).right > small.right + 200);
-      assert.equal((await place()).left, small.left);
-      await ui.button('Smaller', window).click();
-      await until('the small picture', async () => (await place()).right === small.right);
-      await ui.button(/Resize the video/, window).focus();
-      for (let step = 0; step < 5; step++) await page.keyboard.press('ArrowRight');
-      await until('the place above the controls', async () => (await place()).up > 72);
+      const dot = await bar.boundingBox();
+      const picture = await page.locator('video').boundingBox();
+      await page.mouse.move(dot.x + 6, dot.y + 6);
+      await page.mouse.down();
+      await page.mouse.move(picture.x + picture.width - 14, dot.y + 6, { steps: 5 });
+      await page.mouse.up();
+      await until('the end of the drag', async () => (await time()) > 9);
+      assert.equal(await page.locator('[data-insert-row]').count(), 0);
+
+      // A time of the form that is picked stays picked while the bar is used.
+      await seek(3.5);
+      await add.click();
+      assert.ok(Math.abs((await time()) - 3.5) < 0.05, 'the press on the button does not move the video');
+      const form = page.locator('[data-insert-row]');
+      const end = form.getByLabel('End', { exact: true });
+      await end.focus();
+      const before = await end.inputValue();
+      const at = await bar.boundingBox();
+      await page.mouse.click(at.x + 26, at.y + 6);
+      await until('the new end', async () => (await end.inputValue()) !== before);
+      assert.equal(await isPaused(), true);
+      assert.equal((await ai.lines()).length, 5);
+    },
+    needsVideo,
+  );
+  it(
+    'has controls that work with the mouse and the keyboard, in the language of the editor',
+    async () => {
+      const { page, ui, window, time, isPaused } = await start();
+      await ui.button('Show video').click();
+      const video = page.locator('video');
+      await ui.button('Play', window).click();
+      await until('playing', async () => !(await isPaused()));
+      await video.click({ position: { x: 100, y: 40 } });
+      await until('the pause', isPaused);
+      await page.keyboard.press('Space');
+      await until('playing again', async () => !(await isPaused()));
+      await ui.button('Pause', window).focus();
+      await page.keyboard.press('Space');
+      await until('the pause', isPaused);
+      await video.evaluate((item) => (item.currentTime = 3));
+      const bar = window.getByRole('slider', { name: 'Seek' });
+      await bar.focus();
+      await page.keyboard.press('ArrowRight');
+      await until('a second later', async () => Math.abs((await time()) - 4) < 0.05);
+      await ui.button(/^Playback rate/, window).click();
+      assert.equal(await video.evaluate((item) => item.playbackRate), 1.25);
+      await ui.button('Mute', window).click();
+      assert.equal(await video.evaluate((item) => item.muted), true);
+      await ui.button('Enter fullscreen', window).click();
+      await until('the full screen', () => page.evaluate(() => document.fullscreenElement !== null));
+      await ui.button('Exit fullscreen').click();
+      await until('the window', () => page.evaluate(() => document.fullscreenElement === null));
+      await page.locator('button[popovertarget]').first().click();
+      const panel = page.locator('[popover]').first();
+      for (const [value, name] of [
+        ['zh', '播放'],
+        ['tw', '播放'],
+        ['fr', 'Lecture'],
+      ]) {
+        await panel.locator('select').selectOption(value);
+        await page.locator('[data-player]').getByRole('button', { name, exact: true }).waitFor();
+      }
     },
     needsVideo,
   );

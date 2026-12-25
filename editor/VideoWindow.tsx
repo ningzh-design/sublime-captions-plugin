@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CollapseIcon, ExpandIcon, PlusIcon, XMarkIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
-import { BESIDE_TIME_BOTTOM, usePlaceBesideTime } from './besideTime';
+import { Video } from '@videojs/react/video';
 import { useEditorStore } from './store';
 import { compareLength, lastEnd } from '../src/length';
 import { versionText } from '../src/versions';
+import { PlayerControls, PlayerFrame } from './PlayerControls';
 import { PlayerSettings, useCaptionStyle, useCaptionVersion } from './PlayerSettings';
 import { savedVideoWidth, saveVideoWidth } from './preferences';
 import { estimateEnd, formatTime } from './lineTime';
@@ -37,21 +38,14 @@ const VIDEO_NAME = /\.(mp4|m4v|mov|webm|mkv)$/i;
 const buttonClasses =
   'flex-shrink-0 p-1.5 rounded-full text-slate-300 hover:text-white hover:bg-white/15 transition-colors';
 
-/** Below the picture: quiet words in the place of the caption, since adding a line is a side task. */
+/** Without a picture, or beside a small one: quiet words in the place of the caption, since adding a line is a side task. */
 const addBelowClasses =
   'inline-flex items-center gap-1 pl-2 pr-3 py-1 rounded-full text-l4 text-slate-400 hover:text-white focus-visible:text-white hover:bg-white/10 focus-visible:bg-white/10 transition-colors';
-
-/** On the picture: only the icon, which needs a ground of its own to be seen. */
-const addOnPictureClasses =
-  'pointer-events-auto p-1.5 rounded-full bg-slate-900/60 text-slate-200 hover:text-white focus-visible:text-white hover:bg-slate-900/90 focus-visible:bg-slate-900/90 transition-colors';
-
-/** Among the player's own buttons, which it looks like. They have a dark ground of their own. */
-const addBesideTimeClasses =
-  'absolute p-1 rounded-full text-white hover:bg-white/20 focus-visible:bg-white/20 transition-colors';
 
 /** Opens the form for a new line at the picture the video stands at. The list shows the form. */
 function addLineHere() {
   pauseVideo();
+  if (document.fullscreenElement) void document.exitFullscreen();
   const time = videoTime();
   if (time === null) return;
   const store = useEditorStore.getState();
@@ -143,12 +137,11 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
 
   useEffect(() => attachVideo(videoRef.current!), []);
 
-  const besideTime = usePlaceBesideTime(videoRef, isLoaded);
-
   const captionStyle = useCaptionStyle();
   /** Two languages take two lines. Their room is kept while there is no line, so the window does not jump. */
   const captionRoom = version === 'translation-first' ? 'min-h-[calc(2lh+1rem)]' : 'min-h-[44px]';
-  const isOnPicture = aspect !== null && problem !== 'unplayable' && captionStyle.position !== 'below';
+  const hasPicture = aspect !== null && problem !== 'unplayable';
+  const isOnPicture = hasPicture && captionStyle.position !== 'below';
 
   const isUpright = aspect !== null && aspect < 1;
   const widths = isUpright ? WIDTHS.upright : WIDTHS.wide;
@@ -156,7 +149,7 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
   const width = (aspect !== null && chosen[isUpright ? 'upright' : 'wide']) || widths.small;
   const isLarge = width > (widths.small + widths.large) / 2;
   const isBeside = aspect !== null && !isLarge;
-  const height = (aspect === null ? 40 : width / aspect) + FRAME_HEIGHT;
+  const height = (aspect === null ? 52 : width / aspect) + FRAME_HEIGHT;
 
   // Enlarged, the video is what the user looks at, and it would leave too little of the list.
   const makesRoom = useMakesRoom();
@@ -317,60 +310,41 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
         </IconButton>
       </div>
 
-      <div
-        className={`group/picture relative ${isBeside ? 'max-sm:col-start-1 max-sm:row-start-1 max-sm:row-span-3' : ''}`}
+      <PlayerFrame
+        className={`group/picture relative [&:fullscreen]:flex [&:fullscreen]:items-center ${isBeside ? 'max-sm:col-start-1 max-sm:row-start-1 max-sm:row-span-3' : ''}`}
       >
-        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-        <video
+        <Video
           ref={videoRef}
           src={src}
-          controls
           playsInline
           preload="metadata"
           onLoadedMetadata={(event) => readMetadata(event.currentTarget)}
           onError={() => setProblem('unplayable')}
           style={{ aspectRatio: aspect ?? undefined }}
-          className={`block w-full bg-black ${aspect === null ? 'h-10' : 'max-sm:max-h-[34dvh]'} ${isBeside ? 'max-sm:w-auto max-sm:h-28 max-sm:max-w-[55vw]' : ''} ${problem === 'unplayable' ? 'hidden' : ''}`}
+          className={`block w-full bg-black max-sm:max-h-[34dvh] group-[:fullscreen]/picture:!w-full group-[:fullscreen]/picture:!h-full group-[:fullscreen]/picture:!max-w-none group-[:fullscreen]/picture:!max-h-none ${isBeside ? 'max-sm:w-auto max-sm:h-28 max-sm:max-w-[55vw]' : ''} ${hasPicture ? '' : 'hidden'}`}
         />
-        {isOnPicture && caption && (
+        {hasPicture && caption && (
           <p
             style={captionStyle.css}
-            // The controls show while the video stands still or is pointed at, and take up the lower edge.
-            className={`${isBeside ? 'max-sm:hidden' : ''} absolute inset-x-2 pointer-events-none text-center font-medium whitespace-pre-line break-words [text-shadow:0_0_2px_#000,0_0_4px_#000,0_1px_6px_#000] transition-[bottom] motion-reduce:transition-none ${
+            // The controls take up the lower edge while they show. The full screen has no room below the picture.
+            className={`player-caption ${isOnPicture ? (isBeside ? 'max-sm:hidden group-[:fullscreen]/picture:!block' : '') : 'hidden group-[:fullscreen]/picture:block'} absolute inset-x-2 pointer-events-none text-center font-medium whitespace-pre-line break-words [text-shadow:0_0_2px_#000,0_0_4px_#000,0_1px_6px_#000] transition-[bottom] motion-reduce:transition-none ${
               captionStyle.position === 'top'
                 ? 'top-2'
-                : isPlaying
-                  ? 'bottom-3 group-hover/picture:bottom-20 group-has-[:focus-visible]/picture:bottom-20'
-                  : 'bottom-20'
+                : 'bottom-3 group-has-[.player-controls[data-visible]]/picture:bottom-16'
             }`}
           >
             {caption}
           </p>
         )}
-        {/* The controls show while the video stands still. */}
-        {isOnPicture && canAdd && besideTime.left !== null && (
-          <IconButton
-            label={text.addHere}
-            onClick={addLineHere}
-            style={{ left: besideTime.left, bottom: BESIDE_TIME_BOTTOM }}
-            className={`${isBeside ? 'max-sm:hidden' : ''} ${besideTime.isCovered ? 'invisible' : ''} ${addBesideTimeClasses}`}
-          >
-            <PlusIcon className="w-5 h-5" />
-          </IconButton>
+        {problem !== 'unplayable' && (
+          <PlayerControls
+            hasPicture={hasPicture}
+            onAdd={hasPicture && canAdd ? addLineHere : undefined}
+            // A small picture in a narrow window has words beside it instead.
+            addClassName={isBeside ? 'max-sm:hidden' : ''}
+          />
         )}
-        {/* Without room beside the time: where the caption would be, clear of the controls. */}
-        {isOnPicture && canAdd && besideTime.left === null && (
-          <div
-            className={`${isBeside ? 'max-sm:hidden' : ''} absolute inset-x-2 flex justify-center pointer-events-none ${
-              captionStyle.position === 'top' ? 'top-2' : 'bottom-20'
-            }`}
-          >
-            <IconButton label={text.addHere} onClick={addLineHere} className={addOnPictureClasses}>
-              <PlusIcon className="w-4 h-4" />
-            </IconButton>
-          </div>
-        )}
-      </div>
+      </PlayerFrame>
 
       {problem && (
         <div role="status" className="px-3 pt-2 text-l4 text-amber-200">
@@ -392,7 +366,11 @@ const Window: React.FC<{ src: string; name: string }> = ({ src, name }) => {
             style={{ fontSize: captionStyle.css.fontSize, lineHeight: captionStyle.css.lineHeight }}
             className={`${isOnPicture ? 'sm:hidden' : ''} ${captionRoom} flex items-center justify-center px-3 py-2`}
           >
-            <button type="button" onClick={addLineHere} className={addBelowClasses}>
+            <button
+              type="button"
+              onClick={addLineHere}
+              className={`${hasPicture ? 'sm:hidden' : ''} ${addBelowClasses}`}
+            >
               <PlusIcon className="w-3.5 h-3.5" />
               {text.addHere}
             </button>

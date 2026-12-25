@@ -224,7 +224,8 @@ export const InsertRow: React.FC = () => {
       // Any other control of the form, or of the page, ends it.
       onFocus={({ target }) => setArmed(((target as HTMLElement).dataset.time as TimeField | undefined) ?? null)}
       onBlur={({ relatedTarget }) => {
-        if (relatedTarget instanceof Element && !relatedTarget.closest('video, [data-insert-row]')) setArmed(null);
+        if (relatedTarget instanceof Element && !relatedTarget.closest('[data-player], [data-insert-row]'))
+          setArmed(null);
       }}
       className="flex gap-[--edge] px-[--side] py-1.5 bg-slate-50 dark:bg-slate-900"
     >

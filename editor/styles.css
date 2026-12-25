@@ -52,6 +52,35 @@
   }
 }
 
+/* What the player shows beside the play button goes by its own width: an upright video is only 180px wide.
+   The widths are without the 16px at both sides. */
+.player-controls {
+  container: player / inline-size;
+}
+
+@container player (max-width: 287px) {
+  .player-volume {
+    display: none;
+  }
+}
+
+@container player (max-width: 227px) {
+  .player-rate {
+    display: none;
+  }
+}
+
+@container player (max-width: 207px) {
+  .player-duration {
+    display: none;
+  }
+}
+
+/* In the full screen the lines grow with the picture. */
+[data-player]:fullscreen .player-caption {
+  zoom: 2;
+}
+
 /* The size chosen in the settings panel. It scales what fits the room, so the text still adapts to the window. */
 .line-list .line-text {
   zoom: var(--text-size, 1);

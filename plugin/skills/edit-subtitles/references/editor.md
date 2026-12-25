@@ -45,7 +45,7 @@ The progress button above the list shows the task, “Proofread” (校对) or �
 
 ## Adding a line
 
-The user can add a line that the file misses: with the “＋” on a line, the key I, or, with a video, “Add a subtitle here” (在这里加字幕) in the video window while no subtitle is shown. It is labelled like `#37a`, has its own start and end time, and is written at its place when the file is saved, with all lines numbered anew. ASS files cannot get new lines. `get_lines` reports it with `added` (its label) and `after` (the id of the line it follows). Runs on the whole file leave it alone.
+The user can add a line that the file misses: with the “＋” on a line, the key I, or, with a video, “Add a subtitle here” (在这里加字幕) in the video window while it is paused where no subtitle is shown (the “＋” over the dot of the progress bar). It is labelled like `#37a`, has its own start and end time, and is written at its place when the file is saved, with all lines numbered anew. ASS files cannot get new lines. `get_lines` reports it with `added` (its label) and `after` (the id of the line it follows). Runs on the whole file leave it alone.
 
 ## Video
 
