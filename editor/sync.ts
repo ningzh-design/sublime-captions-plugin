@@ -22,7 +22,6 @@ import type {
   SaveWarning,
   ServerMessage,
   StartResult,
-  SubtitleChoice,
 } from '../src/messages';
 import { sampleRanges } from '../src/sample';
 import { withTimesOf } from '../src/changes';
@@ -476,11 +475,6 @@ export async function pickSaveFolder(
   return result.folder;
 }
 
-export async function fetchSubtitles(): Promise<SubtitleChoice[]> {
-  const response = await fetch('/api/subtitles').catch(() => null);
-  return response?.ok ? response.json() : [];
-}
-
 const toBase64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -489,14 +483,14 @@ const toBase64 = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-/** Opens other subtitles: beside the open file by name, or the given file. The server sends them to every tab. */
-export async function openSubtitles(name: string, file?: File): Promise<boolean> {
+/** Opens other subtitles. The server sends them to every tab. */
+export async function openSubtitles(file: File): Promise<boolean> {
   useConnection.setState({ openError: null });
   try {
     // What was typed belongs to the file that is about to close.
     useEditorStore.getState().saveEdit();
     await flush();
-    await post('/api/subtitles', { name, ...(file && { content: await toBase64(file) }) });
+    await post('/api/subtitles', { name: file.name, content: await toBase64(file) });
     return true;
   } catch (error) {
     useConnection.setState({ openError: error instanceof Error ? error.message : String(error) });

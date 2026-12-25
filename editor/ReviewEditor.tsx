@@ -48,7 +48,7 @@ import { reportView, saveFile, unsentLines, updateCues, useConnection } from './
 import { useLanguage, useText } from './text';
 import { SmoothButton } from './SmoothButton';
 import { finishTyping, useTyping } from './typing';
-import { FileMenu } from './FileMenu';
+import { OpenButton } from './OpenFile';
 import { Strip } from './Fold';
 import { FollowIcon } from './icons';
 import { VideoMenu } from './VideoMenu';
@@ -681,7 +681,7 @@ export const ReviewEditor: React.FC = () => {
                 the edge, the boxes of the lines have their middle under its middle, and the name starts where the
                 filters do. */}
             <div className="flex-shrink-0 pr-2 mr-[calc(max(var(--gap),1.375rem)-1.625rem)] max-[479px]:mr-[calc(max(var(--gap),1.375rem)-1.375rem)]">
-              <FileMenu />
+              <OpenButton />
             </div>
             <div className="min-w-0 flex-1">
               <div role="heading" aria-level={1} aria-label={fileName} className="flex">

@@ -1320,7 +1320,7 @@ describe('Editor: runs', () => {
     const trigger = page.locator('header button[aria-haspopup="dialog"][aria-expanded]').last();
     await opens('the run menu', runMenu, () => trigger.click());
     await closes('the run menu', runMenu, escape);
-    await opens('a menu', '[role="menu"]', () => ui.button('Open subtitles').click());
+    await opens('a menu', '[role="menu"]', () => ui.button('Selection actions').click());
     await closes('a menu', '[role="menu"]', escape);
     await opens('the panel', '[popover]', () => page.locator('button[popovertarget]').first().click());
     await closes('the panel', '[popover]', escape);
@@ -2519,9 +2519,7 @@ describe('Editor: files', () => {
   });
   it('has the button that opens a file before its name, in line with the boxes and the corner of the list', async () => {
     const ai = await startAi();
-    const folder = newFolder();
-    write(folder, 'other.srt', srt(['else']));
-    await ai.call('open_subtitles', { path: write(folder, 'talk.srt', srt(['one', 'two', 'three'])) });
+    await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(['one', 'two', 'three'])) });
     const page = await openEditor(ai);
     const { ui } = page;
     await ui.row(1).waitFor();
@@ -2563,13 +2561,8 @@ describe('Editor: files', () => {
       assert.ok(near([at.first, 35]), `the first box is right under the centre of the corner ${where}`);
       assert.ok(near([...at.edges, 14]) && near([...at.rows, 32]) && near(at.names), where);
       assert.equal(at.overflow, 0, where);
-      await open.click();
-      const menu = page.getByRole('menu', { name: 'Open subtitles' });
-      await settled(menu);
-      const { x, width: wide } = await menu.boundingBox();
-      assert.ok(x >= 0 && x + wide <= width, `the menu is inside the window ${where}`);
-      await page.keyboard.press('Escape');
-      await menu.waitFor({ state: 'hidden' });
+      // One press is enough: the window of the system to choose a file opens.
+      await Promise.all([page.waitForEvent('filechooser'), open.click()]);
     }
     assert.deepEqual(page.problems, []);
   });
@@ -2611,19 +2604,67 @@ describe('Editor: files', () => {
   it('switches between the files of the folder and keeps the work of each', async () => {
     const folder = newFolder();
     const ai = await startAi();
-    write(folder, 'b.srt', srt(['bee']));
-    await ai.call('open_subtitles', { path: write(folder, 'a.srt', srt(['one'])) });
+    const [a, b] = [write(folder, 'a.srt', srt(['one', 'two'])), write(folder, 'b.srt', srt(['bee']))];
+    await ai.call('open_subtitles', { path: a });
     const page = await openEditor(ai);
-    await page.ui.edit(1, 'ONE');
-    const choose = async (name) => {
-      await page.ui.button('Open subtitles').click();
-      await page.getByRole('menuitemradio').filter({ hasText: name }).click();
+    const { ui } = page;
+    const question = page.getByRole('alertdialog', { name: 'Open other subtitles?' });
+    const press = () => ui.button('Open subtitles').click();
+    const shows = (text) => until(text, async () => new RegExp(text).test(await ui.row(1).innerText()));
+    await ui.edit(1, 'ONE');
+    await until('the change', async () => (await ai.texts())[0] === 'ONE');
+    await page.locator('header button[aria-label="Open subtitles"][aria-haspopup="dialog"]').waitFor();
+
+    // Changes that are not saved: it says that they are kept, and does nothing until the user agrees.
+    await press();
+    await question.getByText(/not been saved as a file yet/).waitFor();
+    await ui.button('Cancel', question).click();
+    await question.waitFor({ state: 'hidden' });
+    assert.ok(await ui.button('Open subtitles').evaluate((item) => item === document.activeElement));
+    const agree = async (file) => {
+      await press();
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        ui.button('Open anyway', question).click(),
+      ]);
+      await chooser.setFiles(file);
     };
-    await choose('b.srt');
-    await until('the other file', async () => /bee/.test(await page.ui.row(1).innerText()));
-    await choose('a.srt');
-    await until('the work', async () => /ONE/.test(await page.ui.row(1).innerText()));
+    await agree(b);
+    await shows('bee');
+    assert.equal((await ai.state()).file, b);
+
+    // Nothing was done here, so nothing is asked.
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press()]);
+    await chooser.setFiles(a);
+    await shows('ONE');
     assert.match(await page.title(), /^a\.srt/);
+
+    // The AI is at work: it says how many lines are left. Dropping a file asks as well.
+    // The AI looks at the file the user has opened before it goes on.
+    assert.equal((await ai.state()).file, a);
+    await ai.call('start_run', { mode: 'proofread' });
+    await press();
+    await question.getByText(/still working on this file\. Lines left: [12]\./).waitFor();
+    await page.keyboard.press('Escape');
+    await question.waitFor({ state: 'hidden' });
+    const dropped = await page.evaluateHandle(
+      (content) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([content], 'b.srt'));
+        return transfer;
+      },
+      srt(['bee']),
+    );
+    const drop = () => page.locator('main').dispatchEvent('drop', { dataTransfer: dropped });
+    await drop();
+    await question.waitFor();
+    await ui.button('Cancel', question).click();
+    await question.waitFor({ state: 'hidden' });
+    assert.equal((await ai.state()).file, a);
+    await drop();
+    await ui.button('Open anyway', question).click();
+    await shows('bee');
+    assert.deepEqual(page.problems, []);
   });
   it('says what is wrong with a file', async () => {
     const ai = await startAi();
@@ -2635,7 +2676,7 @@ describe('Editor: files', () => {
       .setInputFiles({ name: 'bad.srt', mimeType: '', buffer: Buffer.from('nothing') });
     await page.getByText(/No subtitles were found in the file/).waitFor();
   });
-  it('marks a file that was exported again and carries the work over', async () => {
+  it('carries the work over to a file that was exported again', async () => {
     const ai = await startAi();
     const file = write(newFolder(), 'a.srt', srt(['one', 'two', 'three']));
     await ai.call('open_subtitles', { path: file });
@@ -2643,8 +2684,11 @@ describe('Editor: files', () => {
     await page.ui.edit(1, 'ONE');
     await page.ui.edit(3, 'MINE');
     writeFileSync(file, srt(['one', 'new', 'two'], { from: 4 }));
+    // The server says a moment after a change that it is not saved.
+    await page.locator('header button[aria-label="Open subtitles"][aria-haspopup="dialog"]').waitFor();
     await page.ui.button('Open subtitles').click();
-    await page.getByText(/Exported again/).click();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.ui.button('Open anyway').click()]);
+    await chooser.setFiles(file);
     await page.getByText(/keep the earlier work: 1.*still to be processed: 2|keep the earlier work: 1/).waitFor();
     await page.getByText(/not in the new file: 1 \(#3 MINE\)/).waitFor();
     await until('the first line', async () => /00:00:04,000[\s\S]*ONE/.test(await page.ui.row(1).innerText()));

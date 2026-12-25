@@ -1,7 +1,7 @@
 import React from 'react';
 import { AppPanel } from './AppPanel';
 import { BrowserSwitch, MoveStatus } from './BrowserSwitch';
-import { FileMenu } from './FileMenu';
+import { OpenButton } from './OpenFile';
 import { DownloadIcon } from '../components/ui/Icons';
 import { FolderIcon } from './icons';
 import { ReviewFilters } from './ReviewFilters';
@@ -90,7 +90,7 @@ export const StartScreen: React.FC = () => {
         <div className="m-auto p-8 flex flex-col items-center gap-5 text-center">
           <h1 className="text-l3 font-medium text-slate-900 dark:text-slate-100">{text.noFile}</h1>
           <div className="flex items-center gap-2">
-            <FileMenu />
+            <OpenButton />
             <BrowserSwitch />
             <AppPanel />
           </div>

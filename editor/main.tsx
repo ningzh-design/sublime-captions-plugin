@@ -8,7 +8,7 @@ import type { Look } from '../src/look';
 import { chosenCaptionStyle, setCaptionStyle } from './PlayerSettings';
 import { initialLanguage, savedLook, saveTheme } from './preferences';
 import { MovedAway } from './BrowserSwitch';
-import { FileDrop } from './FileMenu';
+import { FileDrop } from './OpenFile';
 import { ReviewEditor } from './ReviewEditor';
 import { StartScreen } from './StartScreen';
 import { useEditorStore } from './store';

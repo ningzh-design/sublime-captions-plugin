@@ -29,7 +29,7 @@ export async function readSubtitle(input: string) {
 }
 
 /** The subtitle files beside another one, by name. */
-export async function listSubtitles(file: string): Promise<string[]> {
+async function listSubtitles(file: string): Promise<string[]> {
   const names = await readdir(path.dirname(file)).catch(() => []);
   return names
     .filter((name) => EXTENSIONS.has(path.extname(name).toLowerCase()) && !name.startsWith('.'))

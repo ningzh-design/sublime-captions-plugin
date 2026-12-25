@@ -64,14 +64,6 @@ export interface SaveWarning {
   lineIds: number[];
 }
 
-/** A subtitle file beside the open one. */
-export interface SubtitleChoice {
-  name: string;
-  isOpen: boolean;
-  /** The open file was written again since. Opening it once more brings the work over. */
-  isChanged?: boolean;
-}
-
 /** The lines the AI is working on now, and how long ago it last took or returned some. */
 export interface Activity {
   lineIds: number[];

@@ -12,7 +12,6 @@ import {
   downloadsFolder,
   freePath,
   importSubtitle,
-  listSubtitles,
   readSubtitle,
   resolvePath,
   shortPath,
@@ -46,7 +45,6 @@ import type {
   SaveWarning,
   ServerMessage,
   StartResult,
-  SubtitleChoice,
   View,
 } from './messages';
 import {
@@ -770,16 +768,6 @@ export class Studio {
 
   private isImported(file: string) {
     return existsSync(this.imports) && file.startsWith(realpathSync(this.imports) + path.sep);
-  }
-
-  async subtitleChoices(): Promise<SubtitleChoice[]> {
-    if (!this.current || this.isImported(this.current.source)) return [];
-    const { source } = this.current;
-    const isChanged = await this.isSourceChanged();
-    return (await listSubtitles(source)).map((name) => {
-      const isOpen = name === path.basename(source);
-      return { name, isOpen, ...(isOpen && isChanged && { isChanged }) };
-    });
   }
 
   /**

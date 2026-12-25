@@ -39,12 +39,8 @@ vi.mock('./locate', { spy: true });
 afterEach(() => vi.restoreAllMocks());
 
 describe('opening a file in the editor', () => {
-  it('lists the subtitles in the folder and opens one by name', async () => {
+  it('opens a file of the folder by name', async () => {
     const { folder, studio } = await setUp();
-    expect(await studio.subtitleChoices()).toEqual([
-      { name: 'a.srt', isOpen: true },
-      { name: 'b.srt', isOpen: false },
-    ]);
     await studio.openFromEditor('b.srt');
     expect(studio.open.source).toBe(path.join(folder, 'b.srt'));
     await expect(studio.openFromEditor('../a.srt')).rejects.toThrow();
@@ -722,7 +718,7 @@ describe('a file that was exported again', () => {
     const { folder, studio, file } = await proofread();
     const { path: saved } = await studio.save();
     writeFileSync(file, exported(['one', 'new', 'too', 'three', 'four'], 5));
-    expect((await studio.subtitleChoices()).find(({ name }) => name === 'talk.srt')?.isChanged).toBe(true);
+    expect(await studio.isSourceChanged()).toBe(true);
 
     const { carried, resumed } = await studio.openFile(file, false);
     expect(resumed).toBe(false);

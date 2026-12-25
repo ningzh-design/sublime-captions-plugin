@@ -37121,15 +37121,6 @@ var Studio = class {
   isImported(file2) {
     return (0, import_node_fs5.existsSync)(this.imports) && file2.startsWith((0, import_node_fs5.realpathSync)(this.imports) + import_node_path7.default.sep);
   }
-  async subtitleChoices() {
-    if (!this.current || this.isImported(this.current.source)) return [];
-    const { source } = this.current;
-    const isChanged = await this.isSourceChanged();
-    return (await listSubtitles(source)).map((name) => {
-      const isOpen = name === import_node_path7.default.basename(source);
-      return { name, isOpen, ...isOpen && isChanged && { isChanged } };
-    });
-  }
   /**
    * Opens a file for the user. The AI client hears of it when they start a run, or when it submits lines of the previous
    * file. Without contents, `name` is a file beside the open one.
@@ -46243,8 +46234,6 @@ async function startWebServer(studio2, editorDirectory, addressFile, isCurrent2)
         const picked = size === void 0 ? void 0 : { name: String(name), size, sample: String(sample) };
         return json2(response, 200, { linked: await studio2.chooseMedia(String(name), picked) });
       }
-      case "GET /api/subtitles":
-        return json2(response, 200, await studio2.subtitleChoices());
       case "POST /api/subtitles": {
         const { name, content: content2 } = await readJson(request);
         await studio2.openFromEditor(

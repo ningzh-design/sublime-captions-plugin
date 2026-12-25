@@ -220,8 +220,6 @@ export async function startWebServer(
         const picked = size === undefined ? undefined : { name: String(name), size, sample: String(sample) };
         return json(response, 200, { linked: await studio.chooseMedia(String(name), picked) });
       }
-      case 'GET /api/subtitles':
-        return json(response, 200, await studio.subtitleChoices());
       case 'POST /api/subtitles': {
         // `content` is base64: the file may be in any encoding.
         const { name, content } = await readJson<{ name: string; content?: string }>(request);

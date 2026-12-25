@@ -25,7 +25,9 @@ Under “Needs review”, each line shows your reason, the lines around it and, 
 
 ## A new export
 
-When the original was exported again while it is open, the folder button before the file name, “Open subtitles” (打开字幕), marks it as changed in its menu. Choosing it there opens the new version with the earlier work: lines with the same text keep their result, and the times are those of the new file. A message says how many lines are new and which of the user's own lines were not found.
+When the original was exported again while it is open, the user presses the folder button before the file name, “Open subtitles” (打开字幕), and chooses the file again. It opens the new version with the earlier work: lines with the same text keep their result, and the times are those of the new file. A message says how many lines are new and which of the user's own lines were not found.
+
+“Open subtitles” brings up the window of the system to choose a file. While you are still working on the open file, or when it has changes that are not saved as a file, the editor first says so and asks. Either way the finished lines and the changes are kept.
 
 ## Views
 

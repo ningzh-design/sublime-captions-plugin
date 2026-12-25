@@ -188,7 +188,7 @@ const en = {
   saveWarnings: {
     styleTagsLost: 'Some style tags inside these changed lines were lost: {lines}.',
     sourceChanged:
-      'The original file has changed since you opened it. This file has the earlier lines and times. Choose it again under “Open” to bring your work over.',
+      'The original file has changed since you opened it. This file has the earlier lines and times. Open it again with “Open subtitles” to bring your work over.',
     fast: 'Too fast to read: {count} ({lines}).',
     overlap: 'Overlapping an earlier line: {count} ({lines}).',
     short: 'Shown for less than half a second: {count} ({lines}).',
@@ -309,8 +309,12 @@ const en = {
   noFile: 'No subtitle file is open. Open one here, or ask the AI to open one.',
   openFile: 'Open subtitles',
   dropFileHint: 'or drop subtitles on this page',
-  openWhileRunning: 'The AI is still working on this file. Opening another one stops that; finished lines are kept.',
-  openChanged: 'Exported again. Open it to go on with the new times.',
+  openAsk: 'Open other subtitles?',
+  openYes: 'Open anyway',
+  openWhileRunning:
+    'The AI is still working on this file. Lines left: {count}. Opening another file stops that; finished lines are kept.',
+  openUnsaved:
+    'Your changes have not been saved as a file yet. They are kept, and come back when you open this file again.',
   carried: 'The file was exported again. Lines that keep the earlier work: {count}.',
   carriedLeft: 'New or different, still to be processed: {count}.',
   carriedLost: 'Written by you, but not in the new file: {count} ({lines}).',
@@ -529,7 +533,7 @@ export const editorText: Record<Lang, EditorText> = {
     saveWarnings: {
       styleTagsLost: '这些改过的行丢了一部分行内样式：{lines}。',
       sourceChanged:
-        '打开之后，原文件有变动。保存的仍是之前的字幕和时间。在“打开”里再选一次这个文件，可以接上已有的修改。',
+        '打开之后，原文件有变动。保存的仍是之前的字幕和时间。点“打开字幕”再选一次这个文件，可以接上已有的修改。',
       fast: '{count} 行字数过多（{lines}）。',
       overlap: '{count} 行和前面的字幕时间重叠（{lines}）。',
       short: '{count} 行显示不到半秒（{lines}）。',
@@ -648,8 +652,10 @@ export const editorText: Record<Lang, EditorText> = {
     noFile: '还没有打开字幕文件。可以在这里打开，或让 AI 打开。',
     openFile: '打开字幕',
     dropFileHint: '也可以把字幕拖到页面上',
-    openWhileRunning: 'AI 还在处理当前字幕。换文件会中断，已处理的行会保留。',
-    openChanged: '文件已重新导出。点这里打开新版，已有的修改会保留。',
+    openAsk: '打开其他字幕？',
+    openYes: '仍要打开',
+    openWhileRunning: 'AI 还在处理当前字幕，还有 {count} 行没处理完。换文件会中断处理，已处理的行会保留。',
+    openUnsaved: '当前字幕的改动还没有保存成文件。换文件后改动会保留，再打开这个文件时恢复。',
     carried: '文件重新导出过，{count} 行沿用了之前的结果。',
     carriedLeft: '{count} 行是新的或文字有变化，还没处理。',
     carriedLost: '你改过的 {count} 行在新文件里找不到：{lines}。',
@@ -863,7 +869,7 @@ export const editorText: Record<Lang, EditorText> = {
     saveWarnings: {
       styleTagsLost: '這些改過的行遺失了部分行內樣式：{lines}。',
       sourceChanged:
-        '開啟之後，原檔案有變動。儲存的仍是之前的字幕和時間。在「開啟」裡再選一次這個檔案，可以接上已有的修改。',
+        '開啟之後，原檔案有變動。儲存的仍是之前的字幕和時間。點「開啟字幕」再選一次這個檔案，可以接上已有的修改。',
       fast: '{count} 行字數過多（{lines}）。',
       overlap: '{count} 行和前面的字幕時間重疊（{lines}）。',
       short: '{count} 行顯示不到半秒（{lines}）。',
@@ -982,8 +988,10 @@ export const editorText: Record<Lang, EditorText> = {
     noFile: '還沒有開啟字幕檔案。可以在這裡開啟，或讓 AI 開啟。',
     openFile: '開啟字幕',
     dropFileHint: '也可以把字幕拖到頁面上',
-    openWhileRunning: 'AI 還在處理目前的字幕。換檔案會中斷，已處理的行會保留。',
-    openChanged: '檔案已重新匯出。點這裡開啟新版，已有的修改會保留。',
+    openAsk: '開啟其他字幕？',
+    openYes: '仍要開啟',
+    openWhileRunning: 'AI 還在處理目前的字幕，還有 {count} 行沒處理完。換檔案會中斷處理，已處理的行會保留。',
+    openUnsaved: '目前字幕的修改還沒有儲存成檔案。換檔案後修改會保留，再開啟這個檔案時恢復。',
     carried: '檔案重新匯出過，{count} 行沿用了之前的結果。',
     carriedLeft: '{count} 行是新的或文字有變化，還沒處理。',
     carriedLost: '你改過的 {count} 行在新檔案裡找不到：{lines}。',
@@ -1205,7 +1213,7 @@ export const editorText: Record<Lang, EditorText> = {
     saveWarnings: {
       styleTagsLost: 'Des balises de style ont été perdues dans ces lignes modifiées : {lines}.',
       sourceChanged:
-        'Le fichier d’origine a changé depuis son ouverture. Ce fichier garde les lignes et les temps d’avant. Choisissez-le de nouveau dans « Ouvrir » pour reprendre votre travail.',
+        'Le fichier d’origine a changé depuis son ouverture. Ce fichier garde les lignes et les temps d’avant. Choisissez-le de nouveau avec « Ouvrir des sous-titres » pour reprendre votre travail.',
       fast: 'Trop rapides à lire : {count} ({lines}).',
       overlap: 'Chevauchent une ligne précédente : {count} ({lines}).',
       short: 'Affichées moins d’une demi-seconde : {count} ({lines}).',
@@ -1327,9 +1335,12 @@ export const editorText: Record<Lang, EditorText> = {
     noFile: 'Aucun fichier de sous-titres ouvert. Ouvrez-en un ici, ou demandez à l’IA de le faire.',
     openFile: 'Ouvrir des sous-titres',
     dropFileHint: 'ou déposez des sous-titres sur la page',
+    openAsk: 'Ouvrir d’autres sous-titres ?',
+    openYes: 'Ouvrir quand même',
     openWhileRunning:
-      'L’IA travaille encore sur ce fichier. En ouvrir un autre l’interrompt ; les lignes terminées sont conservées.',
-    openChanged: 'Exporté à nouveau. Ouvrez-le pour continuer avec les nouveaux temps.',
+      'L’IA travaille encore sur ce fichier. Lignes restantes : {count}. En ouvrir un autre l’interrompt ; les lignes terminées sont conservées.',
+    openUnsaved:
+      'Vos modifications ne sont pas encore enregistrées dans un fichier. Elles sont conservées et reviennent quand vous rouvrez ce fichier.',
     carried: 'Le fichier a été exporté à nouveau. {count} ligne(s) gardent le travail précédent.',
     carriedLeft: '{count} ligne(s) nouvelles ou différentes restent à traiter.',
     carriedLost: '{count} ligne(s) que vous aviez écrites ne sont plus dans le fichier : {lines}.',
