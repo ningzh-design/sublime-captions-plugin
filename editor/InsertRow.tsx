@@ -226,12 +226,12 @@ export const InsertRow: React.FC = () => {
       onBlur={({ relatedTarget }) => {
         if (relatedTarget instanceof Element && !relatedTarget.closest('video, [data-insert-row]')) setArmed(null);
       }}
-      className="flex gap-[--edge] px-[--edge] py-1.5 bg-slate-50 dark:bg-slate-900"
+      className="flex gap-[--edge] px-[--side] py-1.5 bg-slate-50 dark:bg-slate-900"
     >
       {/* Where the other rows have their checkbox: a line that does not exist yet cannot be selected. */}
       <span aria-hidden="true" className="w-4 flex-shrink-0" />
 
-      <div className="flex-1 min-w-0 max-w-[72rem]">
+      <div className="flex-1 min-w-0 max-w-[--line]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-[26px] pb-1 text-l7">
           <span
             className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-l7 font-medium whitespace-nowrap ${tint}`}
@@ -257,7 +257,7 @@ export const InsertRow: React.FC = () => {
         </div>
 
         <textarea
-          className="w-full bg-white dark:bg-slate-950 border-2 border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-slate-100 text-sm sm:text-base leading-relaxed"
+          className="w-full bg-white dark:bg-slate-950 border-2 border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-slate-100 line-text text-sm sm:text-base leading-relaxed"
           value={inserting.text}
           aria-label={text.newLinePlaceholder}
           placeholder={text.newLinePlaceholder}

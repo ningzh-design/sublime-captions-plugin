@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import type { Cue } from '../domain/subtitle/model';
 import { useEditorStore } from './store';
@@ -43,10 +44,19 @@ export const usePlayer = create<PlayerState>()(() => nothing);
 /** The user's choice whether the list makes room for the video, for every video; null until they have decided. */
 const useRoom = create<{ makesRoom: boolean | null }>()(() => ({ makesRoom: savedMakesRoom() }));
 
-/** An upright video is as high as several lines and would cover what the user decides on, so there it is the default. */
+/** From here on the lines have more room than they need (see `.line-list` in styles.css), so the video gets the right side. */
+const wideWindow = matchMedia('(min-width: 1432px)');
+const onWideChange = (listener: () => void) => {
+  wideWindow.addEventListener('change', listener);
+  return () => wideWindow.removeEventListener('change', listener);
+};
+
+/** An upright video is as high as several lines and would cover what the user decides on, so there it is the default,
+    as it is in a wide window. */
 export function useMakesRoom(): boolean {
   const isUpright = usePlayer((state) => state.isUpright);
-  return useRoom((state) => state.makesRoom) ?? isUpright;
+  const isWide = useSyncExternalStore(onWideChange, () => wideWindow.matches);
+  return useRoom((state) => state.makesRoom) ?? (isUpright || isWide);
 }
 
 export function setMakesRoom(makesRoom: boolean) {

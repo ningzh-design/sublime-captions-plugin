@@ -184,7 +184,7 @@ const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, disabled, onChoos
         data-choice
         disabled={disabled}
         onClick={onChoose}
-        className={`${choiceClasses} peer block w-full px-4 pt-2 pb-1.5 text-sm sm:text-base font-medium`}
+        className={`${choiceClasses} peer block w-full px-4 pt-2 pb-1.5 line-text text-sm sm:text-base font-medium`}
       >
         <span className="sr-only">{source}: </span>
         {children}
@@ -314,7 +314,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
       onPointerDown={() => isListed && setCurrent(cue.id)}
       onFocus={() => isListed && setCurrent(cue.id)}
       // Rows out of view are not laid out, which keeps thousands of lines quick. The browser can still find their text.
-      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-[--edge] px-[--edge] py-1.5 transition-colors ${
+      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-[--edge] px-[--side] py-1.5 transition-colors ${
         isActive ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900'
       } ${needsCheck && (isCurrent || !isListed) ? 'shadow-[inset_4px_0_0_#f59e0b]' : ''}`}
     >
@@ -347,7 +347,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
       <div
         // The placeholder says to double-click a line, so all of it reacts. With a result, only the result does.
         onDoubleClick={({ target }) => isEmpty && !(target as Element).closest('button, textarea') && startEdit()}
-        className="flex-1 min-w-0 max-w-[72rem]"
+        className="flex-1 min-w-0 max-w-[--line]"
       >
         {/* As on the website: the number and the exact time above the text. Kinds of changes show when pointed at,
             above the result: the columns are those of the text, once the time fits into one. */}
@@ -384,7 +384,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
           {/* Side by side, except on phone widths: there the original shows only when it cannot be merged. */}
           <div
             onDoubleClick={() => isKept && startEdit()}
-            className={`text-sm sm:text-base ${isKept || needsCheck ? 'font-medium text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
+            className={`line-text text-sm sm:text-base ${isKept || needsCheck ? 'font-medium text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
           >
             {!isKept && !isAdded && <span className="sr-only">{text.original}: </span>}
             {before && needsCheck && <ContextLine side="before">{before}</ContextLine>}
@@ -432,7 +432,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
               {/* Double-click is a shortcut; the pencil button does the same for keyboard and touch. */}
               <div
                 onDoubleClick={() => !cue.deleted && !isEmpty && startEdit()}
-                className={`self-stretch text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100 ${isWaiting && !isEmpty ? 'opacity-50' : ''}`}
+                className={`self-stretch line-text text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100 ${isWaiting && !isEmpty ? 'opacity-50' : ''}`}
               >
                 {cue.deleted || isKept ? null : typing === 'now' ? (
                   // The whole text keeps the place, so the lines below do not jump.
@@ -484,7 +484,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         </div>
       </div>
 
-      <div className="flex-shrink-0 self-start -my-0.5 min-w-[60px] flex items-center justify-end gap-1 transition-opacity sm:[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+      <div className="flex-shrink-0 self-start -my-0.5 min-w-[--actions] flex items-center justify-end gap-1 transition-opacity sm:[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
         {canRevert && (
           <IconButton
             label={cue.deleted ? text.actionRestore : text.undo}

@@ -549,9 +549,12 @@ export const ReviewEditor: React.FC = () => {
     );
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
+    <div
+      style={{ '--reserved': `${reserved}px` } as React.CSSProperties}
+      className="editor-frame flex-1 min-h-0 flex flex-col"
+    >
       {/* In a wide window the buttons of both rows are one column, as wide as the wider pair, so their edges line up. */}
-      <header className="flex-shrink-0 px-[--edge] pt-3 pb-2 flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto]">
+      <header className="flex-shrink-0 px-[--side] pt-3 pb-2 flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto]">
         <div className="relative flex items-center gap-1 sm:gap-2 lg:contents">
           <div className="contents lg:flex lg:items-center lg:gap-2">
             <div className="min-w-0 flex-1">
@@ -672,17 +675,17 @@ export const ReviewEditor: React.FC = () => {
       >
         {/* Without the local server a change would go nowhere, so everything that makes one is off. */}
         <fieldset disabled={!online} className="contents">
-          <MoveStatus className="flex-shrink-0 px-[--edge] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100" />
+          <MoveStatus className="flex-shrink-0 px-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100" />
           {isRunning && online && (isPaused || resuming) && (
             <p
               role="status"
-              className="flex-shrink-0 px-[--edge] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
+              className="flex-shrink-0 px-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
             >
               {resuming === 'unheard' ? text.resumeUnheard : isPaused ? text.paused : text.resumeTold}
             </p>
           )}
           {isPreview && (
-            <p className="flex-shrink-0 px-[--edge] py-3 text-sm text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+            <p className="flex-shrink-0 px-[--side] py-3 text-sm text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
               {(isSource
                 ? [text.sourceLines.replace('{count}', String(shown.length))]
                 : [
@@ -697,7 +700,7 @@ export const ReviewEditor: React.FC = () => {
           )}
           {/* Lines that wait for a decision explain themselves. */}
           {group && group !== 'check' && (
-            <div className="flex-shrink-0 min-h-[52px] px-[--edge] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex-shrink-0 min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
               <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.kinds[group].hint}</p>
               {members.length > 0 && (
                 <SmoothButton
@@ -715,7 +718,7 @@ export const ReviewEditor: React.FC = () => {
             </div>
           )}
           {filter === 'undone' && (
-            <div className="flex-shrink-0 min-h-[52px] px-[--edge] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex-shrink-0 min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
               <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.undoneHint}</p>
               {shown.length > 0 && (
                 <SmoothButton onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
@@ -725,14 +728,14 @@ export const ReviewEditor: React.FC = () => {
             </div>
           )}
           {filter === 'unprocessed' && shown.length > 0 && (
-            <div className="flex-shrink-0 min-h-[52px] px-[--edge] py-2 flex items-center border-b border-slate-200 dark:border-slate-800">
+            <div className="flex-shrink-0 min-h-[52px] px-[--side] py-2 flex items-center border-b border-slate-200 dark:border-slate-800">
               <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
                 {isRunning ? text.unprocessedRunning : text.unprocessedHint}
               </p>
             </div>
           )}
           {isDeciding && checkTotal > 0 && (
-            <div className="flex-shrink-0 min-h-[52px] px-[--edge] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex-shrink-0 min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
               <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
                 <span role="status" className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
                   {text.decided.replace('{done}', String(checkDone)).replace('{total}', String(checkTotal))}
@@ -768,11 +771,12 @@ export const ReviewEditor: React.FC = () => {
           {/* With the video window open, the last lines can be scrolled out from under it. */}
           <div
             ref={scrollRef}
-            style={{ '--reserved': `${reserved}px` } as React.CSSProperties}
             className={`flex-1 overflow-y-auto sm:pr-[min(var(--reserved),100vw-26rem)] scroll-py-16 transition-opacity ${online ? '' : 'opacity-60'} ${isVideoOpen ? 'pb-20 sm:pb-[60dvh]' : 'pb-20'}`}
           >
             {shown.length === 0 && showsForm ? (
-              <InsertRow />
+              <div className="line-list">
+                <InsertRow />
+              </div>
             ) : shown.length === 0 ? (
               <p className="p-12 text-center text-slate-600 dark:text-slate-300">
                 {query
@@ -786,7 +790,7 @@ export const ReviewEditor: React.FC = () => {
                         : text.noChanges}
               </p>
             ) : isPreview ? (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+              <div className="line-list divide-y divide-slate-200 dark:divide-slate-800">
                 {showsForm && formAfter === 0 && <InsertRow key="insert" />}
                 {shown.map((cue) =>
                   // The form takes the place of the added line it changes.
@@ -808,7 +812,7 @@ export const ReviewEditor: React.FC = () => {
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+              <div className="line-list divide-y divide-slate-200 dark:divide-slate-800">
                 {showsForm && formAfter === 0 && <InsertRow key="insert" />}
                 {shown.map((cue) =>
                   cue.id === changingId ? (

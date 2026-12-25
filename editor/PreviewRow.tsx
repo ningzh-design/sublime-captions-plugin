@@ -55,7 +55,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
     <div
       data-cue-id={cue.id}
       onPointerEnter={() => selection.onDragEnter(cue.id)}
-      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-[--edge] px-[--edge] py-1.5 transition-colors ${
+      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-[--edge] px-[--side] py-1.5 transition-colors ${
         isActive ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900'
       }`}
     >
@@ -83,7 +83,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
           {isSelected && <CheckIcon className="w-3 h-3 text-white stroke-[3]" />}
         </span>
       </button>
-      <div className="flex-1 min-w-0 max-w-[72rem]">
+      <div className="flex-1 min-w-0 max-w-[--line]">
         <div className="flex items-center gap-2 min-h-[26px] text-l7 whitespace-nowrap">
           <span
             title={isChanged ? text.lineChanged : undefined}
@@ -124,7 +124,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
           // Double-click is a shortcut; the pencil button does the same for keyboard and touch.
           <p
             onDoubleClick={startEdit}
-            className={`min-h-6 text-sm sm:text-base leading-normal whitespace-pre-line break-words ${
+            className={`min-h-6 line-text text-sm sm:text-base leading-normal whitespace-pre-line break-words ${
               isLeft ? 'text-slate-500 dark:text-slate-400' : 'font-medium text-slate-900 dark:text-slate-100'
             }`}
           >
@@ -134,7 +134,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
         )}
       </div>
       {editText === null && !isSource && (
-        <div className="flex-shrink-0 self-start -my-0.5 min-w-[60px] flex items-center justify-end gap-1 transition-opacity sm:[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+        <div className="flex-shrink-0 self-start -my-0.5 min-w-[--actions] flex items-center justify-end gap-1 transition-opacity sm:[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
           {cue.added && (
             <IconButton
               label={text.removeAdded}

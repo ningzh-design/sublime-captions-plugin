@@ -1390,6 +1390,48 @@ describe('Editor: video', () => {
     needsVideo,
   );
   it(
+    'has larger text and the lines in the middle in a wide window, as far as the video leaves room',
+    async () => {
+      // Lines with and without a change have a different number of buttons.
+      const { page, ui, window } = await start(({ id, text }) => (id % 2 ? text : `${text}!`));
+      const layout = () =>
+        page.evaluate(() => {
+          const row = document.querySelector('[data-cue-id="2"]');
+          const list = row.parentElement.getBoundingClientRect();
+          const buttons = row.lastElementChild.getBoundingClientRect();
+          return {
+            font: getComputedStyle(row.querySelector('.line-text')).fontSize,
+            left: row.querySelector('button').getBoundingClientRect().left + 8 - list.left,
+            right: list.right - buttons.right,
+            header: document.querySelector('header label span').getBoundingClientRect().left - list.left,
+            columns: new Set([...document.querySelectorAll('[data-cue-id] > .flex-1')].map((item) => item.clientWidth))
+              .size,
+            overflow: document.documentElement.scrollWidth - innerWidth,
+          };
+        });
+      const check = async (width, font, isCentred) => {
+        await page.setViewportSize({ width, height: 900 });
+        await until(`the text at ${width}`, async () => (await layout()).font === font);
+        const { left, right, header, columns, overflow } = await layout();
+        const at = `at ${width}: ${JSON.stringify({ left, right, header })}`;
+        assert.ok(Math.abs(left - header) < 1, `the header starts with the lines ${at}`);
+        assert.equal(left > 25, isCentred, at);
+        // The scrollbar takes up to 8px.
+        if (isCentred) assert.ok(Math.abs(left - right) <= 8, at);
+        assert.equal(columns, 1, `the columns line up ${at}`);
+        assert.equal(overflow, 0, at);
+      };
+      await check(1280, '16px', false);
+      await check(1500, '18px', false);
+      await check(2200, '18px', true);
+      await ui.button('Show video').click();
+      await window.waitFor();
+      await check(2200, '18px', true);
+      await check(1500, '16px', false);
+    },
+    needsVideo,
+  );
+  it(
     'reviews by ear, one open line after another',
     async () => {
       const ending = ({ id, text }) =>

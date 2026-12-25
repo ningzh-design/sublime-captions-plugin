@@ -31,7 +31,7 @@ export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, isChoice }) 
     <div>
       <textarea
         // As tall as its text, where the browser can do that.
-        className="w-full min-h-[4.25rem] [field-sizing:content] bg-white dark:bg-slate-950 border-2 border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-slate-100 text-sm sm:text-base leading-relaxed"
+        className="w-full min-h-[4.25rem] [field-sizing:content] bg-white dark:bg-slate-950 border-2 border-slate-300 dark:border-slate-600 rounded-lg p-2 text-slate-900 dark:text-slate-100 line-text text-sm sm:text-base leading-relaxed"
         value={value}
         aria-label={`${text.actionEdit} #${cue.id}`}
         onChange={(event) => actions.changeEditText(event.target.value)}

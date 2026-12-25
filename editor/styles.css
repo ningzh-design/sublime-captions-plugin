@@ -16,6 +16,42 @@
   }
 }
 
+/* A very wide window has its lines in the middle, and the header and the bars above them start and end with them.
+   --side is the room left and right of all that. The lines take 1500px: 1280 for the text, the rest for the checkbox, the
+   buttons and the room around them. 8px are the scrollbar, --reserved is what the video takes on the right. */
+.editor-frame {
+  --side: max(var(--edge), (100vw - 8px - var(--reserved, 0px) - 1500px) / 2 + 24px);
+}
+
+/* The rows ask the list and not the window how much room there is, because the video can take a part of it. */
+.line-list {
+  container: lines / inline-size;
+}
+
+.line-list > * {
+  --line: 72rem;
+  --actions: 60px;
+}
+
+/* Room for all the buttons a line can have, so that the columns are the same in every line. */
+@container lines (min-width: 1024px) {
+  .line-list > * {
+    --actions: 108px;
+  }
+}
+
+/* Larger text instead of longer lines: about 35 Chinese characters in a column either way. */
+@container lines (min-width: 1424px) {
+  .line-list > * {
+    --line: 80rem;
+  }
+
+  .line-list .line-text {
+    font-size: 18px;
+    line-height: 28px;
+  }
+}
+
 /* Same colour as the page in main.tsx. */
 body {
   background-color: #e2e8f0;

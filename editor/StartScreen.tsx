@@ -22,8 +22,8 @@ const noop = () => {};
 const EmptyEditor: React.FC = () => {
   const text = useText();
   return (
-    <div inert aria-hidden="true" className="absolute inset-0 flex flex-col select-none">
-      <div className="flex-shrink-0 px-[--edge] pt-3 pb-2 flex flex-col gap-2">
+    <div inert aria-hidden="true" className="editor-frame absolute inset-0 flex flex-col select-none">
+      <div className="flex-shrink-0 px-[--side] pt-3 pb-2 flex flex-col gap-2">
         <div className="flex items-center gap-1 sm:gap-2">
           <div className="min-w-0 flex-1 flex flex-col gap-2.5 py-1.5">
             <span className={`${bar} h-3.5 w-56 max-w-full`} />
@@ -60,18 +60,18 @@ const EmptyEditor: React.FC = () => {
           </div>
         </div>
       </div>
-      <div className="flex-1 min-h-0 overflow-hidden rounded-t-[24px] bg-white dark:bg-slate-950 divide-y divide-slate-200 dark:divide-slate-800">
+      <div className="flex-1 min-h-0 overflow-hidden rounded-t-[24px] bg-white dark:bg-slate-950 line-list divide-y divide-slate-200 dark:divide-slate-800">
         {ROWS.map((width, index) => (
-          <div key={index} className="h-[63px] flex items-center gap-[--edge] px-[--edge]">
+          <div key={index} className="h-[63px] flex items-center gap-[--edge] px-[--side]">
             <span className="flex-shrink-0 w-4 h-4 rounded border border-slate-300 dark:border-slate-600" />
-            <span className="flex-1 min-w-0 max-w-[72rem] flex flex-col gap-3">
+            <span className="flex-1 min-w-0 max-w-[--line] flex flex-col gap-3">
               <span className={`${bar} h-1.5 w-36`} />
               <span className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-x-4 md:gap-x-6">
                 <span className={`${bar} h-2.5`} style={{ width: `${width}%` }} />
                 <span className={`${bar} h-2.5 max-[479px]:hidden`} style={{ width: `${width}%` }} />
               </span>
             </span>
-            <span className="flex-shrink-0 w-[60px]" />
+            <span className="flex-shrink-0 w-[--actions]" />
           </div>
         ))}
       </div>
