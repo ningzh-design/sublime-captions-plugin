@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -17,8 +19,31 @@ const inbox = new Inbox(path.join(dataDirectory, 'inbox'));
 const studio = new Studio(dataDirectory, inbox);
 const watchCommand = `node "${path.resolve(process.argv[1])}" --watch "${inbox.file}"`;
 let web: ReturnType<typeof startWebServer> | undefined;
+
+const readProgram = () => {
+  try {
+    return readFileSync(process.argv[1], 'utf8');
+  } catch {
+    return null;
+  }
+};
+const program = createHash('sha256')
+  .update(readProgram() ?? '')
+  .digest('hex');
+/** Whether this program is still the one on the disk. After an update there, the page is new and this is not. */
+const isCurrent = () => {
+  const now = readProgram();
+  return now === null || createHash('sha256').update(now).digest('hex') === program;
+};
 const editorUrl = async () =>
-  (await (web ??= startWebServer(studio, path.join(here, 'editor'), path.join(dataDirectory, 'editor.json')))).url;
+  (
+    await (web ??= startWebServer(
+      studio,
+      path.join(here, 'editor'),
+      path.join(dataDirectory, 'editor.json'),
+      isCurrent,
+    ))
+  ).url;
 
 const shutDown = async () => {
   await studio.flushDraft();

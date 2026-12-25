@@ -14,7 +14,8 @@ export type ErrorCode =
   | 'timingChanged'
   | 'noFolder'
   | 'badName'
-  | 'offline';
+  | 'offline'
+  | 'outdated';
 
 export class UserError extends Error {
   constructor(

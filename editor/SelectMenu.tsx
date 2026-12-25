@@ -1,12 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ChevronDownIcon } from '../components/ui/Icons';
 import { Menu } from '../components/ui/Menu';
-import { invert } from './selection';
+import { applySide, invert, restorable, undoOf, type Undone } from './selection';
+import { useEditorStore } from './store';
+import { updateCues } from './sync';
 import { useText } from './text';
 import { usePresence } from './usePresence';
 
 const itemClasses =
-  'w-full px-3 py-2 flex items-center rounded-lg text-left text-l5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors';
+  'w-full px-3 py-2 flex items-center rounded-lg text-left text-l5 text-slate-700 dark:text-slate-300 enabled:hover:bg-slate-100 dark:enabled:hover:bg-slate-700/50 transition-colors disabled:opacity-50';
 
 interface SelectMenuProps {
   selectedIds: ReadonlySet<number>;
@@ -15,12 +17,33 @@ interface SelectMenuProps {
   onSelect: (ids: Set<number>) => void;
 }
 
-/** The small arrow next to the box above the list: all lines, none, or the other ones. */
+/**
+ * The small arrow next to the box above the list: all lines, none, or the other ones, and going back to the original in the
+ * selected lines, which needs no AI. The menu of the progress has the rest.
+ */
 export const SelectMenu: React.FC<SelectMenuProps> = ({ selectedIds, shownIds, onSelect }) => {
   const text = useText();
   const [isOpen, setIsOpen] = useState(false);
   const isShown = usePresence(isOpen);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const cues = useEditorStore((state) => state.cues);
+  /** The last undo, and the selection it was for: it can be taken back until something else is selected. */
+  const [undone, setUndone] = useState<{ ids: ReadonlySet<number>; lines: Undone } | null>(null);
+  const toUndo = useMemo(() => undoOf(cues, selectedIds), [cues, selectedIds]);
+  const toRestore = useMemo(
+    () => (undone?.ids === selectedIds ? restorable(cues, undone.lines) : []),
+    [cues, selectedIds, undone],
+  );
+  const isUndone = toRestore.length > 0;
+  const undo = () => {
+    const lines = isUndone ? toRestore : toUndo;
+    updateCues(
+      lines.map(({ before }) => before.id),
+      applySide(lines, isUndone ? 'before' : 'after'),
+    );
+    setUndone(isUndone ? null : { ids: selectedIds, lines });
+  };
+
   const items: [string, () => Set<number>][] = [
     [text.btnSelectAll, () => new Set([...selectedIds, ...shownIds])],
     [text.actionDeselect, () => new Set()],
@@ -56,6 +79,16 @@ export const SelectMenu: React.FC<SelectMenuProps> = ({ selectedIds, shownIds, o
               {label}
             </button>
           ))}
+          <div role="separator" className="my-1 border-t border-slate-200 dark:border-slate-700" />
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!isUndone && toUndo.length === 0}
+            onClick={undo}
+            className={itemClasses}
+          >
+            {isUndone ? text.actionRestore : text.undoSelected}
+          </button>
         </Menu>
       )}
     </>

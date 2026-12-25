@@ -259,6 +259,8 @@ interface StartFormProps {
   options: RunOptions;
   onChange: (options: RunOptions) => void;
   plan: RunPlan;
+  /** How many of the selected lines are not in the list, because of a filter or a search. */
+  hiddenCount: number;
   /** Shows the settings of the run, which cannot be changed until it ends or is stopped. */
   isRunning: boolean;
   /** Opens a form in the chat, if the AI client has one. */
@@ -266,7 +268,7 @@ interface StartFormProps {
 }
 
 /** The choices for a run, in the menu of the progress. The arrow beside the progress starts it. */
-export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, isRunning, onAsk }) => {
+export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, hiddenCount, isRunning, onAsk }) => {
   const text = useText();
   const { targetLanguage, uiLanguage } = options;
   const isTranslation = options.processingMode === 'translate';
@@ -350,6 +352,7 @@ export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, i
             plan.selected.leftOut > 0 &&
             text.selectedLeftOut.replace('{count}', String(plan.selected.leftOut))}
         </Note>
+        <Note>{!isRunning && hiddenCount > 0 && text.selectedHidden.replace('{count}', String(hiddenCount))}</Note>
         <Note>
           {!isRunning && plan.unproofread > 0 && text.unproofreadNote.replace('{count}', String(plan.unproofread))}
         </Note>

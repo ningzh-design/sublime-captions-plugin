@@ -135,6 +135,11 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   /** Goes to the selected lines, and with each press on to the next group of them. */
   const jumpedTo = useRef<number | null>(null);
   const canJump = useMemo(() => shownIds.some((id) => selectedIds.has(id)), [shownIds, selectedIds]);
+  /** Of the lines the arrow is for, so that it fits the number beside the title. */
+  const hiddenCount = useMemo(() => {
+    const shown = new Set(shownIds);
+    return [...(plan.selected?.ids ?? [])].filter((id) => !shown.has(id)).length;
+  }, [plan, shownIds]);
   const jump = () => {
     const next = nextGroup(shownIds, selectedIds, jumpedTo.current);
     if (next === undefined) return;
@@ -446,6 +451,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
                 onOptions(next);
               }}
               plan={plan}
+              hiddenCount={hiddenCount}
               isRunning={isRunning}
               onAsk={canAsk && online ? () => void ask() : undefined}
             />

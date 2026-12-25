@@ -11,12 +11,14 @@
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
+  appendFileSync,
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -123,7 +125,7 @@ const openedLinks = () => {
 };
 
 /** An AI client with its own server. `data` is shared by the sessions of one user. */
-async function startAi({ data = path.join(root, `data${++folders}`), onAsk } = {}) {
+async function startAi({ data = path.join(root, `data${++folders}`), onAsk, server = SERVER } = {}) {
   const test = current.getStore();
   const client = new Client(
     { name: 'full-test', version: '1' },
@@ -132,7 +134,7 @@ async function startAi({ data = path.join(root, `data${++folders}`), onAsk } = {
   if (onAsk) client.setRequestHandler(ElicitRequestSchema, ({ params }) => onAsk(params));
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [SERVER],
+    args: [server],
     env: {
       ...process.env,
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,
@@ -1054,12 +1056,12 @@ describe('Editor: runs', () => {
     const low = await boxOf(follow);
     assert.ok(Math.abs(low.x + low.width / 2 - 640) < 2, `the middle is at ${low.x + low.width / 2}`);
     // It makes room for the bar, and comes down again after it.
-    await ui.button('Select line #150').click();
+    await ui.save();
     await bar.waitFor();
     await until('the end of the move', isStill);
     const [high, under] = await Promise.all([boxOf(follow), boxOf(bar)]);
     assert.ok(high.bottom <= under.top, `${high.bottom} > ${under.top}`);
-    await ui.button('Clear selection').click();
+    await ui.button('Close message').click();
     await until('its old place', async () => Math.abs((await boxOf(follow)).y - low.y) < 1);
     await follow.click();
     await until('the button to go', async () => (await follow.count()) === 0);
@@ -1281,25 +1283,28 @@ describe('Editor: runs', () => {
     const { page, ui } = await start(['one', 'two']);
     await ui.closeRunMenu();
     /** Does something and follows how visible the element is, frame by frame, until it stands still or is gone. */
-    const follow = async (selector, act) => {
-      await page.evaluate((selector) => {
-        const seen = (window.seen = []);
-        const until = performance.now() + 420;
-        const look = () => {
-          const element = document.querySelector(selector);
-          const isThere = element && getComputedStyle(element).display !== 'none';
-          seen.push(isThere ? Number(getComputedStyle(element).opacity) : null);
-          if (performance.now() < until) requestAnimationFrame(look);
-        };
-        look();
-      }, selector);
+    const follow = async (selector, act, ms = 420) => {
+      await page.evaluate(
+        ([selector, ms]) => {
+          const seen = (window.seen = []);
+          const until = performance.now() + ms;
+          const look = () => {
+            const element = document.querySelector(selector);
+            const isThere = element && getComputedStyle(element).display !== 'none';
+            seen.push(isThere ? Number(getComputedStyle(element).opacity) : null);
+            if (performance.now() < until) requestAnimationFrame(look);
+          };
+          look();
+        },
+        [selector, ms],
+      );
       await act();
-      await wait(460);
+      await wait(ms + 40);
       return page.evaluate(() => window.seen);
     };
     const isBetween = (value) => value !== null && value > 0.02 && value < 0.98;
-    const opens = async (name, selector, act) => {
-      const seen = await follow(selector, act);
+    const opens = async (name, selector, act, ms) => {
+      const seen = await follow(selector, act, ms);
       assert.ok(seen[0] === null && seen.some(isBetween) && seen.at(-1) === 1, `${name} opens: ${seen.join(' ')}`);
     };
     const closes = async (name, selector, act) => {
@@ -1318,8 +1323,11 @@ describe('Editor: runs', () => {
     await opens('the dialog', 'dialog[open]', () => ui.button('Save file').click());
     await closes('the dialog', 'dialog:has(h2)', escape);
     const bar = 'main > [role="status"] > div';
-    await opens('the bar', bar, () => page.locator('header input[type="checkbox"]').check({ force: true }));
-    await closes('the bar', bar, () => page.locator('header input[type="checkbox"]').uncheck({ force: true }));
+    await ui.button('Save file').click();
+    const save = page.getByRole('dialog', { name: 'Save file' }).getByRole('button', { name: 'Save', exact: true });
+    // It comes when the file is written.
+    await opens('the bar', bar, () => save.click(), 1200);
+    await closes('the bar', bar, () => ui.button('Close message').click());
 
     // What is closed cannot be pressed or reached any more, although it can still be seen.
     await trigger.click();
@@ -2086,7 +2094,9 @@ describe('Editor: reviewing', () => {
       (await ai.state()).selected.map(({ id }) => id),
       [2, 4],
     );
-    await ui.button('Clear selection').click();
+    // Nothing covers the list for it.
+    assert.equal(await page.locator('main > [role="status"] > *').count(), 0);
+    await page.locator('header input[type="checkbox"]').press('Space');
     await page
       .locator('label')
       .filter({ has: page.getByRole('checkbox', { name: 'All' }) })
@@ -2135,7 +2145,7 @@ describe('Editor: reviewing', () => {
       await page.getByRole('menuitem', { name, exact: true }).click();
       await page.getByRole('menu').waitFor({ state: 'detached' });
     };
-    const bar = page.locator('main > [role="status"]');
+    const said = page.locator('header [role="status"]');
     await choose('All');
     await is('all');
     await choose('None');
@@ -2143,13 +2153,14 @@ describe('Editor: reviewing', () => {
     await ui.button('Select line #1').click();
     await ui.button('Select line #2').click();
     await choose('Invert selection');
-    await bar.getByText('Lines 3–6').waitFor();
+    await said.getByText('Lines 3–6').waitFor();
     await is('some');
     // By keyboard, with the focus back on the arrow.
     await ui.button('Selection actions').press('Enter');
     await page.keyboard.press('End');
+    await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
-    await bar.getByText('Lines 1–2').waitFor();
+    await said.getByText('Lines 1–2').waitFor();
     await until('the focus on the arrow', () =>
       page.evaluate(() => document.activeElement.getAttribute('aria-label') === 'Selection actions'),
     );
@@ -2211,7 +2222,15 @@ describe('Editor: reviewing', () => {
     await page.getByText('Selected lines left out, deleted or without an original: 1.').waitFor();
     await ui.closeRunMenu();
 
-    await ui.button('Clear selection').click();
+    // Those that a filter keeps out of the list are done too, which the menu says.
+    await ui.button('Search').click();
+    await page.getByPlaceholder(/Search by text/).fill('he said');
+    await ui.openRunMenu();
+    await page.getByText(/^\d of them are not in this list\.$/).waitFor();
+    await ui.closeRunMenu();
+    await page.getByPlaceholder(/Search by text/).press('Escape');
+
+    await page.locator('header input[type="checkbox"]').press('Space');
     await says('Proofread');
     assert.deepEqual(page.problems, []);
   });
@@ -2238,6 +2257,31 @@ describe('Editor: reviewing', () => {
     assert.deepEqual(await next(), [1, 2, 3]);
     assert.deepEqual(page.problems, []);
   });
+  it('starts nothing when the plugin was updated since the session began', async () => {
+    const folder = path.join(newFolder(), 'dist');
+    cpSync(path.dirname(SERVER), folder, { recursive: true });
+    const server = path.join(folder, path.basename(SERVER));
+    const ai = await startAi({ server });
+    await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(LINES)) });
+    const page = await newPage();
+    await page.goto((await ai.call('open_editor', { browser: 'built-in' })).url);
+    const ui = uiOf(page);
+    await ui.row(2).waitFor();
+    await ui.closeRunMenu();
+    await ui.button('Select line #2').click();
+    appendFileSync(server, '\n// An update.');
+    await ui.button('Start proofreading · Line 2').click();
+    await page.getByText(/The plugin was updated/).waitFor();
+    assert.ok(!(await ai.state()).continueAsked);
+    // The version that runs is there again.
+    cpSync(SERVER, server);
+    await ui.button('Start proofreading · Line 2').click();
+    await until('the start', async () => (await ai.state()).continueAsked);
+    assert.deepEqual(
+      (await ai.call('continue_run')).next.lines.map(({ id }) => id),
+      [2],
+    );
+  });
   it('goes to the selected lines group by group, and takes back an undo of all of them', async () => {
     const { ai, page, ui } = await start();
     await ui.edit(2, 'typed by hand');
@@ -2248,23 +2292,29 @@ describe('Editor: reviewing', () => {
     await ui.button('Select line #1').click();
     await ui.button('Select line #2').click();
     await ui.button('Select line #6').click();
-    const bar = page.locator('main > [role="status"]');
-    await ui.button('Use the original', bar).click();
+    const item = (name) => page.getByRole('menuitem', { name, exact: true });
+    const choose = async (name) => {
+      await ui.button('Selection actions').click();
+      await item(name).click();
+      await page.getByRole('menu').waitFor({ state: 'detached' });
+    };
+    await choose('Use the original');
     const undone = await until('the original', async () => {
       const texts = await ai.texts();
       return texts[1] !== 'typed by hand' && texts;
     });
     assert.notEqual(undone[0], before[0]);
-    await ui.button('Restore', bar).click();
+    await choose('Restore');
     await until('what was there', async () => (await ai.texts()).join('|') === before.join('|'));
 
     // Another selection forgets the undo.
-    await ui.button('Use the original', bar).click();
-    await ui.button('Restore', bar).waitFor();
+    await choose('Use the original');
     await ui.button('Deselect line #6').click();
-    await bar.getByText('Lines 1–2').waitFor();
-    assert.equal(await ui.button('Restore', bar).count(), 0);
-    assert.ok(await ui.button('Use the original', bar).isDisabled());
+    await ui.button('Selection actions').click();
+    assert.ok(await item('Use the original').isDisabled());
+    assert.equal(await item('Restore').count(), 0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
 
     await ui.button('Select line #6').click();
     await page.setViewportSize({ width: 1000, height: 420 });
@@ -3182,7 +3232,7 @@ describe('Editor: browsers, language and connection', () => {
     const there = uiOf(outside);
     await until('the typing', async () => (await there.row(3).locator('textarea').inputValue()) === 'half typ');
     await outside
-      .locator('main > [role="status"]')
+      .locator('header [role="status"]')
       .getByText(/^Line \d+$/)
       .waitFor();
     assert.match(await there.row(1).innerText(), /ONE/);

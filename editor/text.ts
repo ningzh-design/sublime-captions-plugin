@@ -44,6 +44,8 @@ const en = {
     noFolder: 'There is no such folder.',
     badName: 'This cannot be used as a file name.',
     offline: 'The connection to the editor was lost.',
+    outdated:
+      'The plugin was updated, but this session still runs the old version. Restart the session in your AI app, then open the editor again.',
   },
   kinds: enKinds,
   views: {
@@ -196,7 +198,6 @@ const en = {
   selectedCount: '{count} lines',
   selectedTitle: 'Go to the selected lines. In the chat, call them “the selected lines”.',
   undoSelected: 'Use the original',
-  clearSelection: 'Clear selection',
   dismiss: 'Close message',
   options: 'Settings and about',
   theme: 'Theme',
@@ -380,6 +381,7 @@ export const editorText: Record<Lang, EditorText> = {
       noFolder: '没有这个文件夹。',
       badName: '不能用作文件名。',
       offline: '和编辑器的连接已断开。',
+      outdated: '插件更新过，但这个对话的后台还是旧版。请在 AI 应用里重启这个对话，再重新打开编辑器。',
     },
     kinds: {
       check: { label: '待确认', hint: 'AI 拿不准。选一个写法，或自己改。' },
@@ -536,7 +538,6 @@ export const editorText: Record<Lang, EditorText> = {
     selectedCount: '{count} 行',
     selectedTitle: '跳到选中的行。在对话里可以用“选中的行”来指它们。',
     undoSelected: '还原为原文',
-    clearSelection: '取消选择',
     dismiss: '关闭提示',
     options: '设置和关于',
     theme: '主题',
@@ -713,6 +714,7 @@ export const editorText: Record<Lang, EditorText> = {
       noFolder: '沒有這個資料夾。',
       badName: '不能用作檔案名稱。',
       offline: '和編輯器的連線已中斷。',
+      outdated: '外掛更新過，但這個對話的背景程式還是舊版。請在 AI 應用程式裡重新啟動這個對話，再重新開啟編輯器。',
     },
     kinds: {
       check: { label: '待確認', hint: 'AI 拿不準。選一個寫法，或自己改。' },
@@ -869,7 +871,6 @@ export const editorText: Record<Lang, EditorText> = {
     selectedCount: '{count} 行',
     selectedTitle: '跳到選取的行。在對話裡可以用「選取的行」來指它們。',
     undoSelected: '還原為原文',
-    clearSelection: '取消選取',
     dismiss: '關閉提示',
     options: '設定和關於',
     theme: '主題',
@@ -1046,6 +1047,8 @@ export const editorText: Record<Lang, EditorText> = {
       noFolder: 'Ce dossier n’existe pas.',
       badName: 'Ce nom de fichier n’est pas valable.',
       offline: 'La connexion à l’éditeur est perdue.',
+      outdated:
+        'Le plugin a été mis à jour, mais cette session utilise encore l’ancienne version. Redémarrez la session dans votre application d’IA, puis rouvrez l’éditeur.',
     },
     kinds: {
       check: { label: 'À vérifier', hint: 'L’IA hésite. Choisissez une formulation ou modifiez la ligne.' },
@@ -1209,7 +1212,6 @@ export const editorText: Record<Lang, EditorText> = {
     selectedCount: '{count} lignes',
     selectedTitle: 'Aller aux lignes sélectionnées. Dans le chat, désignez-les par « les lignes sélectionnées ».',
     undoSelected: 'Revenir à l’original',
-    clearSelection: 'Effacer la sélection',
     dismiss: 'Fermer le message',
     options: 'Réglages et à propos',
     theme: 'Thème',

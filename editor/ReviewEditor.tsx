@@ -32,7 +32,6 @@ import { RunProgress, type StartOutcome } from './RunProgress';
 import { SaveButton } from './SaveButton';
 import { SearchField } from './SearchField';
 import { SelectMenu } from './SelectMenu';
-import { SelectionBar, type UndoneSelection } from './SelectionBar';
 import { goTo, handleReviewKey, leaveEdit, pointOut, startInsert, undoDecision, useReview } from './review';
 import { savedRunOptions } from './preferences';
 import {
@@ -56,6 +55,7 @@ import { VideoMenu } from './VideoMenu';
 import { VideoWindow } from './VideoWindow';
 import { arrivingView, scrollToLine, setArriving, setDescribe, topLine } from './view';
 import { usePresence } from './usePresence';
+import { useSelectionName } from './useSelectionName';
 
 const pillButton =
   'flex-shrink-0 px-3 py-1.5 rounded-full text-l5 font-medium text-white hover:bg-white/15 transition-colors';
@@ -190,8 +190,6 @@ export const ReviewEditor: React.FC = () => {
   const [runOptions, setRunOptions] = useState(() => restored?.runOptions ?? initialOptions(context, cues));
   const scrollRef = useRef<HTMLDivElement>(null);
   const [barHeight, setBarHeight] = useState(0);
-  /** Kept here, as the bar with the selection can give way to a message. */
-  const [undone, setUndone] = useState<UndoneSelection | null>(null);
 
   const hasMedia = usePlayer((state) => state.media !== null);
   const fileName = useEditorStore((state) => state.document?.fileName ?? '');
@@ -349,11 +347,9 @@ export const ReviewEditor: React.FC = () => {
     if ('failed' in result) return setNotice({ kind: 'error', message: result.failed });
     if ('error' in result)
       return setNotice({ kind: 'error', message: text.startFailed.replace('{error}', result.error) });
-    // An `error` with a selection, as other messages wait behind it.
-    const kind = selectedIds.size > 0 ? 'error' : 'done';
-    if ('asked' in result) return setNotice({ kind, message: text.askedInChat });
-    if ('saved' in result) return setNotice({ kind, message: text.notesSaved });
-    setNotice(result.queued > 0 ? null : { kind, message: text.startNothing });
+    if ('asked' in result) return setNotice({ kind: 'done', message: text.askedInChat });
+    if ('saved' in result) return setNotice({ kind: 'done', message: text.notesSaved });
+    setNotice(result.queued > 0 ? null : { kind: 'done', message: text.startNothing });
     if (result.queued === 0) return;
     // The list stays where it is for selected lines, unless they are about to leave it.
     if (isSelection && (filter === 'all' || filter === 'preview') && !query) return;
@@ -634,7 +630,7 @@ export const ReviewEditor: React.FC = () => {
       ? 'text-primary-700 dark:text-primary-400'
       : '';
 
-  const hasSelection = selectedIds.size > 0;
+  const selectionName = useSelectionName(selectedIds);
   // The original takes no new line, so its list has no form either.
   const showsForm = formAfter !== null && !isSource;
 
@@ -654,8 +650,7 @@ export const ReviewEditor: React.FC = () => {
         )}
       </>
     );
-  // What the user is doing now comes before what was saved; only a failure is more important.
-  else if (notice && (notice.kind === 'error' || !hasSelection))
+  else if (notice)
     status = (
       <>
         <p className="min-w-0 pl-3 py-1.5 text-l5 break-words">{notice.message}</p>
@@ -664,8 +659,6 @@ export const ReviewEditor: React.FC = () => {
         </IconButton>
       </>
     );
-  else if (hasSelection)
-    status = <SelectionBar selectedIds={selectedIds} shownIds={shownIds} undone={undone} onUndone={setUndone} />;
 
   return (
     <div
@@ -761,6 +754,10 @@ export const ReviewEditor: React.FC = () => {
                 </span>
               </label>
               <SelectMenu selectedIds={selectedIds} shownIds={shownIds} onSelect={setSelectedIds} />
+              {/* The button of the progress shows it, but is not read out when it changes. */}
+              <p role="status" className="sr-only">
+                {selectedIds.size > 0 && selectionName}
+              </p>
             </div>
             {/* In a narrow window the open search field takes the place of the filters. */}
             <div className="min-w-0 flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm max-md:[&:has(input[type=search])>[role=group]]:hidden">

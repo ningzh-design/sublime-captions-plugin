@@ -139,7 +139,12 @@ const listen = (server: http.Server, port: number) =>
  * every request needs the secret from the editor link, which is swapped for a cookie on first use.
  * The address is kept in `addressFile`, so that open editors find the server again after the AI client restarts it.
  */
-export async function startWebServer(studio: Studio, editorDirectory: string, addressFile: string) {
+export async function startWebServer(
+  studio: Studio,
+  editorDirectory: string,
+  addressFile: string,
+  isCurrent: () => boolean,
+) {
   const known = await readAddress(addressFile);
   let secret = known?.secret ?? '';
   let origin = '';
@@ -231,6 +236,9 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
         studio.controlRun(url.searchParams.get('session') ?? '', action);
         return json(response, 200, {});
       }
+      // A server from before this question answers 404, which is a no as well.
+      case 'GET /api/current':
+        return json(response, 200, { isCurrent: isCurrent() });
       case 'POST /api/start': {
         const options = startRequest.parse(await readJson(request));
         return json(response, 200, studio.startFromEditor(url.searchParams.get('session') ?? '', options));

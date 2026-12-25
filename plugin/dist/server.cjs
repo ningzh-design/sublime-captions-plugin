@@ -12951,6 +12951,8 @@ var require_dist = __commonJS({
 });
 
 // src/index.ts
+var import_node_crypto5 = require("node:crypto");
+var import_node_fs6 = require("node:fs");
 var import_node_os4 = require("node:os");
 var import_node_path9 = __toESM(require("node:path"));
 
@@ -46169,7 +46171,7 @@ var listen = (server, port) => new Promise((resolve, reject) => {
     resolve();
   });
 });
-async function startWebServer(studio2, editorDirectory, addressFile) {
+async function startWebServer(studio2, editorDirectory, addressFile, isCurrent2) {
   const known = await readAddress(addressFile);
   let secret = known?.secret ?? "";
   let origin = "";
@@ -46256,6 +46258,9 @@ async function startWebServer(studio2, editorDirectory, addressFile) {
         studio2.controlRun(url2.searchParams.get("session") ?? "", action);
         return json2(response, 200, {});
       }
+      // A server from before this question answers 404, which is a no as well.
+      case "GET /api/current":
+        return json2(response, 200, { isCurrent: isCurrent2() });
       case "POST /api/start": {
         const options = startRequest.parse(await readJson(request));
         return json2(response, 200, studio2.startFromEditor(url2.searchParams.get("session") ?? "", options));
@@ -46339,7 +46344,24 @@ var inbox = new Inbox(import_node_path9.default.join(dataDirectory, "inbox"));
 var studio = new Studio(dataDirectory, inbox);
 var watchCommand = `node "${import_node_path9.default.resolve(process.argv[1])}" --watch "${inbox.file}"`;
 var web;
-var editorUrl = async () => (await (web ??= startWebServer(studio, import_node_path9.default.join(here, "editor"), import_node_path9.default.join(dataDirectory, "editor.json")))).url;
+var readProgram = () => {
+  try {
+    return (0, import_node_fs6.readFileSync)(process.argv[1], "utf8");
+  } catch {
+    return null;
+  }
+};
+var program = (0, import_node_crypto5.createHash)("sha256").update(readProgram() ?? "").digest("hex");
+var isCurrent = () => {
+  const now = readProgram();
+  return now === null || (0, import_node_crypto5.createHash)("sha256").update(now).digest("hex") === program;
+};
+var editorUrl = async () => (await (web ??= startWebServer(
+  studio,
+  import_node_path9.default.join(here, "editor"),
+  import_node_path9.default.join(dataDirectory, "editor.json"),
+  isCurrent
+))).url;
 var shutDown = async () => {
   await studio.flushDraft();
   inbox.remove();

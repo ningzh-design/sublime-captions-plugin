@@ -403,12 +403,25 @@ export async function controlRun(action: RunControl) {
     .catch(() => {});
 }
 
+/**
+ * The page comes from the disk with every load, but the server runs since the session began. When the plugin was updated in
+ * between, the server drops what it does not know, such as which lines are to be done, and would do all of them.
+ */
+async function checkServer(): Promise<void> {
+  const response = await fetch('/api/current').catch(() => {
+    throw new Error(errorText({ error: 'Disconnected', code: 'offline' }));
+  });
+  if (!response.ok || !(await response.json()).isCurrent)
+    throw new Error(errorText({ error: 'The plugin was updated.', code: 'outdated' }));
+}
+
 /** Hands the lines to the AI client with the user's choices; `lineIds` are the only ones to do. The server answers with a message to every open editor. */
 export async function startRun(
   request: RunOptions & { redo: boolean; lineIds?: number[] },
 ): Promise<{ queued: number } | { error: string }> {
   finishTyping();
   try {
+    await checkServer();
     // What was typed counts as edited, so the run leaves it alone.
     useEditorStore.getState().saveEdit();
     await flush();
@@ -425,6 +438,7 @@ export async function askThenStart(
 ): Promise<StartResult | { error: string }> {
   finishTyping();
   try {
+    await checkServer();
     useEditorStore.getState().saveEdit();
     await flush();
     const result = await post<StartResult | { error: string; code?: ErrorCode }>('/api/ask', { options, form });
