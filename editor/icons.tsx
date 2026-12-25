@@ -48,17 +48,9 @@ export const EraseIcon = icon(
   'M12 9.75 14.25 12m0 0 2.25 2.25M14.25 12l2.25-2.25M14.25 12 12 14.25m-2.58 4.92-6.374-6.375a1.125 1.125 0 0 1 0-1.59L9.42 4.83c.21-.211.497-.33.795-.33H19.5a2.25 2.25 0 0 1 2.25 2.25v10.5a2.25 2.25 0 0 1-2.25 2.25h-9.284c-.298 0-.585-.119-.795-.33Z',
 );
 /** Corners, unlike the arrows that make the window of the video larger. */
-/** Filled, like the play icon they stand beside. */
-const filled = (path: string) => {
-  const Icon: React.FC<{ className?: string }> = ({ className }) => (
-    <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" className={`fill-current ${className ?? ''}`}>
-      <path d={path} />
-    </svg>
-  );
-  return Icon;
-};
-export const PreviousIcon = filled('M6 6h2v12H6zM19 6v12l-9-6z');
-export const NextIcon = filled('M16 6h2v12h-2zM5 6v12l9-6z');
+/** A step to the line before or after: plain arrowheads, as the bar-and-triangle of a music player means another file. */
+export const PreviousIcon = icon('M15 5.5 8.5 12l6.5 6.5', 2.5);
+export const NextIcon = icon('m9 5.5 6.5 6.5L9 18.5', 2.5);
 export const FullscreenIcon = icon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
 export const LeaveFullscreenIcon = icon('M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5');
 export const SoundIcon = icon(
