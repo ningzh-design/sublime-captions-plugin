@@ -166,7 +166,7 @@ export function undoDecision() {
 
 /**
  * Arrow keys move between lines and E edits one: the line that has the focus or, while deciding, the one in turn.
- * There, number keys choose too. Cmd/Ctrl+Z takes the last decision back. Where lines can be added, I adds one below
+ * There, number keys choose too, and with Shift they open a choice for changes. Cmd/Ctrl+Z takes the last decision back. Where lines can be added, I adds one below
  * that line and Shift+I one above it.
  */
 export function handleReviewKey(
@@ -210,7 +210,17 @@ export function handleReviewKey(
     startInsert(shown[index], event.shiftKey ? 'above' : 'below');
     return;
   }
-  const choice = isList && /^[1-9]$/.test(event.key) && !event.repeat && choicesOf(shown[index])[Number(event.key) - 1];
+  if (!isList || event.repeat) return;
+  const choices = isWaiting(shown[index]) ? choicesOf(shown[index]) : [];
+  // By the place of the key: with Shift it types a sign. Where digits need Shift, as on French keyboards, they still choose.
+  const isDigit = /^[1-9]$/.test(event.key);
+  const opened = event.shiftKey && !isDigit && choices[Number(/^Digit([1-9])$/.exec(event.code)?.[1]) - 1];
+  if (opened) {
+    event.preventDefault();
+    leaveEdit(shown[index].id, opened.text);
+    return;
+  }
+  const choice = isDigit && choices[Number(event.key) - 1];
   if (choice) {
     event.preventDefault();
     choose(shown[index], choice);

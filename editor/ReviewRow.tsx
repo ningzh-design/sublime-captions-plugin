@@ -139,8 +139,10 @@ const ChoiceText: React.FC<{ segments: Segment[] }> = ({ segments }) =>
 
 interface ChoiceBoxProps {
   choice: Choice;
-  /** Its place in the list. Where the number keys work, it is also the key that takes it. */
+  /** Its place among the choices. In the list of lines to review, it is also the key that takes it. */
   number: number;
+  /** Whether the number is also a key now. */
+  hasKey: boolean;
   /** The row is grey itself while its line plays. */
   isOnGrey: boolean;
   disabled: boolean;
@@ -155,25 +157,35 @@ const numberClasses =
   'w-[19px] flex-shrink-0 font-sans text-l4 font-medium tabular-nums text-slate-600 dark:text-slate-400';
 
 /**
- * One choice. A press takes it; the pencil opens it for changes, as a wording is often only nearly right. Grey ground
- * means that it can be pressed, white with a border that it can be typed in. The edges are those of the text field that
+ * One choice. A press takes it; its pencil opens it for changes, as a wording is often only nearly right. The original
+ * has one too, to start from. Grey ground means that it can be pressed, white with a border that it can be typed in. The edges are those of the text field that
  * takes its place, so nothing moves.
  */
-const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, isOnGrey, disabled, onChoose, onEdit, children }) => {
+const ChoiceBox: React.FC<ChoiceBoxProps> = ({
+  choice,
+  number,
+  hasKey,
+  isOnGrey,
+  disabled,
+  onChoose,
+  onEdit,
+  children,
+}) => {
   const text = useText();
   // The original stands beside the choices, so its text is not repeated: that would look like a change.
   const isOriginal = choice.source === 'original';
+  const editLabel = isOriginal ? text.editOriginal : text.editChoice;
   const ground = isOnGrey
     ? 'bg-slate-200 enabled:hover:bg-slate-300 dark:bg-slate-700 dark:enabled:hover:bg-slate-600'
     : 'bg-slate-200/60 enabled:hover:bg-slate-300/75 dark:bg-slate-700/60 dark:enabled:hover:bg-slate-600/80';
   return (
-    <div className="group/choice relative -ml-6 -mr-[9px]">
+    <div className="relative -ml-6 -mr-[9px]">
       <button
         type="button"
         data-choice
         disabled={disabled}
         onClick={onChoose}
-        className={`flex items-baseline w-full py-[3px] pl-[5px] ${isOriginal ? 'pr-2' : 'pr-8'} rounded-md text-left text-slate-900 dark:text-slate-100 disabled:opacity-60 transition-colors ${ground}`}
+        className={`flex items-baseline w-full py-[3px] pl-[5px] pr-8 rounded-md text-left text-slate-900 dark:text-slate-100 disabled:opacity-60 transition-colors ${ground}`}
       >
         <kbd aria-hidden="true" className={numberClasses}>
           {number}
@@ -197,11 +209,12 @@ const ChoiceBox: React.FC<ChoiceBoxProps> = ({ choice, number, isOnGrey, disable
           )}
         </span>
       </button>
-      {!isOriginal && !disabled && (
+      {!disabled && (
         <IconButton
-          label={text.editChoice}
+          label={editLabel}
+          title={hasKey ? `${editLabel} (Shift+${number})` : undefined}
           onClick={onEdit}
-          className={`absolute top-1/2 right-0.5 -translate-y-1/2 ${actionClasses} [@media(hover:hover)]:opacity-0 group-hover/choice:opacity-100 group-has-[:focus-visible]/choice:opacity-100`}
+          className={`absolute top-1/2 right-0.5 -translate-y-1/2 ${actionClasses}`}
         >
           <PencilIcon className="w-3 h-3 m-0.5" />
         </IconButton>
@@ -463,19 +476,14 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
                         <kbd className={numberClasses}>{index + 1}</kbd>
                         <span className="invisible w-0 line-text text-sm sm:text-base">0</span>
                       </span>
-                      <LineEditor
-                        cue={cue}
-                        value={editText}
-                        timesSlot={timesSlot}
-                        textClassName={resultClasses}
-                        isChoice={editedChoice !== undefined}
-                      />
+                      <LineEditor cue={cue} value={editText} timesSlot={timesSlot} textClassName={resultClasses} />
                     </div>
                   ) : (
                     <ChoiceBox
                       key={choice.text}
                       choice={choice}
                       number={index + 1}
+                      hasKey={isListed}
                       isOnGrey={isActive}
                       // Another choice would throw away what is being typed.
                       disabled={isEditing}
@@ -574,7 +582,8 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
             <RestoreIcon className="w-3 h-3 m-0.5" />
           </IconButton>
         )}
-        {!cue.deleted && (
+        {/* Each choice has a pencil of its own, which says what the change starts from. */}
+        {!cue.deleted && !needsCheck && (
           <IconButton
             label={text.actionEdit}
             title={isEditing ? `${text.cancelBtn} (Esc)` : `${text.actionEdit} (E)`}

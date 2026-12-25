@@ -162,6 +162,7 @@ If your client cannot be woken by a background command, write "continue" in the 
 | --- | --- |
 | `↑` `↓` | Previous or next line |
 | `1`–`9` | Pick a reading for a line that needs review |
+| `Shift+1`–`9` | Edit that reading, or start from the original |
 | `⌘Z` / `Ctrl+Z` | Undo the last decision |
 | `E` | Edit the current line |
 | `I` / `Shift+I` | Add a line below or above |

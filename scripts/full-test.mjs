@@ -1116,7 +1116,10 @@ describe('Editor: reviewing', () => {
             [...element.querySelectorAll('span')].find((item) => /^#\d/.test(item.textContent)).getBoundingClientRect(),
           ),
           checkbox: at(element.querySelector('button').getBoundingClientRect()),
-          pencil: at(element.querySelector('[aria-label="Edit"]').getBoundingClientRect()),
+          // A line to review has one for each choice instead.
+          ...(element.querySelector('[aria-label="Edit"]') && {
+            pencil: at(element.querySelector('[aria-label="Edit"]').getBoundingClientRect()),
+          }),
         };
         if (field) {
           const { left, top: fieldTop, width, height } = field.getBoundingClientRect();
@@ -1170,14 +1173,14 @@ describe('Editor: reviewing', () => {
           await ui.closeRunMenu();
           await ui.row(id).hover();
           const closed = await placesOf(ui.row(id), text);
-          await ui.act(id, 'Edit');
+          const hasChoices = closed.pencil === undefined;
+          await (hasChoices ? ui.button('Edit this wording', ui.row(id)).first().click() : ui.act(id, 'Edit'));
           const open = await placesOf(ui.row(id), text);
           assert.equal(open.value, text, name);
-          for (const part of ['number', 'checkbox', 'pencil', 'text'])
-            same(open[part], closed[part], `${name}, ${part}`);
+          for (const part of Object.keys(closed)) same(open[part], closed[part], `${name}, ${part}`);
           // The same button closes it, without what was typed.
           await ui.row(id).locator('textarea').fill('not kept');
-          await ui.act(id, 'Edit');
+          await (hasChoices ? page.keyboard.press('Escape') : ui.act(id, 'Edit'));
           await ui.row(id).locator('textarea').waitFor({ state: 'detached' });
           const after = await placesOf(ui.row(id), text);
           for (const part of Object.keys(closed)) same(after[part], closed[part], `${name}, closed again, ${part}`);
@@ -1314,13 +1317,14 @@ describe('Editor: reviewing', () => {
           await level('with all of the line before');
           await row.locator('button[aria-expanded="true"]').first().click();
         }
-        await row.hover();
-        await ui.button('Edit', row).click();
+        await row.locator('button').first().focus();
+        await page.keyboard.press('e');
         const field = row.locator('textarea');
         const { y, height } = await field.boundingBox();
         near(y + height / 2, (await letter(id === 2 ? first : original)).middle, `line ${id}, ${width} wide, field`);
         await page.keyboard.press('Escape');
         await field.waitFor({ state: 'detached' });
+        await until('the focus', () => row.evaluate((item) => item.contains(document.activeElement)));
       }
     }
     assert.deepEqual(page.problems, []);
@@ -1369,6 +1373,59 @@ describe('Editor: reviewing', () => {
     await page.getByText('Nothing left to review.').waitFor();
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
     await until('the undo by key', async () => (await waiting()).length === 1);
+  });
+  it('edits any of the choices, or starts from the original', async () => {
+    const texts = ['for the visa', 'he goes at noon', 'fine too'];
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(texts)) });
+    await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ({ id, text }) =>
+      id === 2
+        ? { text: 'he went at noon', check: { reason: 'Why 2?', options: ['he goes at one'] } }
+        : { text, check: { reason: `Why ${id}?`, options: [`${text} A`, `${text} B`] } },
+    );
+    const page = await openEditor(ai);
+    const { ui } = page;
+    await ui.row(1).waitFor();
+    await ui.filter(/^Needs review/);
+    await page.mouse.move(5, 5);
+    const waiting = async () => (await ai.state()).waitingForDecision;
+    const textOf = async (id) => (await ai.texts({ from: id, to: id }))[0];
+    const field = (id) => ui.row(id).locator('textarea');
+    // One for each, without pointing at them, and none for the whole line.
+    for (const id of [1, 2, 3]) {
+      assert.equal(await ui.button('Edit', ui.row(id)).count(), 0);
+      const pencils = ui.row(id).getByRole('button', { name: /^(Edit this wording|Start from the original)$/ });
+      assert.equal(await pencils.count(), 3);
+      for (const pencil of await pencils.all())
+        assert.equal(await pencil.evaluate((item) => getComputedStyle(item).opacity), '1');
+    }
+    await ui.button('Edit this wording', ui.row(1)).nth(1).click();
+    assert.equal(await field(1).inputValue(), 'for the visa B');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await waiting(), [1, 2, 3]);
+
+    // The AI has changed this line, so the original is not what it says now. New times do not lose the wording.
+    await ui.button('Start from the original', ui.row(2)).click();
+    assert.equal(await field(2).inputValue(), texts[1]);
+    await ui.row(2).getByLabel('End', { exact: true }).fill(stamp(3.5));
+    await ui.button(/^Save/, ui.row(2)).click();
+    await until('the original', async () => (await textOf(2)) === texts[1]);
+    assert.deepEqual(await waiting(), [1, 3]);
+
+    // By key: Shift and the number edit, the number alone picks.
+    await ui.row(3).locator('button').first().focus();
+    await page.keyboard.press('Shift+Digit3');
+    assert.equal(await field(3).inputValue(), texts[2]);
+    await field(3).fill('fine two');
+    await ui.button(/^Save/, ui.row(3)).click();
+    await until('the change', async () => (await textOf(3)) === 'fine two');
+    await ui.row(1).locator('button').first().focus();
+    await page.keyboard.press('Shift+Digit1');
+    assert.equal(await field(1).inputValue(), 'for the visa A');
+    await ui.button('Delete line', ui.row(1)).click();
+    await until('the deletion', async () => (await ai.state()).deleted.includes(1));
+    assert.deepEqual(await waiting(), []);
+    assert.deepEqual(page.problems, []);
   });
   it('searches by text, number and time', async () => {
     const { page, ui } = await start();

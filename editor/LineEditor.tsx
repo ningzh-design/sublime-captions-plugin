@@ -26,12 +26,10 @@ interface LineEditorProps {
   timesSlot: HTMLElement | null;
   /** The classes the text has in the row, so that each letter stays where it is. */
   textClassName: string;
-  /** It stands in for one of several choices, where a bin would seem to remove only that one. */
-  isChoice?: boolean;
 }
 
 /** The times and the text of one line, the same in the review and in the preview. */
-export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, timesSlot, textClassName, isChoice }) => {
+export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, timesSlot, textClassName }) => {
   const text = useText();
   const actions = editorActions();
   const times = useEditorStore((state) => (state.editing?.id === cue.id ? state.editing.times : undefined)) ?? cue;
@@ -144,15 +142,13 @@ export const LineEditor: React.FC<LineEditorProps> = ({ cue, value, timesSlot, t
             {text.replay}
           </EditButton>
         )}
-        {!isChoice && (
-          <IconButton
-            label={text.deleteLine}
-            onClick={() => settle(cue.id, () => actions.remove(cue.id))}
-            className="ml-auto p-2 rounded-full text-slate-500 dark:text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-          >
-            <TrashIcon className="w-4 h-4" />
-          </IconButton>
-        )}
+        <IconButton
+          label={text.deleteLine}
+          onClick={() => settle(cue.id, () => actions.remove(cue.id))}
+          className="ml-auto p-2 rounded-full text-slate-500 dark:text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+        >
+          <TrashIcon className="w-4 h-4" />
+        </IconButton>
       </div>
     </div>
   );

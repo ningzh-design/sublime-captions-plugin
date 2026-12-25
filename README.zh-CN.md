@@ -162,6 +162,7 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 | --- | --- |
 | `↑` `↓` | 上一行、下一行 |
 | `1`–`9` | 选择待确认行的写法 |
+| `Shift+1`–`9` | 以那个写法或原文为底稿修改 |
 | `⌘Z` / `Ctrl+Z` | 撤销上一个判断 |
 | `E` | 编辑当前行 |
 | `I` / `Shift+I` | 在下方、上方新增一行 |

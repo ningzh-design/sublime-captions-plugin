@@ -85,8 +85,10 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     set((state) => ({
       cues: mapCue(state.cues, editing.id, (cue) => {
         const timed = withEditedTimes(editing, cue);
-        // New times alone say nothing about the text, which a run may still work on.
-        return timed !== cue && !isTyped(editing, cue) ? timed : editCue(timed, editing.text);
+        // New times alone say nothing about the text, which a run may still work on. A wording that was opened is taken.
+        return timed !== cue && editing.choice === undefined && !isTyped(editing, cue)
+          ? timed
+          : editCue(timed, editing.text);
       }),
       editing: null,
     }));
