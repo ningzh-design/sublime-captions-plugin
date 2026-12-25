@@ -218,6 +218,20 @@ describe('CaptionSession', () => {
     expect(session.data.cues).toEqual(before);
   });
 
+  it('leaves out chosen lines that are deleted or have no text to translate', () => {
+    const session = open();
+    session.startRun(translate);
+    session.submit([1, 2, 3].map((id) => ({ id, text: `fr ${id}` })));
+    session.edit([{ id: 1, deleted: true }]);
+    const added = session.addLine({ start: '00:00:01,950', end: '00:00:01,990', text: 'ajout' });
+    expect(session.startRun({ ...translate, lineIds: [1, added] }).queued).toBe(0);
+    expect(session.data.context.lineCount).toBeUndefined();
+    expect(session.startRun({ ...translate, lineIds: [1, 2, added] }).queued).toBe(1);
+    expect(session.data.context.lineCount).toBe(1);
+    session.submit([{ id: 2, text: 'encore' }]);
+    expect(session.cuesById([1, 2, added]).map(currentText)).toEqual(['fr 1', 'encore', 'ajout']);
+  });
+
   it('keeps names and wishes for the file, and those for a few lines apart', () => {
     const session = open();
     session.setNotes({ terms: 'SubLime', wishes: 'casual' });

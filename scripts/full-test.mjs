@@ -2071,7 +2071,7 @@ describe('Editor: reviewing', () => {
     const { ai, page, ui } = await start();
     await ui.button('Select line #2').click();
     await ui.button('Select line #4').click();
-    await page.getByText(/2 selected/).waitFor();
+    await ui.button('2 lines').waitFor();
     await until('the selection', async () => (await ai.state()).selectedIds.join() === '2,4');
     assert.deepEqual(
       (await ai.state()).selected.map(({ id }) => id),
@@ -2083,6 +2083,73 @@ describe('Editor: reviewing', () => {
       .filter({ has: page.getByRole('checkbox', { name: 'All' }) })
       .click();
     await until('all lines', async () => (await ai.state()).selectedIds.length === 6);
+  });
+  it('has only the selected lines done again, with the settings of the menu', async () => {
+    const { ai, page, ui } = await start();
+    const before = await ai.texts();
+    await ui.edit(5, 'typed by hand');
+    const { watch: command } = await ai.call('open_editor');
+    const watcher = watch(command);
+    await wait(700);
+    await ui.button('Select line #5').click();
+    await ui.button('Select line #6').click();
+    await ui.button('Lines 5–6').waitFor();
+    await ui.button('Proofread again').click();
+    assert.match(await watcher.message(), /only these proofread \(2 in all\)/);
+    // The button cannot start a second run.
+    await until('the run', () => ui.button('Proofread again').isDisabled());
+    const run = await ai.call('continue_run');
+    assert.equal(run.first, undefined);
+    assert.deepEqual(
+      run.next.lines.map(({ id }) => id),
+      [5, 6],
+    );
+    assert.equal(run.next.lines[0].text, 'typed by hand');
+    await ai.work(run.next, ({ id }) => `again ${id}`);
+    await until('the end', () => ui.button('Proofread again').isEnabled());
+    assert.deepEqual(await ai.texts(), [...before.slice(0, 4), 'again 5', 'again 6']);
+    assert.deepEqual(page.problems, []);
+  });
+  it('goes to the selected lines group by group, and takes back an undo of all of them', async () => {
+    const { ai, page, ui } = await start();
+    await ui.edit(2, 'typed by hand');
+    const before = await until('the edit', async () => {
+      const texts = await ai.texts();
+      return texts[1] === 'typed by hand' && texts;
+    });
+    await ui.button('Select line #1').click();
+    await ui.button('Select line #2').click();
+    await ui.button('Select line #6').click();
+    const bar = page.locator('main > [role="status"]');
+    await ui.button('Use the original', bar).click();
+    const undone = await until('the original', async () => {
+      const texts = await ai.texts();
+      return texts[1] !== 'typed by hand' && texts;
+    });
+    assert.notEqual(undone[0], before[0]);
+    await ui.button('Restore', bar).click();
+    await until('what was there', async () => (await ai.texts()).join('|') === before.join('|'));
+
+    // Another selection forgets the undo.
+    await ui.button('Use the original', bar).click();
+    await ui.button('Restore', bar).waitFor();
+    await ui.button('Deselect line #6').click();
+    await ui.button('Lines 1–2', bar).waitFor();
+    assert.equal(await ui.button('Restore', bar).count(), 0);
+    assert.ok(await ui.button('Use the original', bar).isDisabled());
+
+    await ui.button('Select line #6').click();
+    await page.setViewportSize({ width: 1000, height: 420 });
+    const isInView = (id) =>
+      ui.row(id).evaluate((row) => {
+        const list = row.closest('.line-list').parentElement.getBoundingClientRect();
+        const { top, bottom } = row.getBoundingClientRect();
+        return top >= list.top && bottom <= list.bottom;
+      });
+    for (const id of [1, 6, 1]) {
+      await ui.button('3 lines', bar).click();
+      await until(`line ${id}`, () => isInView(id));
+    }
   });
   it('changes the times of a line where its text is edited, and goes back to those of the file', async () => {
     const { ai, page, ui, file } = await start();
@@ -2837,7 +2904,7 @@ describe('Editor: browsers, language and connection', () => {
     await outside.goto(openedLinks().at(-1));
     const there = uiOf(outside);
     await until('the typing', async () => (await there.row(3).locator('textarea').inputValue()) === 'half typ');
-    await outside.getByText(/1 selected/).waitFor();
+    await there.button(/^Line \d+$/).waitFor();
     assert.match(await there.row(1).innerText(), /ONE/);
     await page.getByText(/now in the external browser/).waitFor();
     assert.equal((await ai.state()).browser, 'external');

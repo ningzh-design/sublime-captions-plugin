@@ -312,6 +312,13 @@ export class CaptionSession {
   startRun({ lineIds, redo = false, processingMode, userContext, wishes, ...options }: RunRequest) {
     const unknown = lineIds?.filter((id) => !this.data.cues.some((cue) => cue.id === id)) ?? [];
     if (unknown.length > 0) throw new Error(`Unknown line ids: ${unknown.join(', ')}`);
+    // An added line that the user wrote as a translation has no text to translate, and an empty result would replace it.
+    const chosen = this.cuesById(lineIds ?? [])
+      .filter(
+        (cue) => !cue.deleted && (!currentText(cue).trim() || switchMode(cue, processingMode).revision.input.trim()),
+      )
+      .map((cue) => cue.id);
+    if (lineIds?.length && chosen.length === 0) return { queued: 0, unchanged: 0, keptUserEdits: 0 };
 
     // This run takes the place of one that is on: the same task goes on with its lines, another one leaves them as they were.
     if (this.pending.size > 0) {
@@ -328,11 +335,11 @@ export class CaptionSession {
       wishes: lineIds?.length ? previous.wishes : (wishes ?? previous.wishes),
       lineWishes: lineIds?.length ? wishes : undefined,
       processingMode,
-      lineCount: lineIds?.length,
+      lineCount: lineIds?.length ? chosen.length : undefined,
     };
     const task = { mode: processingMode, targetLanguage: context.targetLanguage };
     const { untranslated } = taskProgress(this.data.cues, task);
-    const prepared = prepareRun(this.data.cues, { ...task, selectedIds: new Set(lineIds), redo });
+    const prepared = prepareRun(this.data.cues, { ...task, selectedIds: new Set(chosen), redo });
 
     const queued = new Set(prepared.queuedIds);
     const trivial = new Map<number, string>();

@@ -94,7 +94,7 @@ Early version (0.3).
 - Sorts changes by kind: wording, cuts, pronouns and particles, punctuation, fillers and repeats. You can show one kind, or undo or re-apply all of it, without touching other changes.
 - Collects lines the AI could not make out under "Needs review", with the reason, the lines around them and possible readings. Pick one with a click or a number key, or write your own. Decisions can be undone.
 - You can edit, delete or restore any line, and search by text, number or time.
-- Select some lines, and you can call them "the selected lines" in the chat.
+- Select some lines to have only those proofread or translated again, or to go back to the original in all of them, which you can take back. For special wishes, call them "the selected lines" in the chat.
 
 ### Listening against the video
 

@@ -39,6 +39,10 @@ The first button above the list chooses what it shows:
 
 The progress button above the list shows the task, “Proofread” (校对) or “Translate” (翻译), with a ring once a run has begun. Its menu has the settings. It has no text field: names, terms and wishes are said in the chat, and the row “Custom instructions” (自定义指令) shows them. The line under the file name says how many lines are done.
 
+## Selected lines
+
+With the checkboxes the user can select lines, also by dragging. The bar at the bottom says which they are, and a click on that goes to them, group by group. It has two actions: “Proofread again” (重新校对) or “Translate again” (重新翻译), for these lines only and with the task and settings of the menu above, and “Use the original” (还原为原文), which “Restore” (恢复) takes back, with what the user had typed, until something else is selected. The arrow above the list is always for the whole file. Wishes for these lines are said in the chat, as “the selected lines”.
+
 ## Saving
 
 “Save” (保存) opens a dialog with the file format, the file name and the location, which is the folder of the original unless the user changes it. Once there is a translation, it also has the content: the translation only, both languages with either on top, the original, and the translation before it was proofread. The list of formats also has files for Final Cut Pro (`.fcpxml`) and After Effects (`.jsx`), with a note on how to import them. The dialog keeps the choices while the file is open. A name that is taken gets a number, which the dialog says before. “Saved” (已保存) under the file name is only about the current text in the format of the file; everything else is an extra file. The message after saving also counts lines that are too fast, overlap, are shown for less than half a second or have no text.

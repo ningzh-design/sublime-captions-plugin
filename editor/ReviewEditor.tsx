@@ -19,7 +19,6 @@ import {
   labelOf,
   reapplyCue,
   redoKind,
-  revertCue,
   undoKind,
   type ReviewCue,
 } from '../src/changes';
@@ -32,6 +31,7 @@ import { ReviewRow, type RowSelectionHandlers } from './ReviewRow';
 import { RunProgress, type StartOutcome } from './RunProgress';
 import { SaveButton } from './SaveButton';
 import { SearchField } from './SearchField';
+import { SelectionBar, type UndoneSelection } from './SelectionBar';
 import { goTo, handleReviewKey, leaveEdit, startInsert, undoDecision, useReview } from './review';
 import { savedRunOptions } from './preferences';
 import { chooseVideo, playerView, restorePlayer, startReview, stopReview, usePlayer } from './player';
@@ -180,6 +180,8 @@ export const ReviewEditor: React.FC = () => {
   const [runOptions, setRunOptions] = useState(() => restored?.runOptions ?? initialOptions(context, cues));
   const scrollRef = useRef<HTMLDivElement>(null);
   const [barHeight, setBarHeight] = useState(0);
+  /** Kept here, as the bar with the selection can give way to a message. */
+  const [undone, setUndone] = useState<UndoneSelection | null>(null);
 
   const hasMedia = usePlayer((state) => state.media !== null);
   const fileName = useEditorStore((state) => state.document?.fileName ?? '');
@@ -345,6 +347,19 @@ export const ReviewEditor: React.FC = () => {
     setFilter('all');
     setQuery('');
     setIsFollowing(true);
+  };
+  const jumpTo = (id: number) =>
+    scrollRef.current?.querySelector(`[data-cue-id="${id}"]`)?.scrollIntoView({ block: 'center' });
+  const handleSelectionStarted = (result: StartOutcome) => {
+    // An `error`, as other messages wait behind the selection.
+    if ('queued' in result && result.queued === 0) return setNotice({ kind: 'error', message: text.startNothing });
+    // The list stays where it is, unless the lines are about to leave it.
+    const isInPlace = (filter === 'all' || filter === 'preview') && !query;
+    if (isInPlace && 'queued' in result) return setNotice(null);
+    handleStarted(result);
+    if (!('queued' in result)) return;
+    const first = cues.find((cue) => selectedIds.has(cue.id) && !cue.deleted);
+    if (first) requestAnimationFrame(() => jumpTo(first.id));
   };
   const isNew = useMemo(() => cues.every(hasNoResult), [cues]) && isUntouched;
   useEffect(() => {
@@ -592,8 +607,6 @@ export const ReviewEditor: React.FC = () => {
     : isWorking || isAllDone
       ? 'text-primary-700 dark:text-primary-400'
       : '';
-  const listed = new Set(shownIds);
-  const hiddenCount = [...selectedIds].filter((id) => !listed.has(id)).length;
 
   const hasSelection = selectedIds.size > 0;
   // The original takes no new line, so its list has no form either.
@@ -627,18 +640,16 @@ export const ReviewEditor: React.FC = () => {
     );
   else if (hasSelection)
     status = (
-      <>
-        <p className="min-w-0 pl-3 py-1.5 text-l5">
-          {text.selected.replace('{count}', String(selectedIds.size))}
-          {hiddenCount > 0 && ` ${text.selectedHidden.replace('{count}', String(hiddenCount))}`}
-        </p>
-        <button type="button" onClick={() => updateCues(selectedIds, undoLine)} className={pillButton}>
-          {text.undoSelected}
-        </button>
-        <IconButton label={text.clearSelection} onClick={() => setSelectedIds(new Set())} className={pillButton}>
-          <XMarkIcon className="w-4 h-4" />
-        </IconButton>
-      </>
+      <SelectionBar
+        selectedIds={selectedIds}
+        shownIds={shownIds}
+        options={runOptions}
+        isRunning={isRunning}
+        undone={undone}
+        onUndone={setUndone}
+        onJump={jumpTo}
+        onStarted={handleSelectionStarted}
+      />
     );
 
   return (
@@ -995,7 +1006,3 @@ const isResult = (cue: ReviewCue) => !cue.added && cue.revision.status === 'done
 
 /** The saved line would differ from the original. */
 const isAltered = (cue: Cue) => cue.deleted || currentText(cue) !== cue.source;
-
-/** For a selection: lines without a change stay as they are, so they are not marked as edited. */
-const undoLine: typeof revertCue = (cue) =>
-  cue.deleted || currentText(cue) !== changeOf(cue).base ? revertCue(cue) : cue;

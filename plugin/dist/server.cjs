@@ -35833,6 +35833,10 @@ var CaptionSession = class {
   startRun({ lineIds: lineIds2, redo = false, processingMode, userContext, wishes, ...options }) {
     const unknown2 = lineIds2?.filter((id) => !this.data.cues.some((cue) => cue.id === id)) ?? [];
     if (unknown2.length > 0) throw new Error(`Unknown line ids: ${unknown2.join(", ")}`);
+    const chosen = this.cuesById(lineIds2 ?? []).filter(
+      (cue) => !cue.deleted && (!currentText(cue).trim() || switchMode(cue, processingMode).revision.input.trim())
+    ).map((cue) => cue.id);
+    if (lineIds2?.length && chosen.length === 0) return { queued: 0, unchanged: 0, keptUserEdits: 0 };
     if (this.pending.size > 0) {
       if (this.data.context.processingMode === processingMode)
         this.data = { ...this.data, cues: settleRun(this.data.cues) };
@@ -35846,11 +35850,11 @@ var CaptionSession = class {
       wishes: lineIds2?.length ? previous.wishes : wishes ?? previous.wishes,
       lineWishes: lineIds2?.length ? wishes : void 0,
       processingMode,
-      lineCount: lineIds2?.length
+      lineCount: lineIds2?.length ? chosen.length : void 0
     };
     const task = { mode: processingMode, targetLanguage: context.targetLanguage };
     const { untranslated } = taskProgress(this.data.cues, task);
-    const prepared = prepareRun(this.data.cues, { ...task, selectedIds: new Set(lineIds2), redo });
+    const prepared = prepareRun(this.data.cues, { ...task, selectedIds: new Set(chosen), redo });
     const queued = new Set(prepared.queuedIds);
     const trivial = /* @__PURE__ */ new Map();
     for (const cue of prepared.cues) {
@@ -37013,7 +37017,10 @@ var Studio = class {
     this.tellActivity();
     this.changed(before);
   }
-  /** The user starts a run in the editor. The lines wait here until the AI client takes them. */
+  /**
+   * The user starts a run in the editor, on the whole file or on the lines selected there. The lines wait here until
+   * the AI client takes them.
+   */
   startFromEditor(sessionId, request) {
     const { id, source, session } = this.open;
     if (sessionId !== id) throw new UserError("otherFile", "Another file has been opened.");
@@ -37024,7 +37031,7 @@ var Studio = class {
     this.isStarting = queued > 0;
     if (queued > 0)
       this.callForWork(
-        `The user pressed Start in the editor for ${JSON.stringify(import_node_path7.default.basename(source))} and chose the settings there. Ask nothing: call continue_run, do what first in its result says, and work through all of them.`
+        request.lineIds ? `The user selected lines of ${JSON.stringify(import_node_path7.default.basename(source))} in the editor and wants only these ${request.processingMode === "translate" ? "translated" : "proofread"} (${queued} in all), with the settings chosen there. Ask nothing: call continue_run and work through them. One short sentence in the chat when they are done is enough.` : `The user pressed Start in the editor for ${JSON.stringify(import_node_path7.default.basename(source))} and chose the settings there. Ask nothing: call continue_run, do what first in its result says, and work through all of them.`
       );
     this.tellActivity();
     this.changed(before);
@@ -45857,7 +45864,7 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
     "continue_run",
     {
       title: "Begin or go on with a run from the editor",
-      description: "Begin the run the user started in the editor, with the settings they chose there, or go on with the lines left over after they pressed Stop. Only when the user asks for it: with Start or Continue in the editor, or in the chat. Returns the next batch like start_run.",
+      description: "Begin the run the user started in the editor, on the whole file or on the lines they selected, with the settings they chose there, or go on with the lines left over after they pressed Stop. Only when the user asks for it: with Start or Continue in the editor, or in the chat. Returns the next batch like start_run.",
       annotations: CHANGES,
       inputSchema: {
         terms: external_exports.string().max(2e4).optional().describe(
@@ -45869,8 +45876,8 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
     async ({ terms, notes }) => {
       const asked = studio2.startAsked && (terms !== void 0 || notes !== void 0);
       studio2.continueRun(asked ? { terms, wishes: notes } : void 0);
-      const isNew = studio2.isStarting;
       const { source, session } = studio2.open;
+      const isNew = studio2.isStarting && session.data.context.lineCount === void 0;
       const isStale = await studio2.isSourceChanged();
       return reply({
         file: source,
@@ -46097,6 +46104,7 @@ var startRequest = external_exports.object({
   translationStyleLevel: external_exports.union([external_exports.literal(1), external_exports.literal(2), external_exports.literal(3)]),
   redo: external_exports.boolean()
 });
+var startLinesRequest = startRequest.extend({ lineIds: external_exports.array(external_exports.number().int()).min(1).optional() });
 var same2 = (a, b) => a.length === b.length && (0, import_node_crypto4.timingSafeEqual)(Buffer.from(a), Buffer.from(b));
 async function readJson(request) {
   const chunks = [];
@@ -46249,7 +46257,7 @@ async function startWebServer(studio2, editorDirectory, addressFile) {
         return json2(response, 200, {});
       }
       case "POST /api/start": {
-        const options = startRequest.parse(await readJson(request));
+        const options = startLinesRequest.parse(await readJson(request));
         return json2(response, 200, studio2.startFromEditor(url2.searchParams.get("session") ?? "", options));
       }
       case "POST /api/ask": {

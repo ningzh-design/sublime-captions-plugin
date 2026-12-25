@@ -599,7 +599,7 @@ export function createMcpServer(
     {
       title: 'Begin or go on with a run from the editor',
       description:
-        'Begin the run the user started in the editor, with the settings they chose there, or go on with the lines left over after they pressed Stop. Only when the user asks for it: with Start or Continue in the editor, or in the chat. Returns the next batch like start_run.',
+        'Begin the run the user started in the editor, on the whole file or on the lines they selected, with the settings they chose there, or go on with the lines left over after they pressed Stop. Only when the user asks for it: with Start or Continue in the editor, or in the chat. Returns the next batch like start_run.',
       annotations: CHANGES,
       inputSchema: {
         terms: z
@@ -619,8 +619,9 @@ export function createMcpServer(
     async ({ terms, notes }) => {
       const asked = studio.startAsked && (terms !== undefined || notes !== undefined);
       studio.continueRun(asked ? { terms, wishes: notes } : undefined);
-      const isNew = studio.isStarting;
       const { source, session } = studio.open;
+      // For a few selected lines there is nothing to tell the user before they are done.
+      const isNew = studio.isStarting && session.data.context.lineCount === undefined;
       const isStale = await studio.isSourceChanged();
       return reply({
         file: source,

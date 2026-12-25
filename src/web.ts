@@ -45,6 +45,8 @@ const startRequest = z.object({
   translationStyleLevel: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   redo: z.boolean(),
 });
+/** `lineIds`: only these lines, also those that have a result. */
+const startLinesRequest = startRequest.extend({ lineIds: z.array(z.number().int()).min(1).optional() });
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -230,7 +232,7 @@ export async function startWebServer(studio: Studio, editorDirectory: string, ad
         return json(response, 200, {});
       }
       case 'POST /api/start': {
-        const options = startRequest.parse(await readJson(request));
+        const options = startLinesRequest.parse(await readJson(request));
         return json(response, 200, studio.startFromEditor(url.searchParams.get('session') ?? '', options));
       }
       case 'POST /api/ask': {

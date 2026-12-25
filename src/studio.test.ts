@@ -172,6 +172,21 @@ describe('opening a file in the editor', () => {
     expect(studio.submit([{ id: 1, text: 'B' }])).toEqual([1]);
   });
 
+  it('starts a run on the lines selected in the editor, also when they are done', async () => {
+    const { inbox, studio } = await setUp();
+    const { id } = studio.open;
+    studio.startRun({ processingMode: 'optimize' });
+    studio.nextBatch();
+    studio.submit([{ id: 1, text: 'A' }]);
+    expect(studio.startFromEditor(id, options)).toEqual({ queued: 0 });
+    expect(studio.startFromEditor(id, { ...options, lineIds: [1] })).toEqual({ queued: 1 });
+    expect(readFileSync(inbox.file, 'utf8')).toMatch(/selected lines of "a\.srt".*only these.*continue_run/);
+    expect(() => studio.startFromEditor(id, { ...options, lineIds: [1] })).toThrow(/in progress/);
+    studio.continueRun();
+    // From the text as it is now.
+    expect(studio.nextBatch()?.lines).toEqual([{ id: 1, text: 'A' }]);
+  });
+
   it('fills in from the start menu what the user did not say in the chat', async () => {
     const { studio } = await setUp();
     studio.connect('tab', () => {});

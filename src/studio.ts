@@ -642,8 +642,11 @@ export class Studio {
     this.changed(before);
   }
 
-  /** The user starts a run in the editor. The lines wait here until the AI client takes them. */
-  startFromEditor(sessionId: string, request: RunOptions & { redo: boolean }) {
+  /**
+   * The user starts a run in the editor, on the whole file or on the lines selected there. The lines wait here until
+   * the AI client takes them.
+   */
+  startFromEditor(sessionId: string, request: RunOptions & { redo: boolean; lineIds?: number[] }) {
     const { id, source, session } = this.open;
     if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
     if (session.remaining > 0) throw new UserError('runInProgress', 'A run is in progress.');
@@ -653,9 +656,14 @@ export class Studio {
     this.isStarting = queued > 0;
     if (queued > 0)
       this.callForWork(
-        `The user pressed Start in the editor for ${JSON.stringify(path.basename(source))} and chose the settings ` +
-          'there. Ask nothing: call continue_run, do what first in its result says, and work ' +
-          'through all of them.',
+        request.lineIds
+          ? `The user selected lines of ${JSON.stringify(path.basename(source))} in the editor and wants only these ` +
+              `${request.processingMode === 'translate' ? 'translated' : 'proofread'} (${queued} in all), with the ` +
+              'settings chosen there. Ask nothing: call continue_run and work through them. One short sentence in the ' +
+              'chat when they are done is enough.'
+          : `The user pressed Start in the editor for ${JSON.stringify(path.basename(source))} and chose the settings ` +
+              'there. Ask nothing: call continue_run, do what first in its result says, and work ' +
+              'through all of them.',
       );
     this.tellActivity();
     this.changed(before);

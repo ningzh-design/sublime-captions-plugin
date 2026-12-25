@@ -403,9 +403,9 @@ export async function controlRun(action: RunControl) {
     .catch(() => {});
 }
 
-/** Hands the lines to the AI client with the user's choices. The server answers with a message to every open editor. */
+/** Hands the lines to the AI client with the user's choices; `lineIds` are the only ones to do. The server answers with a message to every open editor. */
 export async function startRun(
-  request: RunOptions & { redo: boolean },
+  request: RunOptions & { redo: boolean; lineIds?: number[] },
 ): Promise<{ queued: number } | { error: string }> {
   finishTyping();
   try {
