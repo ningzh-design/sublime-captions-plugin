@@ -2559,9 +2559,9 @@ describe('Editor: files', () => {
       const near = (values) => Math.max(...values) - Math.min(...values) < 1;
       const where = `at ${width}: ${JSON.stringify(at)}`;
       assert.deepEqual(at.size, [36, 36, 36], where);
-      assert.ok(at.columns.length > 4 && near([...at.columns, at.corner]), `one column, and the corner ${where}`);
-      assert.ok(near([at.first, at.corner]), `the first box is the centre of the corner ${where}`);
-      assert.ok(near(at.edges) && near(at.rows) && near(at.names), where);
+      assert.ok(at.columns.length > 4 && near([...at.columns, at.corner, 32]), `one column, and the corner ${where}`);
+      assert.ok(near([at.first, 35]), `the first box is right under the centre of the corner ${where}`);
+      assert.ok(near([...at.edges, 14]) && near([...at.rows, 32]) && near(at.names), where);
       assert.equal(at.overflow, 0, where);
       await open.click();
       const menu = page.getByRole('menu', { name: 'Open subtitles' });
@@ -2773,7 +2773,7 @@ describe('Editor: video', () => {
         const { left, right, header, columns, overflow } = await layout();
         const at = `at ${width}: ${JSON.stringify({ left, right, header })}`;
         assert.ok(Math.abs(left - header) < 1, `the header starts with the lines ${at}`);
-        assert.equal(left > 35, isCentred, at);
+        assert.equal(left > 25, isCentred, at);
         // The scrollbar takes up to 8px.
         // The boxes stand 10px further in than the buttons on the right, under the button that opens a file.
         if (isCentred) assert.ok(Math.abs(left - right) <= 10, at);

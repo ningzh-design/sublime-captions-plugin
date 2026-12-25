@@ -4,23 +4,34 @@
 
 /* The editor's own part of the website's index.css; the classes keep their names and values. */
 
-/* The room at the edges and on both sides of the checkboxes. It shrinks with the window: 24px from 1024px on, 12px at 375px. */
+/* The measures of the website: the corner of the list has a radius of 32px, and the buttons in the corners of the header
+   have their middle 32px from both edges. They are 36px wide here, which leaves 14px around them. --gap is the room
+   between the box of a line and its text. */
 :root {
-  --edge: clamp(12px, 5px + 1.85vw, 24px);
+  --corner: 32px;
+  --edge: calc(var(--corner) - 18px);
+  --gap: 26px;
 }
 
-/* Whole pixels keep the thin lines of the checkboxes sharp. */
-@supports (width: round(1.5px, 1px)) {
+@media (max-width: 639px) {
   :root {
-    --edge: round(clamp(12px, 5px + 1.85vw, 24px), 1px);
+    --gap: 14px;
+  }
+}
+
+@media (max-width: 479px) {
+  :root {
+    --gap: 6px;
   }
 }
 
 /* A very wide window has its lines in the middle, and the header and the bars above them start and end with them.
-   --side is the room left and right of all that. The lines take 1500px: 1280 for the text, the rest for the checkbox, the
-   buttons and the room around them. 8px are the scrollbar, --reserved is what the video takes on the right. */
+   --side is the room left and right of all that. The lines take 1466px: 1280 for the text, the rest for the checkbox, the
+   buttons and the room around them. 8px are the scrollbar, --reserved is what the video takes on the right.
+   --boxes is where the boxes start: they stand under the middle of the button that opens a file. */
 .editor-frame {
-  --side: max(var(--edge), (100vw - 8px - var(--reserved, 0px) - 1500px) / 2 + 24px);
+  --side: max(var(--edge), (100vw - 8px - var(--reserved, 0px) - 1466px) / 2);
+  --boxes: calc(var(--side) + 10px);
 }
 
 /* The rows ask the list and not the window how much room there is, because the video can take a part of it. */
@@ -31,27 +42,21 @@
 .line-list > * {
   --line: 72rem;
   --actions: 60px;
-  /* The boxes stand under the middle of the button that opens a file, which is 36px wide and starts at --side. */
-  padding-left: calc(var(--side) + 10px);
-  /* Between the box and the text. */
-  --gap: var(--edge);
+  padding-left: var(--boxes);
 }
 
-/* On a phone the text gets back most of what the boxes took by moving in. */
+/* On a phone the times of a line being edited need this room. The icons at the end have some of their own around them. */
 @media (max-width: 479px) {
   .line-list > * {
-    --gap: calc(var(--edge) - 6px);
+    padding-right: calc(var(--side) - 4px);
   }
 }
 
-/* The round corner of the list has its centre in the middle of the box of the first line: 18px from --side, and 30px
-   from the top of a line. In a very wide window the lines are in the middle, away from the corner. */
-.editor-frame {
-  --corner: calc(var(--edge) + 18px);
-}
-
+/* The box of the first line has its middle 32px from the left and 35px from the top, as on the website, so it is right
+   under the centre of the round corner: 4px here and 31px in the line. In a very wide window the lines are in the
+   middle, away from the corner. */
 .line-list {
-  padding-top: calc(var(--edge) - 12px);
+  padding-top: 4px;
 }
 
 /* Room for all the buttons a line can have, so that the columns are the same in every line. */

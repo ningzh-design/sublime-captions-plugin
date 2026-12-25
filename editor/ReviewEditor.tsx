@@ -673,13 +673,14 @@ export const ReviewEditor: React.FC = () => {
       className="editor-frame flex-1 min-h-0 flex flex-col"
     >
       {/* In a wide window the save button and the progress below it are one column, so their edges line up. */}
-      <header className="flex-shrink-0 px-[--side] pt-3 pb-2 flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="relative flex items-center gap-2 max-[479px]:gap-1 lg:contents">
-          <div className="contents lg:flex lg:items-center lg:gap-2">
+      <header className="flex-shrink-0 px-[--side] pt-2.5 pb-2 flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto]">
+        {/* As high as the largest name with its state, so that the buttons stay where they are with a longer name. */}
+        <div className="relative h-11 flex items-center gap-2 max-[479px]:gap-1 lg:contents">
+          <div className="contents lg:h-11 lg:flex lg:items-center lg:gap-2">
             {/* It changes the file, so it stands before its name. It is as large as the save button and as far from
                 the edge, the boxes of the lines have their middle under its middle, and the name starts where the
                 filters do. */}
-            <div className="flex-shrink-0 pr-2 mr-[calc(max(var(--edge),1.375rem)-1.625rem)] max-[479px]:mr-[calc(max(var(--edge),1.375rem)-1.375rem)]">
+            <div className="flex-shrink-0 pr-2 mr-[calc(max(var(--gap),1.375rem)-1.625rem)] max-[479px]:mr-[calc(max(var(--gap),1.375rem)-1.375rem)]">
               <FileMenu />
             </div>
             <div className="min-w-0 flex-1">
@@ -744,7 +745,7 @@ export const ReviewEditor: React.FC = () => {
             {/* Nothing is selected in the preview, but the buttons must not move. */}
             {/* The box has the same room on both sides as in the rows, so the buttons start where the text does,
                 unless the arrow needs more than that. */}
-            <div className="relative flex items-center flex-shrink-0 mr-[calc(max(var(--edge),1.375rem)-1.625rem)] max-[479px]:mr-[calc(max(var(--edge),1.375rem)-1.375rem)]">
+            <div className="relative flex items-center flex-shrink-0 mr-[calc(max(var(--gap),1.375rem)-1.625rem)] max-[479px]:mr-[calc(max(var(--gap),1.375rem)-1.375rem)]">
               <label className="flex h-8 w-8 ml-0.5 items-center justify-center cursor-pointer" title={selectAllLabel}>
                 <input
                   ref={selectAllRef}
@@ -824,7 +825,7 @@ export const ReviewEditor: React.FC = () => {
             {moveMessage && (
               <p
                 role="status"
-                className="px-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
+                className="pl-[--boxes] pr-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
               >
                 {moveMessage}
               </p>
@@ -834,7 +835,7 @@ export const ReviewEditor: React.FC = () => {
             {isRunning && online && (isPaused || resuming) && (
               <p
                 role="status"
-                className="px-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
+                className="pl-[--boxes] pr-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
               >
                 {resuming === 'unheard' ? text.resumeUnheard : isPaused ? text.paused : text.resumeTold}
               </p>
@@ -843,7 +844,7 @@ export const ReviewEditor: React.FC = () => {
           {/* One for all, as only one of them is there at a time. */}
           <Strip id={filter}>
             {isPreview ? (
-              <p className="px-[--side] py-3 text-sm text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+              <p className="pl-[--boxes] pr-[--side] py-3 text-sm text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
                 {(isSource
                   ? [text.sourceLines.replace('{count}', String(shown.length))]
                   : [
@@ -856,7 +857,7 @@ export const ReviewEditor: React.FC = () => {
                   .join(' ')}
               </p>
             ) : group && group !== 'check' ? (
-              <div className="min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-h-[52px] pl-[--boxes] pr-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
                 <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.kinds[group].hint}</p>
                 {members.length > 0 && (
                   <SmoothButton
@@ -873,7 +874,7 @@ export const ReviewEditor: React.FC = () => {
                 )}
               </div>
             ) : filter === 'undone' ? (
-              <div className="min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-h-[52px] pl-[--boxes] pr-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
                 <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.undoneHint}</p>
                 {shown.length > 0 && (
                   <SmoothButton onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
@@ -882,13 +883,13 @@ export const ReviewEditor: React.FC = () => {
                 )}
               </div>
             ) : filter === 'unprocessed' && shown.length > 0 ? (
-              <div className="min-h-[52px] px-[--side] py-2 flex items-center border-b border-slate-200 dark:border-slate-800">
+              <div className="min-h-[52px] pl-[--boxes] pr-[--side] py-2 flex items-center border-b border-slate-200 dark:border-slate-800">
                 <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
                   {isRunning ? text.unprocessedRunning : text.unprocessedHint}
                 </p>
               </div>
             ) : isDeciding && checkTotal > 0 ? (
-              <div className="min-h-[52px] px-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-h-[52px] pl-[--boxes] pr-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
                 <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
                   <span role="status" className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
                     {text.decided.replace('{done}', String(checkDone)).replace('{total}', String(checkTotal))}

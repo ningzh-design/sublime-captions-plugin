@@ -24,9 +24,9 @@ const EmptyEditor: React.FC = () => {
   const text = useText();
   return (
     <div inert aria-hidden="true" className="editor-frame absolute inset-0 flex flex-col select-none">
-      <div className="flex-shrink-0 px-[--side] pt-3 pb-2 flex flex-col gap-2">
-        <div className="flex items-center gap-2 max-[479px]:gap-1">
-          <span className="flex-shrink-0 mr-[calc(max(var(--edge),1.375rem)-1.125rem)] max-[479px]:mr-[calc(max(var(--edge),1.375rem)-0.875rem)] h-9 w-9 inline-flex items-center justify-center rounded-full bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 shadow-sm">
+      <div className="flex-shrink-0 px-[--side] pt-2.5 pb-2 flex flex-col gap-2">
+        <div className="h-11 flex items-center gap-2 max-[479px]:gap-1">
+          <span className="flex-shrink-0 mr-[calc(max(var(--gap),1.375rem)-1.125rem)] max-[479px]:mr-[calc(max(var(--gap),1.375rem)-0.875rem)] h-9 w-9 inline-flex items-center justify-center rounded-full bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 shadow-sm">
             <FolderIcon />
           </span>
           <div className="min-w-0 flex-1 flex flex-col gap-2.5 py-1.5">
@@ -63,7 +63,7 @@ const EmptyEditor: React.FC = () => {
       <div className="flex-1 min-h-0 overflow-hidden rounded-t-[--corner] bg-white dark:bg-slate-950 line-list divide-y divide-slate-200 dark:divide-slate-800">
         {ROWS.map((width, index) => (
           <div key={index} className="h-[63px] flex items-center gap-[--gap] px-[--side]">
-            <span className="flex-shrink-0 self-start mt-[22px] w-4 h-4 rounded border border-slate-300 dark:border-slate-600" />
+            <span className="flex-shrink-0 self-start mt-[23px] w-4 h-4 rounded border border-slate-300 dark:border-slate-600" />
             <span className="flex-1 min-w-0 max-w-[--line] flex flex-col gap-3">
               <span className={`${bar} h-1.5 w-36`} />
               <span className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-x-4 md:gap-x-6">

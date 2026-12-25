@@ -403,7 +403,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         type="button"
         aria-pressed={isSelected}
         aria-label={(isSelected ? text.deselectLine : text.selectLine).replace('{id}', label)}
-        className="self-start p-2 -m-2 mt-2 cursor-pointer select-none touch-none"
+        className="self-start p-2 -m-2 mt-[9px] cursor-pointer select-none touch-none"
         onPointerDown={(event) => selection.onPointerDown(event, cue.id, isSelected)}
         onPointerMove={selection.onPointerMove}
         onPointerUp={selection.onPointerUp}
