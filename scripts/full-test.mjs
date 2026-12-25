@@ -2080,7 +2080,7 @@ describe('Editor: reviewing', () => {
     const { ai, page, ui } = await start();
     await ui.button('Select line #2').click();
     await ui.button('Select line #4').click();
-    await ui.button('2 lines').waitFor();
+    await page.getByText('2 lines', { exact: true }).waitFor();
     await until('the selection', async () => (await ai.state()).selectedIds.join() === '2,4');
     assert.deepEqual(
       (await ai.state()).selected.map(({ id }) => id),
@@ -2143,13 +2143,13 @@ describe('Editor: reviewing', () => {
     await ui.button('Select line #1').click();
     await ui.button('Select line #2').click();
     await choose('Invert selection');
-    await ui.button('Lines 3–6', bar).waitFor();
+    await bar.getByText('Lines 3–6').waitFor();
     await is('some');
     // By keyboard, with the focus back on the arrow.
     await ui.button('Selection actions').press('Enter');
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
-    await ui.button('Lines 1–2', bar).waitFor();
+    await bar.getByText('Lines 1–2').waitFor();
     await until('the focus on the arrow', () =>
       page.evaluate(() => document.activeElement.getAttribute('aria-label') === 'Selection actions'),
     );
@@ -2169,8 +2169,14 @@ describe('Editor: reviewing', () => {
     await ui.openRunMenu();
     assert.equal(await scope.innerText(), 'All lines');
     // Opened with the mouse, no choice is marked, also not after a key such as the one for a screenshot.
+    const panel = page.locator('[aria-labelledby="start-title"]');
+    await until('the focus in the menu', () => panel.evaluate((item) => item === document.activeElement));
     await page.keyboard.press('Shift');
-    assert.equal(await page.locator('[aria-labelledby="start-title"] input:focus').count(), 0);
+    const ring = await panel.evaluate((item) => {
+      const { outlineStyle, outlineColor } = getComputedStyle(item);
+      return { outlineStyle, outlineColor };
+    });
+    assert.ok(ring.outlineStyle === 'none' || ring.outlineColor === 'rgba(0, 0, 0, 0)', JSON.stringify(ring));
     await ui.closeRunMenu();
     await ui.button('Select line #5').click();
     await says('Proofread 1 line');
@@ -2195,6 +2201,15 @@ describe('Editor: reviewing', () => {
     await ai.work(run.next, ({ id }) => `again ${id}`);
     await says('Proofread 2 lines');
     assert.deepEqual(await ai.texts(), [...before.slice(0, 4), 'again 5', 'again 6']);
+
+    // A deleted line is left out, and the button, the menu and its remark agree on the number.
+    await ai.call('edit_lines', { edits: [{ id: 3, deleted: true }] });
+    for (const id of [1, 3]) await ui.button(`Select line #${id}`).click();
+    await says('Proofread 3 lines');
+    await ui.openRunMenu();
+    assert.equal(await scope.innerText(), '3 lines');
+    await page.getByText('Selected lines left out, deleted or without an original: 1.').waitFor();
+    await ui.closeRunMenu();
 
     await ui.button('Clear selection').click();
     await says('Proofread');
@@ -2247,7 +2262,7 @@ describe('Editor: reviewing', () => {
     await ui.button('Use the original', bar).click();
     await ui.button('Restore', bar).waitFor();
     await ui.button('Deselect line #6').click();
-    await ui.button('Lines 1–2', bar).waitFor();
+    await bar.getByText('Lines 1–2').waitFor();
     assert.equal(await ui.button('Restore', bar).count(), 0);
     assert.ok(await ui.button('Use the original', bar).isDisabled());
 
@@ -2259,10 +2274,19 @@ describe('Editor: reviewing', () => {
         const { top, bottom } = row.getBoundingClientRect();
         return top >= list.top && bottom <= list.bottom;
       });
+    // The menu names them, and a press on that goes there.
+    await ui.openRunMenu();
+    const place = page.locator('#start-scope');
+    assert.equal(await place.innerText(), '3 lines');
     for (const id of [1, 6, 1]) {
-      await ui.button('3 lines', bar).click();
+      await place.click();
       await until(`line ${id}`, () => isInView(id));
     }
+    // In a narrow window the menu would cover them, so it closes.
+    await page.setViewportSize({ width: 420, height: 420 });
+    await place.click();
+    await page.locator('[aria-labelledby="start-title"]').waitFor({ state: 'detached' });
+    await until('line 6', () => isInView(6));
   });
   it('changes the times of a line where its text is edited, and goes back to those of the file', async () => {
     const { ai, page, ui, file } = await start();
@@ -3157,7 +3181,10 @@ describe('Editor: browsers, language and connection', () => {
     await outside.goto(openedLinks().at(-1));
     const there = uiOf(outside);
     await until('the typing', async () => (await there.row(3).locator('textarea').inputValue()) === 'half typ');
-    await there.button(/^Line \d+$/).waitFor();
+    await outside
+      .locator('main > [role="status"]')
+      .getByText(/^Line \d+$/)
+      .waitFor();
     assert.match(await there.row(1).innerText(), /ONE/);
     await page.getByText(/now in the external browser/).waitFor();
     assert.equal((await ai.state()).browser, 'external');

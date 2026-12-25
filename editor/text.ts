@@ -151,6 +151,7 @@ const en = {
   selectedProofreadNote: 'Proofreads the text as it is now. Lines you edited are done again too.',
   selectedTranslateNote:
     'Translates again and replaces the translations there are. Lines you edited are done again too.',
+  selectedLeftOut: 'Selected lines left out, deleted or without an original: {count}.',
   unproofreadNote: '{count} lines are not proofread yet. They are translated from the original.',
   untranslatedNote: '{count} lines are not translated yet. They are left out of this proofread.',
   runPartial: 'Only the lines you chose.',
@@ -490,6 +491,7 @@ export const editorText: Record<Lang, EditorText> = {
     runLines: '{task} {count} 行',
     selectedProofreadNote: '会从现在的文字重新校对，你自己改过的行也会重做。',
     selectedTranslateNote: '会重新翻译，替换现在的译文。你自己改过的行也会重做。',
+    selectedLeftOut: '选中的行里有 {count} 行已删除或没有原文，不处理。',
     unproofreadNote: '还有 {count} 行没校对，会直接翻译原文。',
     untranslatedNote: '还有 {count} 行没翻译，这次不校对。',
     runPartial: '只处理你指定的行。',
@@ -822,6 +824,7 @@ export const editorText: Record<Lang, EditorText> = {
     runLines: '{task} {count} 行',
     selectedProofreadNote: '會從現在的文字重新校對，你自己改過的行也會重做。',
     selectedTranslateNote: '會重新翻譯，取代現在的譯文。你自己改過的行也會重做。',
+    selectedLeftOut: '選取的行裡有 {count} 行已刪除或沒有原文，不處理。',
     unproofreadNote: '還有 {count} 行沒校對，會直接翻譯原文。',
     untranslatedNote: '還有 {count} 行沒翻譯，這次不校對。',
     runPartial: '只處理你指定的行。',
@@ -1161,6 +1164,7 @@ export const editorText: Record<Lang, EditorText> = {
     selectedProofreadNote: 'Relit le texte actuel. Les lignes que vous avez modifiées sont refaites aussi.',
     selectedTranslateNote:
       'Retraduit et remplace les traductions actuelles. Les lignes que vous avez modifiées sont refaites aussi.',
+    selectedLeftOut: 'Lignes sélectionnées laissées de côté, supprimées ou sans original : {count}.',
     unproofreadNote: '{count} lignes non relues, traduites depuis l’original.',
     untranslatedNote: '{count} lignes non traduites, exclues de cette relecture.',
     runPartial: 'Uniquement les lignes choisies.',

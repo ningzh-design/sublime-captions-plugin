@@ -462,8 +462,9 @@ export const keepCue = (cue: ReviewCue): ReviewCue =>
   cue.check ? { ...cue, check: { ...cue.check, done: true } } : cue;
 
 /**
- * A line the user chose can be done, also if it has a result. Not one that was added and written as a translation: it has
- * no text to translate, and an empty result would replace it.
+ * A line the user chose can be done, also if it has a result. Not a translation of one that was added and written as a
+ * translation: it has no text to translate, and an empty result would replace it. A proofread is of the text it has.
  */
 export const canRedo = (cue: Cue, mode: Cue['revision']['mode']): boolean =>
-  !cue.deleted && (!currentText(cue).trim() || Boolean(switchMode(cue, mode).revision.input.trim()));
+  !cue.deleted &&
+  (mode === 'optimize' || !currentText(cue).trim() || Boolean(switchMode(cue, mode).revision.input.trim()));

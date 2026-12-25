@@ -7,6 +7,7 @@ import { saveRunOptions } from './preferences';
 import { Fold } from './Fold';
 import { useSmoothWidth } from './SmoothButton';
 import { labelClasses, noteOf, planRun, planSelection, smallButton, StartForm } from './StartForm';
+import { nextGroup } from './selection';
 import { useEditorStore } from './store';
 import { askThenStart, controlRun, startRun, useConnection } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText } from './text';
@@ -37,6 +38,9 @@ interface RunProgressProps {
    * kept without a start, or what went wrong. `failed` is a whole sentence.
    */
   onStarted: (result: StartOutcome, isSelection: boolean) => void;
+  /** The lines in the list, to go to those that are selected. */
+  shownIds: number[];
+  onJump: (id: number) => void;
 }
 
 /**
@@ -54,6 +58,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   options,
   onOptions,
   onStarted,
+  shownIds,
+  onJump,
 }) => {
   const text = useText();
   const { online, isPaused, resuming, canAsk } = useConnection();
@@ -69,7 +75,6 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   /** Doing everything again replaces results, so its button asks before it starts. */
   const [isAsking, setIsAsking] = useState(false);
   const selectedIds = useEditorStore((state) => state.selectedIds);
-  const selectionName = useSelectionName(selectedIds);
   const isSelection = selectedIds.size > 0;
   /** What was selected when a run for some lines began. After a stop it goes on, unless it is something else now. */
   const [runIds, setRunIds] = useState(lineCount === undefined ? null : selectedIds);
@@ -77,6 +82,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
     () => (isSelection ? planSelection(cues, options, selectedIds) : planRun(cues, options)),
     [cues, options, isSelection, selectedIds],
   );
+  /** Of the lines that are done, so that it fits the number in the button: deleted ones are left out. */
+  const selectionName = useSelectionName(plan.selected?.ids ?? selectedIds);
   /** Some lines are done and some are left: the arrow goes on with those, and the small button does all again. */
   const canRedo = !isRunning && plan.isChoice;
   const canContinue = isStopped && !isChanged && (!isSelection || selectedIds === runIds);
@@ -125,11 +132,26 @@ export const RunProgress: React.FC<RunProgressProps> = ({
     if (!isShown || !canRedo) setIsAsking(false);
   }, [isShown, canRedo]);
 
+  /** Goes to the selected lines, and with each press on to the next group of them. */
+  const jumpedTo = useRef<number | null>(null);
+  const canJump = useMemo(() => shownIds.some((id) => selectedIds.has(id)), [shownIds, selectedIds]);
+  const jump = () => {
+    const next = nextGroup(shownIds, selectedIds, jumpedTo.current);
+    if (next === undefined) return;
+    jumpedTo.current = next;
+    // In a narrow window the menu covers the lines.
+    if (matchMedia('(max-width: 639px)').matches) {
+      setIsOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+    onJump(next);
+  };
+
   const start = async (redo = plan.redo) => {
     const { selected } = plan;
-    if (selected?.ids.length === 0) return onStarted({ queued: 0 }, true);
+    if (selected?.ids.size === 0) return onStarted({ queued: 0 }, true);
     setIsSending(true);
-    const result = await startRun({ ...options, redo, lineIds: selected?.ids });
+    const result = await startRun({ ...options, redo, lineIds: selected ? [...selected.ids] : undefined });
     setIsSending(false);
     if ('queued' in result) {
       saveRunOptions(options);
@@ -140,13 +162,13 @@ export const RunProgress: React.FC<RunProgressProps> = ({
 
   const ask = async () => {
     const { selected } = plan;
-    if (selected?.ids.length === 0) return onStarted({ queued: 0 }, true);
+    if (selected?.ids.size === 0) return onStarted({ queued: 0 }, true);
     const note = (plan.redo || selected) && noteOf(plan, options.processingMode === 'translate', text);
     // It goes on in the chat, so the menu is no longer needed.
     setIsOpen(false);
     triggerRef.current?.focus();
     const result = await askThenStart(
-      { ...options, redo: plan.redo, lineIds: selected?.ids },
+      { ...options, redo: plan.redo, lineIds: selected ? [...selected.ids] : undefined },
       {
         language: LANGUAGE_NAMES[useLanguage.getState().lang],
         message: note ? `${text.askMessage} ${note}` : text.askMessage,
@@ -196,7 +218,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   /** The task, also after a stop: the ring and the arrow say that it can go on. The numbers are under the file name. */
   const startsTranslation = canContinue ? isTranslation : options.processingMode === 'translate';
   const task = text[startsTranslation ? 'translate' : 'proofreadTask'];
-  const count = plan.selected?.ids.length;
+  const count = plan.selected?.ids.size;
   const isCounted = !isRunning && count !== undefined && !canContinue;
   const name = !isRunning
     ? !isCounted
@@ -340,12 +362,21 @@ export const RunProgress: React.FC<RunProgressProps> = ({
               {text.startTitle}
             </h2>
             {/* Which lines the arrow is for. The line below says it when only some are left. */}
-            {!isRunning && (isSelection || (!isUnfinished && !canRedo)) && (
-              <p
+            {!isRunning && isSelection && (
+              <button
                 id="start-scope"
-                className={`flex-shrink-0 text-l5 font-medium tabular-nums ${isSelection ? 'text-primary-700 dark:text-primary-400' : 'text-slate-500 dark:text-slate-400'}`}
+                type="button"
+                disabled={!canJump}
+                title={text.selectedTitle}
+                onClick={jump}
+                className="flex-shrink-0 -my-1 -mr-2.5 px-2.5 py-1 rounded-full text-l5 font-medium tabular-nums text-primary-700 dark:text-primary-400 enabled:hover:bg-primary-50 dark:enabled:hover:bg-primary-500/20 transition-colors"
               >
-                {isSelection ? selectionName : text.selectedAll}
+                {selectionName}
+              </button>
+            )}
+            {!isRunning && !isSelection && !isUnfinished && !canRedo && (
+              <p id="start-scope" className="flex-shrink-0 text-l5 font-medium text-slate-500 dark:text-slate-400">
+                {text.selectedAll}
               </p>
             )}
             {canRedo && (

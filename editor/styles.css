@@ -148,9 +148,10 @@ body {
   outline-color: #4ade80;
 }
 
-/* A menu opened with the mouse takes the focus itself. A key pressed then, such as Shift for a screenshot, is no reason to
-   ring the whole menu: the arrow keys ring the item they are on. */
-[role='menu']:focus-visible {
+/* A menu or panel opened with the mouse takes the focus itself. A key pressed then, such as Shift for a screenshot, is no
+   reason to ring all of it: the arrow keys and Tab ring the item they are on. */
+[role='menu']:focus-visible,
+[role='dialog']:focus-visible {
   outline: none;
 }
 

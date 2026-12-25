@@ -34934,7 +34934,7 @@ function countChanges(cues) {
   return counts;
 }
 var hasNoResult = (cue) => !cue.deleted && !cue.check && [cue.revision, ...cue.history].every(({ generated, edited }) => generated === void 0 && edited === void 0);
-var canRedo = (cue, mode2) => !cue.deleted && (!currentText(cue).trim() || Boolean(switchMode(cue, mode2).revision.input.trim()));
+var canRedo = (cue, mode2) => !cue.deleted && (mode2 === "optimize" || !currentText(cue).trim() || Boolean(switchMode(cue, mode2).revision.input.trim()));
 
 // src/match.ts
 var MAX_CELLS = 4e6;

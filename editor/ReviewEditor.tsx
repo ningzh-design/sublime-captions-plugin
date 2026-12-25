@@ -665,15 +665,7 @@ export const ReviewEditor: React.FC = () => {
       </>
     );
   else if (hasSelection)
-    status = (
-      <SelectionBar
-        selectedIds={selectedIds}
-        shownIds={shownIds}
-        undone={undone}
-        onUndone={setUndone}
-        onJump={jumpTo}
-      />
-    );
+    status = <SelectionBar selectedIds={selectedIds} shownIds={shownIds} undone={undone} onUndone={setUndone} />;
 
   return (
     <div
@@ -798,6 +790,8 @@ export const ReviewEditor: React.FC = () => {
               options={isRunning ? initialOptions(context, cues) : runOptions}
               onOptions={setRunOptions}
               onStarted={handleStarted}
+              shownIds={shownIds}
+              onJump={jumpTo}
             />
           </div>
         </div>

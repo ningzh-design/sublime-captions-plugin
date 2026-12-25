@@ -210,7 +210,9 @@ export function planSelection(
   cues: ReviewCue[],
   options: RunOptions,
   selectedIds: ReadonlySet<number>,
-): Omit<ReturnType<typeof planRun>, 'selected'> & { selected: { ids: number[]; isAgain: boolean; mayLose: boolean } } {
+): Omit<ReturnType<typeof planRun>, 'selected'> & {
+  selected: { ids: Set<number>; leftOut: number; isAgain: boolean; mayLose: boolean };
+} {
   const { processingMode: mode, targetLanguage } = options;
   const chosen = cues.filter((cue) => selectedIds.has(cue.id) && canRedo(cue, mode));
   const states = lineStates(cues, { mode, targetLanguage });
@@ -225,7 +227,8 @@ export function planSelection(
     untranslated: 0,
     unproofread,
     selected: {
-      ids: chosen.map((cue) => cue.id),
+      ids: new Set(chosen.map((cue) => cue.id)),
+      leftOut: selectedIds.size - chosen.length,
       isAgain: done.length > 0,
       // What the user wrote, or the results of the whole file.
       mayLose: chosen.some(isUsersText) || (isEverything && done.length > 0),
@@ -341,6 +344,12 @@ export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, i
         </Fold>
         <RunNotes isRunning={isRunning} onAsk={onAsk} />
         <Note>{!isRunning && noteOf(plan, isTranslation, text)}</Note>
+        <Note>
+          {!isRunning &&
+            plan.selected !== null &&
+            plan.selected.leftOut > 0 &&
+            text.selectedLeftOut.replace('{count}', String(plan.selected.leftOut))}
+        </Note>
         <Note>
           {!isRunning && plan.unproofread > 0 && text.unproofreadNote.replace('{count}', String(plan.unproofread))}
         </Note>

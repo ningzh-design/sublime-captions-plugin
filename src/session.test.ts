@@ -230,6 +230,9 @@ describe('CaptionSession', () => {
     expect(session.data.context.lineCount).toBe(1);
     session.submit([{ id: 2, text: 'encore' }]);
     expect(session.cuesById([1, 2, added]).map(currentText)).toEqual(['fr 1', 'encore', 'ajout']);
+    // A proofread is of the text the added line has.
+    expect(session.startRun({ processingMode: 'optimize', lineIds: [1, added] }).queued).toBe(1);
+    expect(session.nextBatch()?.lines).toEqual([{ id: added, text: 'ajout' }]);
   });
 
   it('keeps names and wishes for the file, and those for a few lines apart', () => {

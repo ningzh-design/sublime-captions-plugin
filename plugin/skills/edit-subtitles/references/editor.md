@@ -41,7 +41,7 @@ The progress button above the list shows the task, “Proofread” (校对) or �
 
 ## Selected lines
 
-With the checkboxes the user can select lines, also by dragging. The bar at the bottom says which they are, and a click on that goes to them, group by group. “Use the original” (还原为原文) in it is taken back by “Restore” (恢复), with what the user had typed, until something else is selected. To have only these lines proofread or translated, also again, the user presses the arrow at the top right: the button there then says “Proofread 8 lines” (校对 8 行), its menu names the lines beside the title, and clearing the selection makes it all lines again. Wishes for these lines are said in the chat, as “the selected lines”.
+With the checkboxes the user can select lines, also by dragging. The bar at the bottom says which they are. “Use the original” (还原为原文) in it is taken back by “Restore” (恢复), with what the user had typed, until something else is selected. To have only these lines proofread or translated, also again, the user presses the arrow at the top right: the button there then says “Proofread 8 lines” (校对 8 行), its menu names the lines beside the title, where a click goes to them, group by group, and clearing the selection makes it all lines again. Wishes for these lines are said in the chat, as “the selected lines”.
 
 ## Saving
 

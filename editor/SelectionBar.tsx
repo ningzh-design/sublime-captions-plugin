@@ -1,7 +1,7 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import { XMarkIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
-import { applySide, nextGroup, restorable, undoOf, type Undone } from './selection';
+import { applySide, restorable, undoOf, type Undone } from './selection';
 import { SmoothButton } from './SmoothButton';
 import { editorActions, useEditorStore } from './store';
 import { updateCues } from './sync';
@@ -23,14 +23,12 @@ interface SelectionBarProps {
   shownIds: number[];
   undone: UndoneSelection | null;
   onUndone: (undone: UndoneSelection | null) => void;
-  onJump: (id: number) => void;
 }
 
 /** What is selected, in the bar over the end of the list, and what needs no AI. The menu of the progress has the rest. */
-export const SelectionBar: React.FC<SelectionBarProps> = ({ selectedIds, shownIds, undone, onUndone, onJump }) => {
+export const SelectionBar: React.FC<SelectionBarProps> = ({ selectedIds, shownIds, undone, onUndone }) => {
   const text = useText();
   const cues = useEditorStore((state) => state.cues);
-  const jumpedTo = useRef<number | null>(null);
 
   const name = useSelectionName(selectedIds);
   const hiddenCount = useMemo(() => {
@@ -45,13 +43,6 @@ export const SelectionBar: React.FC<SelectionBarProps> = ({ selectedIds, shownId
   );
   const isUndone = toRestore.length > 0;
 
-  const jump = () => {
-    const next = nextGroup(shownIds, selectedIds, jumpedTo.current);
-    if (next === undefined) return;
-    jumpedTo.current = next;
-    onJump(next);
-  };
-
   const undo = () => {
     const lines = isUndone ? toRestore : toUndo;
     updateCues(
@@ -63,15 +54,7 @@ export const SelectionBar: React.FC<SelectionBarProps> = ({ selectedIds, shownId
 
   return (
     <>
-      <button
-        type="button"
-        disabled={hiddenCount === selectedIds.size}
-        title={text.selectedTitle}
-        onClick={jump}
-        className={`${button} tabular-nums`}
-      >
-        {name}
-      </button>
+      <p className="flex-shrink-0 px-3 py-1.5 text-l5 font-medium tabular-nums">{name}</p>
       {hiddenCount > 0 && (
         <p className="min-w-0 pr-2 py-1.5 text-l5">{text.selectedHidden.replace('{count}', String(hiddenCount))}</p>
       )}
