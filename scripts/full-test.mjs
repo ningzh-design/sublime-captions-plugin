@@ -2626,6 +2626,17 @@ describe('Editor: video', () => {
         id === 2 || id === 4 ? { text, check: { reason: '?', options: [`${text}!`] } } : text;
       const { page, ui, time, isPaused, window } = await start(ending);
       await ui.filter(/^Needs review/);
+      // The button of the line itself stands before its text, and the text stays level with the first choice.
+      const play = ui.button('Play line 2', ui.row(2));
+      assert.equal(await play.count(), 1);
+      const middle = ({ y, height }) => y + height / 2;
+      const levels = async () => {
+        const boxes = await Promise.all(
+          [play, ui.row(2).locator('[data-choice]').first()].map((it) => it.boundingBox()),
+        );
+        return Math.abs(middle(boxes[0]) - middle(boxes[1]));
+      };
+      assert.ok((await levels()) <= 2, `the button is ${await levels()} away from the middle of the text`);
       await ui.act(2, 'After: Play line 3');
       await ui.button('After: Pause line 3', ui.row(2)).waitFor();
       await until('the line after', async () => (await time()) > 2.2);

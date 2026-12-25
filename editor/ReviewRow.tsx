@@ -337,6 +337,39 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
   };
   const lineBefore = contextLine('before', before);
   const lineAfter = contextLine('after', after);
+  // In the list of lines to review nearly every line is listened to, so there its button is larger and stands before the
+  // text. Its room opens smoothly when a video is linked, and stays while the line is edited, so the text does not move.
+  const isPlayedFromText = isListed && needsCheck;
+  const playButton = (isLarge: boolean) => (
+    <IconButton
+      label={(isPlaying ? text.pauseLine : text.playLine).replace('{id}', label)}
+      data-play
+      onClick={() => toggleLine(cue)}
+      className={`flex-shrink-0 ${
+        isLarge
+          ? `p-[7px] rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600 hover:text-slate-900 dark:hover:text-white transition-colors ${
+              isPlaying ? 'bg-slate-300 dark:bg-slate-600' : 'bg-slate-200 dark:bg-slate-700'
+            }`
+          : `-ml-2 ${actionClasses} ${isPlaying ? 'bg-slate-200 dark:bg-slate-700' : ''}`
+      }`}
+    >
+      {isPlaying ? (
+        <PauseIcon className={isLarge ? 'w-3.5 h-3.5' : 'w-3 h-3'} />
+      ) : (
+        <PlayIcon className={isLarge ? 'w-3.5 h-3.5' : 'w-3 h-3'} />
+      )}
+    </IconButton>
+  );
+  /** As high as one line of the text, so the row stays as high as without it. */
+  const playSlot = isPlayedFromText && (
+    <div
+      className={`flex-shrink-0 h-[1lh] flex items-center transition-[width,opacity] duration-200 ease-out ${
+        hasMedia ? 'w-10' : 'w-0 opacity-0'
+      }`}
+    >
+      {hasMedia && playButton(true)}
+    </div>
+  );
   // The first choice stands beside the original, as that is what it is compared with, and the label over it beside the
   // line before. That one can take several lines, so the two columns share their rows.
   // The ground of the choices takes the gap between the columns, so the left one leaves some room.
@@ -410,16 +443,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
             ) : (
               <span ref={setTimesSlot} className="min-w-0 flex items-center gap-1 sm:gap-2" />
             )}
-            {hasMedia && editText === null && (
-              <IconButton
-                label={(isPlaying ? text.pauseLine : text.playLine).replace('{id}', label)}
-                data-play
-                onClick={() => toggleLine(cue)}
-                className={`flex-shrink-0 -ml-2 ${actionClasses} ${isPlaying ? 'bg-slate-200 dark:bg-slate-700' : ''}`}
-              >
-                {isPlaying ? <PauseIcon className="w-3 h-3" /> : <PlayIcon className="w-3 h-3" />}
-              </IconButton>
-            )}
+            {hasMedia && editText === null && !isPlayedFromText && playButton(false)}
           </div>
           {editText === null && !typing && !reverted && !needsCheck && quietKinds.length > 0 && (
             <span className="min-w-0 flex items-center gap-1.5 overflow-hidden opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 transition-opacity">
@@ -438,7 +462,12 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
           {lineBefore && <div className={`${baseClasses} min-w-0 md:pr-3`}>{lineBefore}</div>}
           {isEditedLeft ? (
             <div className={`min-w-0 ${originalPlace}`}>
-              <LineEditor cue={cue} value={editText} timesSlot={timesSlot} textClassName={baseClasses} />
+              <div className="flex">
+                {playSlot && <div className={baseClasses}>{playSlot}</div>}
+                <div className="min-w-0 flex-1">
+                  <LineEditor cue={cue} value={editText} timesSlot={timesSlot} textClassName={baseClasses} />
+                </div>
+              </div>
               {needsCheck && (
                 <div className={baseClasses}>
                   {lineAfter}
@@ -452,7 +481,16 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
               className={`${baseClasses} ${originalPlace} ${isKept && isWaiting ? 'opacity-50' : ''} ${(isRepeated && !isKept) || (isMerged && !needsCheck) || isAdded ? 'hidden min-[480px]:block' : ''} ${cue.deleted ? 'line-through' : ''}`}
             >
               {!isKept && !isAdded && <span className="sr-only">{text.original}: </span>}
-              {hasMarks && !needsCheck && !typing ? <MarkedText segments={segments} side="before" only={only} /> : base}
+              {playSlot ? (
+                <div className="flex">
+                  {playSlot}
+                  <div className="min-w-0">{base}</div>
+                </div>
+              ) : hasMarks && !needsCheck && !typing ? (
+                <MarkedText segments={segments} side="before" only={only} />
+              ) : (
+                base
+              )}
               {lineAfter}
               {reason}
             </div>
