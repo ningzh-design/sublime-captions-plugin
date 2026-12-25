@@ -122,16 +122,16 @@ export const PlayerControls: React.FC<{
           )}
         </TimeSlider.Root>
         <div className="player-row -mx-2.5 flex items-center gap-0.5 text-l4 text-white">
-          {/* Play with the line before and the line after at its sides. */}
-          <IconButton label={text.previousLine} onClick={() => stepLine(-1)} className={buttonClasses}>
-            <PreviousIcon className="w-5 h-5" />
-          </IconButton>
+          {/* Play comes first, where it is found without looking; the two steps stand together after it. */}
           <PlayButton
             className={buttonClasses}
             render={(props, { paused }) =>
               named(props, paused ? <PlayIcon className="w-5 h-5" /> : <PauseIcon className="w-5 h-5" />)
             }
           />
+          <IconButton label={text.previousLine} onClick={() => stepLine(-1)} className={buttonClasses}>
+            <PreviousIcon className="w-5 h-5" />
+          </IconButton>
           <IconButton label={text.nextLine} onClick={() => stepLine(1)} className={buttonClasses}>
             <NextIcon className="w-5 h-5" />
           </IconButton>
