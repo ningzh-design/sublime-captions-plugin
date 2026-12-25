@@ -39,7 +39,7 @@ export const SaveButton: React.FC<SaveButtonProps> = ({ isSaving, onSave }) => {
         aria-haspopup="dialog"
         title={isUnsaved ? `${text.save} · ${text.isUnsaved}` : text.save}
         // Filled only while something is left to save. Otherwise white, but not off: another format can still be saved.
-        className={`group/save flex-shrink-0 lg:flex-grow ml-1 sm:ml-0 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm rounded-full font-medium shadow-sm transition-colors disabled:opacity-50 disabled:pointer-events-none ${
+        className={`group/save flex-shrink-0 lg:flex-grow max-[479px]:ml-1 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm rounded-full font-medium shadow-sm transition-colors disabled:opacity-50 disabled:pointer-events-none ${
           isUnsaved
             ? 'bg-primary-500 hover:bg-primary-600 text-white'
             : 'bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-primary-500 dark:hover:bg-primary-500 hover:text-white dark:hover:text-white'

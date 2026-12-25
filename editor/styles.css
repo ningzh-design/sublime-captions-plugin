@@ -31,6 +31,27 @@
 .line-list > * {
   --line: 72rem;
   --actions: 60px;
+  /* The boxes stand under the middle of the button that opens a file, which is 36px wide and starts at --side. */
+  padding-left: calc(var(--side) + 10px);
+  /* Between the box and the text. */
+  --gap: var(--edge);
+}
+
+/* On a phone the text gets back most of what the boxes took by moving in. */
+@media (max-width: 479px) {
+  .line-list > * {
+    --gap: calc(var(--edge) - 6px);
+  }
+}
+
+/* The round corner of the list has its centre in the middle of the box of the first line: 18px from --side, and 30px
+   from the top of a line. In a very wide window the lines are in the middle, away from the corner. */
+.editor-frame {
+  --corner: calc(var(--edge) + 18px);
+}
+
+.line-list {
+  padding-top: calc(var(--edge) - 12px);
 }
 
 /* Room for all the buttons a line can have, so that the columns are the same in every line. */

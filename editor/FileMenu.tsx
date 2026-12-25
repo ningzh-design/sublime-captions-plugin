@@ -48,10 +48,11 @@ export const FileMenu: React.FC = () => {
         aria-haspopup={isFileOpen ? 'menu' : undefined}
         aria-expanded={isFileOpen ? isOpen : undefined}
         onClick={isFileOpen ? () => setIsOpen(!isOpen) : pick}
-        className={`h-9 ${isFileOpen ? 'w-9 lg:w-full lg:px-4' : 'px-4'} inline-flex items-center justify-center gap-1.5 rounded-full text-sm font-medium bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-sm transition-colors`}
+        className={`h-9 ${isFileOpen ? 'w-9' : 'px-4'} inline-flex items-center justify-center gap-1.5 rounded-full text-sm font-medium bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-sm transition-colors`}
       >
         <FolderIcon />
-        {isFileOpen ? <span className="max-lg:hidden">{text.openShort}</span> : text.openFile}
+        {/* Beside the name of the open file, the icon is enough: the button is about that file. */}
+        {!isFileOpen && text.openFile}
       </button>
 
       {isShown && (
@@ -60,7 +61,7 @@ export const FileMenu: React.FC = () => {
           onClose={() => setIsOpen(false)}
           triggerRef={triggerRef}
           aria-label={text.openFile}
-          className="appear origin-top-right absolute top-full right-0 max-sm:left-0 mt-2 sm:w-[26rem] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
+          className="appear origin-top-left absolute top-full left-0 max-sm:right-0 mt-2 sm:w-[26rem] max-h-[60dvh] overflow-y-auto p-1 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 outline-none"
         >
           {isRunning && <p className="px-3 py-2 text-l4 text-amber-700 dark:text-amber-300">{text.openWhileRunning}</p>}
           <button type="button" role="menuitem" onClick={pick} className={itemClasses}>

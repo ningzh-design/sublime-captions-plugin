@@ -672,10 +672,16 @@ export const ReviewEditor: React.FC = () => {
       style={{ '--reserved': `${reserved}px` } as React.CSSProperties}
       className="editor-frame flex-1 min-h-0 flex flex-col"
     >
-      {/* In a wide window the buttons of both rows are one column, as wide as the wider pair, so their edges line up. */}
+      {/* In a wide window the save button and the progress below it are one column, so their edges line up. */}
       <header className="flex-shrink-0 px-[--side] pt-3 pb-2 flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="relative flex items-center gap-1 sm:gap-2 lg:contents">
+        <div className="relative flex items-center gap-2 max-[479px]:gap-1 lg:contents">
           <div className="contents lg:flex lg:items-center lg:gap-2">
+            {/* It changes the file, so it stands before its name. It is as large as the save button and as far from
+                the edge, the boxes of the lines have their middle under its middle, and the name starts where the
+                filters do. */}
+            <div className="flex-shrink-0 pr-2 mr-[calc(max(var(--edge),1.375rem)-1.625rem)] max-[479px]:mr-[calc(max(var(--edge),1.375rem)-1.375rem)]">
+              <FileMenu />
+            </div>
             <div className="min-w-0 flex-1">
               <div role="heading" aria-level={1} aria-label={fileName} className="flex">
                 <SmartFileName fileName={fileName} className="font-semibold text-slate-900 dark:text-slate-100" />
@@ -727,9 +733,6 @@ export const ReviewEditor: React.FC = () => {
             </div>
           </div>
           <div className="contents lg:flex lg:items-center lg:gap-2">
-            <div className="ml-1 sm:ml-0 flex-shrink-0 lg:flex-grow">
-              <FileMenu />
-            </div>
             <SaveButton key={session} isSaving={isSaving} onSave={save} />
           </div>
         </div>
@@ -742,7 +745,7 @@ export const ReviewEditor: React.FC = () => {
             {/* The box has the same room on both sides as in the rows, so the buttons start where the text does,
                 unless the arrow needs more than that. */}
             <div className="relative flex items-center flex-shrink-0 mr-[calc(max(var(--edge),1.375rem)-1.625rem)] max-[479px]:mr-[calc(max(var(--edge),1.375rem)-1.375rem)]">
-              <label className="flex h-8 w-8 -ml-2 items-center justify-center cursor-pointer" title={selectAllLabel}>
+              <label className="flex h-8 w-8 ml-0.5 items-center justify-center cursor-pointer" title={selectAllLabel}>
                 <input
                   ref={selectAllRef}
                   type="checkbox"
@@ -807,7 +810,7 @@ export const ReviewEditor: React.FC = () => {
       <VideoWindow onFind={() => void findLine()} />
 
       <main
-        className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[24px] bg-white dark:bg-slate-950 ${isWorking ? 'workspace-shadow-breathe' : ''}`}
+        className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[--corner] bg-white dark:bg-slate-950 ${isWorking ? 'workspace-shadow-breathe' : ''}`}
       >
         {/* Before the list, so that the Tab key does not have to go through all lines first. */}
         <FollowButton

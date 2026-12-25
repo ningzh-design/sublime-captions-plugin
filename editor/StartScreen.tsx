@@ -25,22 +25,21 @@ const EmptyEditor: React.FC = () => {
   return (
     <div inert aria-hidden="true" className="editor-frame absolute inset-0 flex flex-col select-none">
       <div className="flex-shrink-0 px-[--side] pt-3 pb-2 flex flex-col gap-2">
-        <div className="flex items-center gap-1 sm:gap-2">
+        <div className="flex items-center gap-2 max-[479px]:gap-1">
+          <span className="flex-shrink-0 mr-[calc(max(var(--edge),1.375rem)-1.125rem)] max-[479px]:mr-[calc(max(var(--edge),1.375rem)-0.875rem)] h-9 w-9 inline-flex items-center justify-center rounded-full bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 shadow-sm">
+            <FolderIcon />
+          </span>
           <div className="min-w-0 flex-1 flex flex-col gap-2.5 py-1.5">
             <span className={`${bar} h-3.5 w-56 max-w-full`} />
             <span className={`${bar} h-2 w-16`} />
           </div>
-          <span className="flex-shrink-0 ml-2 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 rounded-full text-sm font-medium bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 shadow-sm">
-            <FolderIcon />
-            <span className="max-lg:hidden">{text.openShort}</span>
-          </span>
-          <span className="flex-shrink-0 ml-1 sm:ml-0 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-full font-medium shadow-sm">
+          <span className="flex-shrink-0 max-[479px]:ml-1 h-9 w-9 lg:w-auto lg:px-4 inline-flex items-center justify-center gap-1.5 text-sm bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-full font-medium shadow-sm">
             <DownloadIcon className="w-4 h-4 flex-shrink-0 text-primary-500" />
             <span className="max-lg:hidden">{text.saveShort}</span>
           </span>
         </div>
         <div className="flex items-center gap-2 max-[479px]:gap-1">
-          <span className="flex h-8 w-8 -ml-2 items-center justify-center flex-shrink-0">
+          <span className="flex h-8 w-8 ml-0.5 items-center justify-center flex-shrink-0">
             <span className="w-4 h-4 rounded border bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500" />
           </span>
           <div className="min-w-0 flex items-center bg-white dark:bg-slate-700 rounded-full shadow-sm">
@@ -61,10 +60,10 @@ const EmptyEditor: React.FC = () => {
           </div>
         </div>
       </div>
-      <div className="flex-1 min-h-0 overflow-hidden rounded-t-[24px] bg-white dark:bg-slate-950 line-list divide-y divide-slate-200 dark:divide-slate-800">
+      <div className="flex-1 min-h-0 overflow-hidden rounded-t-[--corner] bg-white dark:bg-slate-950 line-list divide-y divide-slate-200 dark:divide-slate-800">
         {ROWS.map((width, index) => (
-          <div key={index} className="h-[63px] flex items-center gap-[--edge] px-[--side]">
-            <span className="flex-shrink-0 w-4 h-4 rounded border border-slate-300 dark:border-slate-600" />
+          <div key={index} className="h-[63px] flex items-center gap-[--gap] px-[--side]">
+            <span className="flex-shrink-0 self-start mt-[22px] w-4 h-4 rounded border border-slate-300 dark:border-slate-600" />
             <span className="flex-1 min-w-0 max-w-[--line] flex flex-col gap-3">
               <span className={`${bar} h-1.5 w-36`} />
               <span className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-x-4 md:gap-x-6">

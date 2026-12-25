@@ -2517,6 +2517,62 @@ describe('Editor: files', () => {
     await shows('another task', solid, white);
     assert.deepEqual(page.problems, []);
   });
+  it('has the button that opens a file before its name, in line with the boxes and the corner of the list', async () => {
+    const ai = await startAi();
+    const folder = newFolder();
+    write(folder, 'other.srt', srt(['else']));
+    await ai.call('open_subtitles', { path: write(folder, 'talk.srt', srt(['one', 'two', 'three'])) });
+    const page = await openEditor(ai);
+    const { ui } = page;
+    await ui.row(1).waitFor();
+    await ui.closeRunMenu();
+    const open = ui.button('Open subtitles');
+    for (const width of [375, 520, 800, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const at = await page.evaluate(() => {
+        const middle = (element) => {
+          const { left, top, width, height } = element.getBoundingClientRect();
+          return [left + width / 2, top + height / 2];
+        };
+        const main = document.querySelector('main');
+        const open = document.querySelector('header button[aria-label="Open subtitles"]');
+        const box = open.getBoundingClientRect();
+        const save = document.querySelector('header button[aria-label="Save file"]').getBoundingClientRect();
+        const all = document.querySelector('header input[type=checkbox] + span');
+        const left = (element) => element.getBoundingClientRect().left;
+        return {
+          size: [box.width, box.height, save.height],
+          edges: [box.left, innerWidth - save.right],
+          columns: [open, all, ...document.querySelectorAll('[data-cue-id] > button:first-child > span')].map(
+            (element) => middle(element)[0],
+          ),
+          rows: [middle(open)[1], save.top + save.height / 2],
+          corner: parseFloat(getComputedStyle(main).borderTopLeftRadius),
+          first: middle(document.querySelector('[data-cue-id] > button > span'))[1] - main.getBoundingClientRect().top,
+          names: [
+            left(document.querySelector('header h1, header [role=heading]')),
+            left(document.querySelector('header [role=group]')),
+          ],
+          overflow: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      const near = (values) => Math.max(...values) - Math.min(...values) < 1;
+      const where = `at ${width}: ${JSON.stringify(at)}`;
+      assert.deepEqual(at.size, [36, 36, 36], where);
+      assert.ok(at.columns.length > 4 && near([...at.columns, at.corner]), `one column, and the corner ${where}`);
+      assert.ok(near([at.first, at.corner]), `the first box is the centre of the corner ${where}`);
+      assert.ok(near(at.edges) && near(at.rows) && near(at.names), where);
+      assert.equal(at.overflow, 0, where);
+      await open.click();
+      const menu = page.getByRole('menu', { name: 'Open subtitles' });
+      await settled(menu);
+      const { x, width: wide } = await menu.boundingBox();
+      assert.ok(x >= 0 && x + wide <= width, `the menu is inside the window ${where}`);
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'hidden' });
+    }
+    assert.deepEqual(page.problems, []);
+  });
   it('starts without a file, and opens one from the disk', async () => {
     const ai = await startAi();
     const { watch: command } = await ai.call('open_editor', { browser: 'built-in' });
@@ -2704,7 +2760,8 @@ describe('Editor: video', () => {
             font: getComputedStyle(row.querySelector('.line-text')).fontSize,
             left: row.querySelector('button').getBoundingClientRect().left + 8 - list.left,
             right: list.right - buttons.right,
-            header: document.querySelector('header label span').getBoundingClientRect().left - list.left,
+            header:
+              document.querySelector('header input[type=checkbox] + span').getBoundingClientRect().left - list.left,
             columns: new Set([...document.querySelectorAll('[data-cue-id] > .flex-1')].map((item) => item.clientWidth))
               .size,
             overflow: document.documentElement.scrollWidth - innerWidth,
@@ -2716,9 +2773,10 @@ describe('Editor: video', () => {
         const { left, right, header, columns, overflow } = await layout();
         const at = `at ${width}: ${JSON.stringify({ left, right, header })}`;
         assert.ok(Math.abs(left - header) < 1, `the header starts with the lines ${at}`);
-        assert.equal(left > 25, isCentred, at);
+        assert.equal(left > 35, isCentred, at);
         // The scrollbar takes up to 8px.
-        if (isCentred) assert.ok(Math.abs(left - right) <= 8, at);
+        // The boxes stand 10px further in than the buttons on the right, under the button that opens a file.
+        if (isCentred) assert.ok(Math.abs(left - right) <= 10, at);
         assert.equal(columns, 1, `the columns line up ${at}`);
         assert.equal(overflow, 0, at);
       };

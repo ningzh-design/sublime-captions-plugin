@@ -394,7 +394,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
       onPointerDown={() => isListed && setCurrent(cue.id)}
       onFocus={() => isListed && setCurrent(cue.id)}
       // Rows out of view are not laid out, which keeps thousands of lines quick. The browser can still find their text.
-      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-[--edge] px-[--side] py-1.5 transition-colors ${
+      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-[--gap] px-[--side] py-1.5 transition-colors ${
         isActive ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900'
       } ${needsCheck && (isCurrent || !isListed) ? 'shadow-[inset_4px_0_0_#f59e0b]' : ''}`}
     >
@@ -403,7 +403,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         type="button"
         aria-pressed={isSelected}
         aria-label={(isSelected ? text.deselectLine : text.selectLine).replace('{id}', label)}
-        className="self-center p-2 -m-2 cursor-pointer select-none touch-none"
+        className="self-start p-2 -m-2 mt-2 cursor-pointer select-none touch-none"
         onPointerDown={(event) => selection.onPointerDown(event, cue.id, isSelected)}
         onPointerMove={selection.onPointerMove}
         onPointerUp={selection.onPointerUp}

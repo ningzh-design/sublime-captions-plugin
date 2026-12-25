@@ -124,7 +124,7 @@ export const InsertRow: React.FC = () => {
       role="group"
       aria-label={isNew ? text.insertBelow : text.actionEdit}
       {...region}
-      className="flex gap-[--edge] px-[--side] py-1.5 bg-slate-50 dark:bg-slate-900"
+      className="flex gap-[--gap] px-[--side] py-1.5 bg-slate-50 dark:bg-slate-900"
     >
       {/* Where the other rows have their checkbox: a line that does not exist yet cannot be selected. */}
       <span aria-hidden="true" className="w-4 flex-shrink-0" />

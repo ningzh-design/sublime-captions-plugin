@@ -247,7 +247,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
 
   return (
     <div ref={rootRef} className="relative max-[579px]:order-last max-[579px]:ml-auto flex-shrink-0 lg:flex-grow">
-      {/* As wide as the buttons above it, so the edges line up. A run in progress may need more. */}
+      {/* The save button above takes this width in a wide window. A run in progress may need more. */}
       <div
         ref={pillRef}
         className="h-9 min-w-[8.5rem] min-[480px]:min-w-[9.5rem] flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap"

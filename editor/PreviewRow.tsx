@@ -65,7 +65,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
     <div
       data-cue-id={cue.id}
       onPointerEnter={() => selection.onDragEnter(cue.id)}
-      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-[--edge] px-[--side] py-1.5 transition-colors ${
+      className={`group relative [content-visibility:auto] [contain-intrinsic-size:auto_50px] focus-within:[content-visibility:visible] flex gap-[--gap] px-[--side] py-1.5 transition-colors ${
         isActive ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-900'
       }`}
     >
@@ -74,7 +74,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
         type="button"
         aria-pressed={isSelected}
         aria-label={(isSelected ? text.deselectLine : text.selectLine).replace('{id}', label)}
-        className="self-center p-2 -m-2 cursor-pointer select-none touch-none"
+        className="self-start p-2 -m-2 mt-2 cursor-pointer select-none touch-none"
         onPointerDown={(event) => selection.onPointerDown(event, cue.id, isSelected)}
         onPointerMove={selection.onPointerMove}
         onPointerUp={selection.onPointerUp}
