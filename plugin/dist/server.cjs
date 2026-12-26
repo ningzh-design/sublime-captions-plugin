@@ -46488,7 +46488,7 @@ async function startWebServer(studio2, editorDirectory, addressFile, isCurrent2)
 
 // src/index.ts
 console.log = console.error;
-var VERSION = "0.5.1";
+var VERSION = "0.5.2";
 var here = import_node_path10.default.dirname(import_node_path10.default.resolve(process.argv[1]));
 var dataDirectory = process.env.CAPTIONS_DATA_DIR || import_node_path10.default.join((0, import_node_os4.homedir)(), ".sublime-captions");
 var inbox = new Inbox(import_node_path10.default.join(dataDirectory, "inbox"));
