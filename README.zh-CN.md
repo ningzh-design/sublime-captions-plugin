@@ -215,6 +215,10 @@ claude --plugin-dir plugin
 
 `npm run check` 依次运行 lint、格式检查、类型检查、测试和构建。`npm run test:full` 用真实的 MCP 客户端和浏览器测试构建好的插件，只在临时文件夹里进行；需要 Google Chrome，带视频的测试还需要 ffmpeg。版本号写在 `package.json`、`src/index.ts` 和三份清单里，有测试核对是否一致。改了 `src/` 或 `editor/` 以后，重新构建并把 `plugin/dist` 一起提交。
 
+## 作者
+
+我是 Ning Zhang，做 UX、产品、平面和多媒体设计，作品集在 [ningzh.design](https://ningzh.design)。我正在求职，如果你有合适的机会，欢迎通过 [LinkedIn](https://www.linkedin.com/in/ningzh-design/) 联系我。
+
 ## 支持
 
 如果这个插件帮到了你，可以[请我喝杯咖啡](https://buymeacoffee.com/ningzhang)。

@@ -215,6 +215,10 @@ claude --plugin-dir plugin
 
 `npm run check` runs lint, formatting, types, tests and the build. `npm run test:full` tests the built plugin through a real MCP client and a real browser, in a temporary folder; it needs Google Chrome, and ffmpeg for the tests with a video. The version stands in `package.json`, `src/index.ts` and three manifests; a test compares them. After changing `src/` or `editor/`, rebuild and commit `plugin/dist` too.
 
+## Author
+
+I am Ning Zhang, a UX, product, graphic and multimedia designer. I am looking for a job, so if you have a role that might fit, please get in touch on [LinkedIn](https://www.linkedin.com/in/ningzh-design/). My work is at [ningzh.design](https://ningzh.design).
+
 ## Support
 
 If this plugin helped you, you can [buy me a coffee](https://buymeacoffee.com/ningzhang).
