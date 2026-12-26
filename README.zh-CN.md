@@ -217,7 +217,7 @@ claude --plugin-dir plugin
 
 ## 作者
 
-我是 Ning Zhang，做 UX、产品、平面和多媒体设计，作品集在 [ningzh.design](https://ningzh.design/?utm_source=github&utm_medium=readme&utm_campaign=sublime-captions-plugin)。我正在求职，如果你有合适的机会，欢迎通过 [LinkedIn](https://www.linkedin.com/in/ningzh-design/) 联系我。
+我是 Ning Zhang，做 UX、产品、平面和多媒体设计，作品集在 [ningzh.design](https://ningzh.design/?utm_source=github&utm_medium=readme&utm_campaign=sublime-captions-plugin)。我正在加拿大境内求职，如果你有合适的机会，欢迎通过 [LinkedIn](https://www.linkedin.com/in/ningzh-design/) 联系我。
 
 ## 支持
 
