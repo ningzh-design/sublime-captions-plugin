@@ -34,4 +34,4 @@ Going over to the other task, here or in the editor, is like opening a new file 
 - Proofreading after a translation works on the translation, and on the original where a line has none. If lines are untranslated, tell the user before you start.
 - Translating once more after that starts from the translation as it is now, also into the same language. If the user wants another translation of the original instead, do not switch: while the task is still to translate, another target language starts again from the text the first one was made from. That replaces lines the user edited too.
 - Questions that are still open (`waitingForDecision` in `get_editor_state`) end with the switch. Have the user settle them first.
-- If the task is switched back before anything was done, the earlier results and questions return.
+- If the task is switched back before anything was processed or edited, the earlier results and questions return.

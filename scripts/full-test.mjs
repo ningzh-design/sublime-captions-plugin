@@ -1021,7 +1021,7 @@ describe('Editor: runs', () => {
     // Not for a run of a few lines either, or with something left to decide.
     const { next } = await ai.call('start_run', { mode: 'proofread', line_ids: [2] });
     await ai.work(next, ({ text }) => ({ text, check: { reason: 'Why?', options: ['too'] } }));
-    await told('Proofreading finished. Lines: 1. 1 lines still need your decision.');
+    await told('Proofreading finished. Lines: 1. Lines that need review: 1.');
     await page.getByRole('button', { name: /^Needs review/ }).waitFor();
     await wait(300);
     assert.equal(await bar.count(), 0);
@@ -1094,7 +1094,7 @@ describe('Editor: runs', () => {
     await ai.work(run.next, () => '一');
     await until('the translation', async () => /一/.test(await ui.row(1).innerText()));
     await ui.openRunMenu();
-    await page.getByText(/Starts again from the text before this task/).waitFor();
+    await page.getByText(/again from the original and replaces the results/).waitFor();
   });
   it('keeps the text of its button and the arrow together in the middle, however long the text is', async () => {
     const check = async (page, name) => {
@@ -2096,7 +2096,7 @@ describe('Editor: reviewing', () => {
     await page.getByText(/As it will be saved: 5 lines/).waitFor();
     await ui.row(1).getByText('hello there').waitFor();
     await ui.filter('Result', 'Original');
-    await page.getByText(/The text of the subtitle file: 6 lines/).waitFor();
+    await page.getByText(/The original: 6 lines/).waitFor();
     await ui.row(1).getByText('helo um there').waitFor();
   });
   it('tells the AI which lines are selected', async () => {
@@ -2634,7 +2634,7 @@ describe('Editor: files', () => {
 
     // Changes that are not saved: it says that they are kept, and does nothing until the user agrees.
     await press();
-    await question.getByText(/not been saved as a file yet/).waitFor();
+    await question.getByText(/not saved to a file yet/).waitFor();
     await ui.button('Cancel', question).click();
     await question.waitFor({ state: 'hidden' });
     assert.ok(await ui.button('Open subtitles').evaluate((item) => item === document.activeElement));
@@ -2661,7 +2661,7 @@ describe('Editor: files', () => {
     assert.equal((await ai.state()).file, a);
     await ai.call('start_run', { mode: 'proofread' });
     await press();
-    await question.getByText(/still working on this file\. Lines left: [12]\./).waitFor();
+    await question.getByText(/The AI is working\. Lines left: [12]\./).waitFor();
     await page.keyboard.press('Escape');
     await question.waitFor({ state: 'hidden' });
     const dropped = await page.evaluateHandle(
@@ -2697,7 +2697,7 @@ describe('Editor: files', () => {
     for (const [answer, words] of [
       [same, /Lines done: 2 of 4\./],
       [({ text }) => ({ text, check: { reason: 'Why?', options: ['x'] } }), /Lines done: 2 of 4\./],
-      [({ text }) => `${text}!`, /have not been saved as a file yet/],
+      [({ text }) => `${text}!`, /is not saved to a file yet/],
     ]) {
       const { ai, page, question } = await open();
       await ai.work((await ai.call('start_run', { mode: 'proofread', line_ids: [2, 3] })).next, answer);
@@ -2733,7 +2733,7 @@ describe('Editor: files', () => {
     await ui.edit(1, 'ONE');
     await press();
     await question.getByText('a_proofread.srt').waitFor();
-    await question.getByText(/comes back when you open this file again/).waitFor();
+    await question.getByText(/restored when you reopen this file/).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save and open');
 
     // It cannot be saved, so no window opens and the file stays.
@@ -2778,7 +2778,7 @@ describe('Editor: files', () => {
       await page.locator('main').dispatchEvent('drop', { dataTransfer: dropped });
     };
     await drop();
-    await question.getByText(/still working on this file\. Lines left: 1\./).waitFor();
+    await question.getByText(/The AI is working\. Lines left: 1\./).waitFor();
     await ui.button('Save and open', question).click();
     await closed();
     await shows('sea');
@@ -2789,9 +2789,9 @@ describe('Editor: files', () => {
     await ai.call('start_run', { mode: 'proofread' });
     await page.getByRole('progressbar').waitFor({ state: 'attached' });
     await press();
-    await question.getByText(/still working on this file/).waitFor();
-    assert.deepEqual(await question.getByRole('button').allInnerTexts(), ['Cancel', 'Open anyway']);
-    await Promise.all([page.waitForEvent('filechooser'), ui.button('Open anyway', question).click()]);
+    await question.getByText(/The AI is working/).waitFor();
+    assert.deepEqual(await question.getByRole('button').allInnerTexts(), ['Cancel', 'Stop and open']);
+    await Promise.all([page.waitForEvent('filechooser'), ui.button('Stop and open', question).click()]);
     await closed();
     assert.deepEqual(page.problems, []);
   });
@@ -2821,7 +2821,7 @@ describe('Editor: files', () => {
     await ui.edit(1, 'hello');
     await pick('Translate');
     await toTranslation.getByText('talk_proofread.srt').waitFor();
-    await toTranslation.getByText(/becomes the original, with all your changes/).waitFor();
+    await toTranslation.getByText(/including your edits, becomes the new original/).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save and switch');
     await page.keyboard.press('Escape');
     await closed(toTranslation);
@@ -2859,8 +2859,8 @@ describe('Editor: files', () => {
     await ui.filter('All');
     await pick('Proofread');
     await toProofread.getByText('talk_FR_unproofread.srt').waitFor();
-    await toProofread.getByText(/becomes the original, with all your changes/).waitFor();
-    await toProofread.getByText('Lines that still need your decision: 1.').waitFor();
+    await toProofread.getByText(/including your edits, becomes the new original/).waitFor();
+    await toProofread.getByText('Lines that need review: 1.').waitFor();
     await ui.button('Save and switch', toProofread).click();
     await closed(toProofread);
     await until('the first task', async () => (await chosen()) === 'optimize');
@@ -2926,7 +2926,7 @@ describe('Editor: files', () => {
     const first = await open();
     const { ai, page, pick, ui } = first;
     const question = page.getByRole('alertdialog', { name: /^Switch to/ });
-    const remember = question.getByRole('checkbox', { name: 'Remember my choice and stop asking' });
+    const remember = question.getByRole('checkbox', { name: 'Remember my choice and don’t ask again' });
     const never = async () => assert.equal(await question.isVisible(), false);
 
     // A cancel remembers nothing, and the box starts empty.
@@ -2979,7 +2979,7 @@ describe('Editor: files', () => {
     }));
     await ui.filter('All');
     await pick('Translate');
-    await question.getByText('Lines that still need your decision: 2.').waitFor();
+    await question.getByText('Lines that need review: 2.').waitFor();
     assert.equal(await remember.count(), 0);
     await ui.button('Cancel', question).click();
     await question.waitFor({ state: 'hidden' });

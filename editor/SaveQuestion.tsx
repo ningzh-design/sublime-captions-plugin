@@ -118,7 +118,10 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
         {error}
       </p>
       {onRemember && (
-        <label className="self-start -my-1 py-1 flex items-center gap-2 cursor-pointer text-slate-600 dark:text-slate-300">
+        <label
+          title={text.rememberHint}
+          className="self-start -my-1 py-1 flex items-center gap-2 cursor-pointer text-slate-600 dark:text-slate-300"
+        >
           <input
             type="checkbox"
             checked={isRemembered}
