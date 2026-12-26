@@ -146,7 +146,7 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 - Saves a new file with the format, name and folder you choose. Converts between SRT and VTT, and from ASS to either.
 - For your editing software, saves a Final Cut Pro file (`.fcpxml`, with an editable title for each line) or an After Effects script (`.jsx`, which adds a text layer for each line). DaVinci Resolve and Premiere Pro can import the SRT file.
 - Once there is a translation, saves it alone or as bilingual subtitles with either language on top. The original and the translation before proofreading can be saved too.
-- If something is not saved to a file when you change tasks or open other subtitles, the editor asks first, and one click saves it and carries on. It can remember your choice for changing tasks, which you can change later under "⋯".
+- If something is not saved to a file when you change tasks, the editor asks first, and one click saves it and carries on. It can remember your choice, which you can change later under "⋯".
 - Lists lines that are too fast to read, overlap, show for less than half a second or have no text.
 - Tells the AI client when you save in the editor, so that it can go on with a step you asked for.
 
@@ -154,7 +154,7 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 
 - Start, stop and continue from either one. They share the same settings.
 - Use the editor in the browser pane of the Claude desktop app or in your default browser, and switch even during a run.
-- Unsaved edits are kept. The next time you open the file, you can continue with them or start over.
+- Unsaved edits are kept. The next time you open the file, you can continue with them or start over, which you can undo until you edit or process something.
 - The editor comes in English, Simplified Chinese, Traditional Chinese and French, with light and dark themes.
 
 If your client cannot be woken by a background command, write "continue" in the chat after you press Start in the editor.

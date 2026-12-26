@@ -76,8 +76,6 @@ export interface Activity {
   resuming: 'told' | 'unheard' | null;
   /** The user can be asked in the chat: in a form of the AI client, or by the AI itself. */
   canAsk: boolean;
-  /** The user opened a file with earlier work on it, and has not said whether to go on with that or to start over. */
-  asksEarlier?: boolean;
 }
 
 /** A form for the chat, in the language of the editor. */
@@ -147,8 +145,16 @@ export type RunOptions = Pick<
   | 'translationStyleLevel'
 >;
 
-/** What becomes of earlier work on a file the user opened: go on with it, or start over from the file. */
+/** What becomes of earlier work on a file the user opens: go on with it, or start over from the file. */
 export type EarlierChoice = 'keep' | 'restart';
+
+/** What a file the user picked would bring, before it is opened. */
+export interface OpenCheck {
+  /** It is the open file, with the same contents. */
+  isOpen: boolean;
+  /** Work on it from before. Without a run, there are only edits. */
+  earlier: { isProcessed: boolean; done: number; total: number } | null;
+}
 
 /** What the user can do with a run in the editor. */
 export type RunControl = 'stop' | 'continue';
@@ -164,6 +170,8 @@ export type ServerMessage =
       saved: SaveState;
       /** Work that came from an earlier export of the file. Only told once. */
       carried: Carried | null;
+      /** The user has started over and can still take that back. */
+      canUndoRestart?: boolean;
       activity: Activity;
     }
   | { type: 'activity'; activity: Activity }

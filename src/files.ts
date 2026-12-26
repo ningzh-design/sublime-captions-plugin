@@ -167,16 +167,19 @@ export class Draft {
     return /^[0-9a-f]{32}\.json$/.test(name) ? Draft.read(path.join(this.directory, name)) : undefined;
   }
 
-  private async markLatest() {
+  /** The same contents of the same file. */
+  isSame(other: Draft) {
+    return this.name === other.name;
+  }
+
+  async markLatest() {
     if (this.isLatest) return;
     await writeAtomically(this.latest, this.name);
     this.isLatest = true;
   }
 
   async load(): Promise<SavedSession | undefined> {
-    const saved = await Draft.read(this.file);
-    if (saved) await this.markLatest();
-    return saved;
+    return Draft.read(this.file);
   }
 
   private static async read(file: string): Promise<SavedSession | undefined> {

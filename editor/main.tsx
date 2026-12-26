@@ -8,7 +8,6 @@ import type { Look } from '../src/look';
 import { chosenCaptionStyle, setCaptionStyle } from './PlayerSettings';
 import { initialLanguage, savedLook, saveTheme } from './preferences';
 import { MovedAway } from './BrowserSwitch';
-import { EarlierQuestion } from './EarlierQuestion';
 import { FileDrop } from './OpenFile';
 import { ReviewEditor } from './ReviewEditor';
 import { StartScreen } from './StartScreen';
@@ -47,7 +46,6 @@ const Editor: React.FC = () => {
         isReady && <StartScreen />
       )}
       {isActive && <FileDrop />}
-      {isActive && <EarlierQuestion />}
     </div>
   );
 };

@@ -24,7 +24,7 @@ import { canHaveGlossary, Glossaries, linesOf, type Glossary, type GlossaryChang
 import { DEFAULT_FRAME, type VideoFrame } from './handoff';
 import type { Inbox } from './inbox';
 import { UserError } from './errors';
-import { hasNoResult, isFresh, type Times } from './changes';
+import { hasNoResult, isAsInFile, isLineDone, isResult, type Times } from './changes';
 import { LookFile, type Look } from './look';
 import { compareLength, lastEnd } from './length';
 import { describeFile, findPlaces, locate } from './locate';
@@ -36,6 +36,7 @@ import type {
   MediaInfo,
   Move,
   NotesForm,
+  OpenCheck,
   PickedFile,
   Place,
   RunControl,
@@ -55,10 +56,11 @@ import {
   type Notes,
   type Result,
   type RunRequest,
+  type SavedSession,
   type SessionPatch,
 } from './session';
 import { PROBLEM_KINDS } from './problems';
-import { Outputs } from './outputs';
+import { Outputs, type Output } from './outputs';
 import { versionName } from './versions';
 
 const DRAFT_DELAY_MS = 500;
@@ -85,8 +87,8 @@ interface OpenFile {
   glossary?: string;
   /** Set when the work came from an earlier export. */
   carried?: Carried;
-  /** The user opened the file in the editor and is asked whether to go on with the earlier work or to start over. */
-  asksEarlier: boolean;
+  /** What the user threw away by starting over, to take that back. Only kept as long as the file is open. */
+  undo?: { work: SavedSession; outputs: Output[] };
   /** The last save of the current text in the format of the file, with the lines as they were then. */
   saved?: { path: string; cues: Cue[] };
 }
@@ -184,6 +186,7 @@ export class Studio {
       media: media ? describeMedia(media) : null,
       saved: this.saveState,
       carried: (isNews && carried) || null,
+      canUndoRestart: this.canUndoRestart,
       activity: this.activity,
     };
   }
@@ -196,7 +199,6 @@ export class Studio {
       stoppedIds,
       resuming: this.resuming,
       canAsk: (this.chatForm?.isAvailable() ?? false) || this.inbox.isWatched,
-      asksEarlier: this.current?.asksEarlier ?? false,
     };
   }
 
@@ -229,20 +231,19 @@ export class Studio {
    * same name is found without it.
    */
   async openFile(input: string, fresh: boolean, isFromEditor = false, workFrom?: string) {
-    const { file, bytes } = await readSubtitle(input);
-    const draft = new Draft(this.drafts, file, bytes, this.identityOf(file));
-    await this.flushDraft();
+    const found = await this.findWork(input, workFrom);
+    const { file, bytes, draft } = found;
+    const { session, restored, brought } = fresh ? { session: new CaptionSession(path.basename(file), bytes) } : found;
     // Times the user changed are not for the AI client to throw away. The user can, and is told so before.
-    const thrownAway = fresh && !isFromEditor ? await draft.load() : undefined;
+    const thrownAway = fresh && !isFromEditor ? found.restored : undefined;
+    const isUndoable = fresh && isFromEditor && !found.session.data.cues.every(isAsInFile);
+    const work = isUndoable ? found.session.saved : undefined;
     // Otherwise the discarded work would be back the next time the file is opened.
     if (fresh) await draft.discard();
-    const restored = await draft.load();
-    let session = new CaptionSession(path.basename(file), bytes, restored);
-    const earlier = restored || fresh ? undefined : await draft.loadEarlier(workFrom && (await this.workOn(workFrom)));
-    const brought = earlier && carryOver(earlier, session.data);
-    if (brought) session = new CaptionSession(path.basename(file), bytes, { ...brought.data, stopped: [] });
+    else if (restored) await draft.markLatest();
     // Without the earlier work, what was saved from it is not for this one to replace.
-    if (!restored && !brought) await this.outputs.forget(file);
+    const outputs = restored || brought ? [] : await this.outputs.forget(file);
+    const undo = work && { work, outputs };
     const keptTimes = thrownAway ? session.keepTimes(thrownAway.cues) : 0;
     const folder = this.glossaryFolder(file);
     const glossary =
@@ -273,7 +274,7 @@ export class Studio {
       backups: new Set(),
       glossary: glossary ? glossary.name : undefined,
       carried,
-      asksEarlier: isFromEditor && !session.data.cues.every(isFresh),
+      undo,
       media,
     };
     this.closeForm();
@@ -292,6 +293,25 @@ export class Studio {
         console.error('Could not look for the video:', error),
       );
     return { file, session, resumed: restored !== undefined, carried, keptTimes, media: media?.path, candidates };
+  }
+
+  /** The work there is on a file, on this very export or on an earlier one. Changes nothing. */
+  private async findWork(input: string, workFrom?: string) {
+    const { file, bytes } = await readSubtitle(input);
+    const draft = new Draft(this.drafts, file, bytes, this.identityOf(file));
+    await this.flushDraft();
+    const restored = await draft.load();
+    const session = new CaptionSession(path.basename(file), bytes, restored);
+    const earlier = restored ? undefined : await draft.loadEarlier(workFrom && (await this.workOn(workFrom)));
+    const brought = earlier && carryOver(earlier, session.data);
+    return {
+      file,
+      bytes,
+      draft,
+      restored,
+      brought,
+      session: brought ? new CaptionSession(path.basename(file), bytes, { ...brought.data, stopped: [] }) : session,
+    };
   }
 
   /** The folder that tells which glossary a file needs, if it does. */
@@ -413,7 +433,6 @@ export class Studio {
     const before = session.data.cues;
     const result = session.startRun(this.withPanel(request));
     this.closeForm();
-    this.earlierSettled();
     this.handover = 'none';
     this.isStarting = false;
     this.changed(before);
@@ -456,7 +475,6 @@ export class Studio {
     // Whoever takes these lines knows about the file.
     if (this.resuming || this.waitingStart) this.takeOver();
     this.requireTakenOver();
-    this.earlierSettled();
     this.handover = 'none';
     const { id, session } = this.open;
     // The AI client asked for the names and wishes that the form in the chat could not.
@@ -500,7 +518,6 @@ export class Studio {
     const { session } = this.open;
     const before = session.data.cues;
     session.edit(edits);
-    this.earlierSettled();
     this.handover = 'none';
     this.changed(before);
   }
@@ -802,27 +819,40 @@ export class Studio {
    * Opens a file for the user. The AI client hears of it when they start a run, or when it submits lines of the previous
    * file. Without contents, `name` is a file beside the open one.
    */
-  async openFromEditor(name: string, bytes?: Uint8Array) {
+  async openFromEditor(name: string, bytes?: Uint8Array, choice: EarlierChoice = 'keep') {
+    await this.openFile(await this.fileFromEditor(name, bytes), choice === 'restart', true);
+  }
+
+  private async fileFromEditor(name: string, bytes?: Uint8Array): Promise<string> {
     const beside = this.current && (await subtitleBeside(this.current.source, name, bytes));
     if (!beside && !bytes) throw new UserError('fileGone', `${name} is no longer there.`);
-    const file = beside ?? (await importSubtitle(this.imports, name, bytes!));
-    await this.openFile(file, false, true);
+    return beside ?? importSubtitle(this.imports, name, bytes!);
   }
 
-  /** The user goes on with the earlier work on a file they opened, or starts over from the file as it is. */
-  async settleEarlier(sessionId: string, choice: EarlierChoice) {
-    const { id, source, asksEarlier } = this.open;
+  /** What the user has to know before a file is opened. The open one stays as it is. */
+  async checkFromEditor(name: string, bytes: Uint8Array): Promise<OpenCheck> {
+    const { draft, session: found } = await this.findWork(await this.fileFromEditor(name, bytes));
+    const isOpen = this.current?.draft.isSame(draft) ?? false;
+    const { data, stoppedIds } = isOpen ? this.open.session : found;
+    if (data.cues.every(isAsInFile)) return { isOpen, earlier: null };
+    const kept = data.cues.filter((cue) => !cue.deleted);
+    const stopped = new Set(stoppedIds);
+    const done = kept.filter((cue) => isLineDone(cue, stopped)).length;
+    return { isOpen, earlier: { isProcessed: data.cues.some(isResult), done, total: kept.length } };
+  }
+
+  /** Takes a restart back, as long as nothing was done with the file since. */
+  async undoRestart(sessionId: string) {
+    const { id, source, draft, undo } = this.open;
     if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
-    // Settled in another tab or in the chat by now: work done since then is not to be thrown away.
-    if (!asksEarlier) return;
-    if (choice === 'restart') await this.openFile(source, true, true);
-    else this.earlierSettled();
+    if (!undo || !this.canUndoRestart) return;
+    await draft.save(undo.work);
+    await this.outputs.remember(undo.outputs);
+    await this.openFile(source, false, true);
   }
 
-  private earlierSettled() {
-    if (!this.current?.asksEarlier) return;
-    this.current.asksEarlier = false;
-    this.tellActivity();
+  private get canUndoRestart(): boolean {
+    return this.current?.undo !== undefined && this.current.session.data.cues.every(isAsInFile);
   }
 
   async mediaChoices(): Promise<MediaChoice[]> {

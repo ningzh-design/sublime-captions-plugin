@@ -96,6 +96,8 @@ const askRequest = z.object({
   }),
 });
 
+const fromBase64 = (content: string) => new Uint8Array(Buffer.from(content, 'base64'));
+
 const json = (response: ServerResponse, status: number, body: unknown) => {
   response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
 };
@@ -223,18 +225,21 @@ export async function startWebServer(
       }
       case 'POST /api/subtitles': {
         // `content` is base64: the file may be in any encoding.
-        const { name, content } = await readJson<{ name: string; content?: string }>(request);
+        const { name, content, choice } = await readJson<{ name: string; content?: string; choice?: string }>(request);
         await studio.openFromEditor(
           String(name),
-          content === undefined ? undefined : new Uint8Array(Buffer.from(content, 'base64')),
+          content === undefined ? undefined : fromBase64(content),
+          choice === 'restart' ? 'restart' : 'keep',
         );
         return json(response, 200, {});
       }
-      case 'POST /api/earlier': {
-        const { choice } = z.object({ choice: z.enum(['keep', 'restart']) }).parse(await readJson(request));
-        await studio.settleEarlier(url.searchParams.get('session') ?? '', choice);
-        return json(response, 200, {});
+      case 'POST /api/subtitles/check': {
+        const { name, content } = await readJson<{ name: string; content: string }>(request);
+        return json(response, 200, await studio.checkFromEditor(String(name), fromBase64(String(content))));
       }
+      case 'POST /api/undo-restart':
+        await studio.undoRestart(url.searchParams.get('session') ?? '');
+        return json(response, 200, {});
       case 'POST /api/run': {
         const { action } = await readJson<{ action: RunControl }>(request);
         studio.controlRun(url.searchParams.get('session') ?? '', action);

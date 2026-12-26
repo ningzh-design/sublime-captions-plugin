@@ -16,7 +16,7 @@ const outputSchema = z.object({
   contents: z.string(),
   hash: z.string(),
 });
-type Output = z.infer<typeof outputSchema>;
+export type Output = z.infer<typeof outputSchema>;
 
 const hashOf = (content: string | Uint8Array) => createHash('sha256').update(content).digest('hex');
 
@@ -68,10 +68,22 @@ export class Outputs {
   }
 
   /** The work on these subtitles starts afresh, and leaves what was saved before alone. */
-  async forget(source: string): Promise<void> {
-    if (![...this.read(), ...this.recent].some((output) => output.source === source)) return;
+  async forget(source: string): Promise<Output[]> {
+    const known = new Map([...this.read(), ...this.recent].map((output) => [output.file, output]));
+    const forgotten = [...known.values()].filter((output) => output.source === source);
+    if (forgotten.length === 0) return [];
     this.recent = this.recent.filter((output) => output.source !== source);
-    return this.change((outputs) => outputs.filter((output) => output.source !== source));
+    await this.change((outputs) => outputs.filter((output) => output.source !== source));
+    return forgotten;
+  }
+
+  /** Takes that back. */
+  async remember(forgotten: Output[]): Promise<void> {
+    if (forgotten.length === 0) return;
+    const files = new Set(forgotten.map(({ file }) => file));
+    const withThem = (outputs: Output[]) => [...outputs.filter(({ file }) => !files.has(file)), ...forgotten];
+    this.recent = withThem(this.recent);
+    return this.change(withThem);
   }
 
   /** Changes come one after another, so that none is lost. Without the record, only later sessions know less. */

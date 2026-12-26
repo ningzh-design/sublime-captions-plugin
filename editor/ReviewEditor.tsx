@@ -14,6 +14,7 @@ import {
   changeOf,
   countChanges,
   hasNoResult,
+  isAsInFile,
   isEditKind,
   isLineDone,
   isResult,
@@ -47,7 +48,7 @@ import {
   stopReview,
   usePlayer,
 } from './player';
-import { reportView, saveFile, unsentLines, updateCues, useConnection } from './sync';
+import { reportView, saveFile, undoRestart, unsentLines, updateCues, useConnection } from './sync';
 import { useLanguage, useText } from './text';
 import { SmoothButton } from './SmoothButton';
 import { finishTyping, useTyping } from './typing';
@@ -82,6 +83,8 @@ interface Notice {
   /** `done` goes away by itself; `note` has something to act on. */
   kind: 'done' | 'note' | 'error';
   message: string;
+  /** The user has started over, and the message offers to take that back. */
+  isRestart?: boolean;
 }
 
 /** The browser may refuse the clipboard inside another app; the older way still works there. */
@@ -178,7 +181,8 @@ export const ReviewEditor: React.FC = () => {
   const session = useConnection((state) => state.session);
   const openError = useConnection((state) => state.openError);
   const carried = useConnection((state) => state.carried);
-  const asksEarlier = useConnection((state) => state.asksEarlier);
+  const left = useConnection((state) => state.left);
+  const canUndoRestart = useConnection((state) => state.canUndoRestart);
   /** What another browser showed, when the editor has just moved here. */
   const [restored] = useState(arrivingView);
   const [filter, setFilter] = useState<Filter>((restored?.filter as Filter) ?? 'all');
@@ -221,14 +225,15 @@ export const ReviewEditor: React.FC = () => {
   useEffect(() => {
     if (openError) setNotice({ kind: 'error', message: text.openFailed.replace('{error}', openError) });
   }, [openError, text]);
+  // What became of this file and the previous one when it was opened, in one message.
   useEffect(() => {
-    // Not before the user has decided to go on with that work.
-    if (!carried || asksEarlier) return;
-    const { lines, left, lost } = carried;
+    if (!carried && !left && !canUndoRestart) return;
+    const { lines, left: waiting, lost } = carried ?? { lines: 0, left: 0, lost: [] };
     const named = lost.slice(0, MAX_NAMED_LINES).map(({ label, text: line }) => `#${label} ${line}`);
     const message = [
-      text.carried.replace('{count}', String(lines)),
-      ...(left > 0 ? [text.carriedLeft.replace('{count}', String(left))] : []),
+      ...(canUndoRestart ? [text.restarted] : []),
+      ...(carried ? [text.carried.replace('{count}', String(lines))] : []),
+      ...(waiting > 0 ? [text.carriedLeft.replace('{count}', String(waiting))] : []),
       ...(lost.length > 0
         ? [
             text.carriedLost
@@ -236,10 +241,17 @@ export const ReviewEditor: React.FC = () => {
               .replace('{lines}', named.join(' / ') + (lost.length > MAX_NAMED_LINES ? '…' : '')),
           ]
         : []),
+      ...(left ? [text.openKept.replace('{name}', left)] : []),
     ].join(' ');
-    setNotice({ kind: 'note', message });
-    useConnection.setState({ carried: null });
-  }, [carried, asksEarlier, text]);
+    setNotice({ kind: carried || canUndoRestart ? 'note' : 'done', message, isRestart: canUndoRestart });
+    useConnection.setState({ carried: null, left: null, canUndoRestart: false });
+  }, [carried, left, canUndoRestart, text]);
+  // Once something is done with the file, starting over cannot be taken back.
+  const isUntouchedFile = cues.every(isAsInFile);
+  useEffect(() => {
+    if (!isUntouchedFile) setNotice((current) => (current?.isRestart ? null : current));
+  }, [isUntouchedFile]);
+  const takeBack = () => undoRestart().catch((error: Error) => setNotice({ kind: 'error', message: error.message }));
 
   const counts = useMemo(() => countChanges(cues), [cues]);
   const { changedCount, undoneCount } = useMemo(() => {
@@ -659,6 +671,11 @@ export const ReviewEditor: React.FC = () => {
     status = (
       <>
         <p className="min-w-0 pl-3 py-1.5 text-l5 break-words">{notice.message}</p>
+        {notice.isRestart && (
+          <SmoothButton onClick={() => void takeBack()} className={pillButton}>
+            {text.undoRestart}
+          </SmoothButton>
+        )}
         <IconButton label={text.dismiss} onClick={() => setNotice(null)} className={pillButton}>
           <XMarkIcon className="w-4 h-4" />
         </IconButton>

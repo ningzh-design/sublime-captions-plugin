@@ -46,61 +46,71 @@ describe('opening a file in the editor', () => {
     await expect(studio.openFromEditor('../a.srt')).rejects.toThrow();
   });
 
-  it('asks whether to go on with earlier work, and starts over only when told to', async () => {
+  it('says what a file would bring before it is opened, and changes nothing', async () => {
     const { studio } = await setUp();
-    const { source } = studio.open;
-    const asked = () => {
+    const check = (name: string) => studio.checkFromEditor(name, new TextEncoder().encode(srt(name[0])));
+    const { id } = studio.open;
+    expect(await check('a.srt')).toEqual({ isOpen: true, earlier: null });
+    expect(await check('b.srt')).toEqual({ isOpen: false, earlier: null });
+    studio.edit([{ id: 1, text: 'mine' }]);
+    // Only the user has worked on it, not a run.
+    const earlier = { isProcessed: false, done: 1, total: 1 };
+    expect(await check('a.srt')).toMatchObject({ isOpen: true, earlier });
+    expect(studio.open.id).toBe(id);
+    await studio.openFromEditor('b.srt');
+    expect(await check('a.srt')).toMatchObject({ isOpen: false, earlier });
+    await expect(studio.checkFromEditor('c.srt', new TextEncoder().encode('nothing'))).rejects.toThrow();
+    expect(studio.open.source).toMatch(/b\.srt$/);
+  });
+
+  it('starts over when told to, and takes that back until something is done with the file', async () => {
+    const { studio } = await setUp();
+    const text = () => currentText(studio.open.session.data.cues[0]);
+    const canUndo = () => {
       let last: boolean | undefined;
       const listen = (message: ServerMessage) => {
-        if (message.type === 'session' || message.type === 'activity') last = message.activity.asksEarlier;
+        if (message.type === 'session') last = message.canUndoRestart;
       };
       studio.connect('tab', listen)();
       return last;
     };
-    await studio.openFromEditor('a.srt');
-    expect(asked()).toBe(false);
-
     studio.edit([{ id: 1, text: 'mine' }]);
     const { start, end } = studio.open.session.data.cues[0];
     studio.changeTimes(studio.open.id, { id: 1, start, end: end.replace(/\d$/, '5') });
-    // The AI client asks in the chat itself.
-    await studio.openFile(source, false);
-    expect(asked()).toBe(false);
+    const { path: saved } = await studio.save({});
+    const before = studio.open.session.data.cues;
 
     await studio.openFromEditor('a.srt');
-    expect(asked()).toBe(true);
-    await studio.settleEarlier(studio.open.id, 'keep');
-    expect(asked()).toBe(false);
-    expect(currentText(studio.open.session.data.cues[0])).toBe('mine');
-    // A second answer, from another tab, does not throw the work away.
-    await studio.settleEarlier(studio.open.id, 'restart');
-    expect(currentText(studio.open.session.data.cues[0])).toBe('mine');
-
-    await studio.openFromEditor('a.srt');
-    await expect(studio.settleEarlier('other', 'restart')).rejects.toThrow();
-    await studio.settleEarlier(studio.open.id, 'restart');
-    expect(asked()).toBe(false);
+    expect([text(), canUndo()]).toEqual(['mine', false]);
+    await studio.openFromEditor('a.srt', undefined, 'restart');
     expect(studio.open.session.data.cues[0]).toMatchObject({ source: 'a', start, end });
-    expect(studio.open.session.changedCount).toBe(0);
-    await studio.openFromEditor('a.srt');
-    expect(asked()).toBe(false);
+    expect([text(), canUndo()]).toEqual(['a', true]);
+    await expect(studio.undoRestart('other')).rejects.toThrow();
+    await studio.undoRestart(studio.open.id);
+    expect(studio.open.session.data.cues).toEqual(before);
+    expect(canUndo()).toBe(false);
+    // What was saved from this work is still its own.
+    expect((await studio.save({})).path).toBe(saved);
+
+    await studio.openFromEditor('a.srt', undefined, 'restart');
+    studio.edit([{ id: 1, text: 'new' }]);
+    expect(canUndo()).toBe(false);
+    await studio.undoRestart(studio.open.id);
+    expect(text()).toBe('new');
   });
 
-  it('starts over without the work on an earlier export, and takes work in the chat as going on', async () => {
+  it('starts over without the work on an earlier export, and brings that back too', async () => {
     const { studio } = await setUp();
     const encode = (text: string) => new TextEncoder().encode(text);
     await studio.openFromEditor('talk.srt', encode(srt('talk')));
     studio.edit([{ id: 1, text: 'TALK' }]);
-    await studio.openFromEditor('talk.srt', encode(srt('talk') + '\n'));
-    expect(studio.open).toMatchObject({ asksEarlier: true, carried: { lines: 1 } });
-    studio.takeOver();
-    studio.startRun({ processingMode: 'optimize' });
-    expect(studio.open.asksEarlier).toBe(false);
-
-    await studio.openFromEditor('talk.srt', encode(srt('talk') + '\n\n'));
-    await studio.settleEarlier(studio.open.id, 'restart');
+    const again = encode(srt('talk') + '\n');
+    expect(await studio.checkFromEditor('talk.srt', again)).toMatchObject({ isOpen: false, earlier: { done: 1 } });
+    await studio.openFromEditor('talk.srt', again, 'restart');
     expect(studio.open.carried).toBeUndefined();
     expect(studio.open.session.changedCount).toBe(0);
+    await studio.undoRestart(studio.open.id);
+    expect(currentText(studio.open.session.data.cues[0])).toBe('TALK');
   });
 
   it('keeps the AI client’s old work out of the new file and does not wake it', async () => {

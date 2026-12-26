@@ -173,7 +173,10 @@ type AiSession = Omit<
   'changeTimes' | 'keepTimes' | 'addLine' | 'changeLine' | 'removeLine' | 'applyPatch'
 >;
 type WithAiSession<T> = Omit<T, 'session'> & { session: AiSession };
-export type AiStudio = Omit<Studio, 'changeTimes' | 'editAdded' | 'patch' | 'settleEarlier' | 'open' | 'openFile'> & {
+export type AiStudio = Omit<
+  Studio,
+  'changeTimes' | 'editAdded' | 'patch' | 'undoRestart' | 'openFromEditor' | 'open' | 'openFile'
+> & {
   readonly open: WithAiSession<Studio['open']>;
   openFile(...input: Parameters<Studio['openFile']>): Promise<WithAiSession<Awaited<ReturnType<Studio['openFile']>>>>;
 };

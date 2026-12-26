@@ -13,6 +13,7 @@ import type {
   MediaInfo,
   Move,
   NotesForm,
+  OpenCheck,
   PickedFile,
   Place,
   RunControl,
@@ -59,8 +60,10 @@ interface ConnectionState {
   stopped: ReadonlySet<number>;
   resuming: Activity['resuming'];
   canAsk: boolean;
-  /** The open file came with earlier work, and the user has not said yet whether to go on with it. */
-  asksEarlier: boolean;
+  /** The name of the file that was open before, if its work is not in a file yet, until a message has said that it is kept. */
+  left: string | null;
+  /** The user has started over and can still take that back. */
+  canUndoRestart: boolean;
   /** False once the editor has moved to another browser. */
   isActive: boolean;
   /** A move that has not arrived yet. */
@@ -79,7 +82,8 @@ export const useConnection = create<ConnectionState>()(() => ({
   stopped: new Set(),
   resuming: null,
   canAsk: false,
-  asksEarlier: false,
+  left: null,
+  canUndoRestart: false,
   isActive: true,
   moving: null,
 }));
@@ -158,7 +162,7 @@ function receiveMedia(media: MediaInfo | null) {
 
 let quietTimer: ReturnType<typeof setTimeout> | undefined;
 
-function receiveActivity({ lineIds, quietMs, stoppedIds, resuming, canAsk, asksEarlier = false }: Activity) {
+function receiveActivity({ lineIds, quietMs, stoppedIds, resuming, canAsk }: Activity) {
   clearTimeout(quietTimer);
   const left = QUIET_MS - quietMs;
   useConnection.setState({
@@ -167,7 +171,6 @@ function receiveActivity({ lineIds, quietMs, stoppedIds, resuming, canAsk, asksE
     stopped: new Set(stoppedIds),
     resuming,
     canAsk,
-    asksEarlier,
   });
   if (left > 0) quietTimer = setTimeout(() => useConnection.setState({ isPaused: true }), left);
 }
@@ -297,8 +300,6 @@ function receive(message: ServerMessage) {
           })
         : [];
       sessionId = message.session;
-      // What was carried over to the previous file, or thrown away since, is not to be told here.
-      useConnection.setState({ carried: null });
       setMedia(null);
       syncedMedia = undefined;
       const { cues } = message.data;
@@ -309,8 +310,19 @@ function receive(message: ServerMessage) {
     finishTyping();
     receiveActivity(message.activity);
     receiveMedia(message.media);
-    const { saved, session, carried } = message;
-    useConnection.setState({ ready: true, online: true, saved, session, ...(carried && { carried }) });
+    const { saved, session, carried, canUndoRestart = false } = message;
+    const isNew = session !== useConnection.getState().session;
+    useConnection.setState({
+      ready: true,
+      online: true,
+      saved,
+      session,
+      canUndoRestart,
+      // What was to be told about the previous file is no news for this one.
+      ...((isNew || carried) && { carried }),
+      ...(isNew && { left: leaving }),
+    });
+    if (isNew) leaving = null;
     return;
   }
 
@@ -505,23 +517,44 @@ const toBase64 = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-/** Opens other subtitles. The server sends them to every tab. */
-export async function openSubtitles(file: File): Promise<boolean> {
+/** Looks at subtitles the user picked before anything is opened. Null when they cannot be, which the page then says. */
+export async function checkSubtitles(file: File): Promise<OpenCheck | null> {
   useConnection.setState({ openError: null });
   try {
-    // What was typed belongs to the file that is about to close.
+    // What was typed belongs to the file that may be about to close.
     useEditorStore.getState().saveEdit();
     await flush();
-    await post('/api/subtitles', { name: file.name, content: await toBase64(file) });
+    return await post<OpenCheck>('/api/subtitles/check', { name: file.name, content: await toBase64(file) });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // A server from before this question, which opens files and goes on with their work.
+    if (message === 'Not found') return { isOpen: false, earlier: null };
+    useConnection.setState({ openError: message });
+    return null;
+  }
+}
+
+/** The file that is about to close, for the message about it. */
+let leaving: string | null = null;
+
+/** Opens other subtitles. The server sends them to every tab. */
+export async function openSubtitles(file: File, choice: EarlierChoice, left: string | null): Promise<boolean> {
+  useConnection.setState({ openError: null });
+  leaving = left;
+  try {
+    useEditorStore.getState().saveEdit();
+    await flush();
+    await post('/api/subtitles', { name: file.name, content: await toBase64(file), choice });
     return true;
   } catch (error) {
+    leaving = null;
     useConnection.setState({ openError: error instanceof Error ? error.message : String(error) });
     return false;
   }
 }
 
-/** Goes on with the earlier work on the open file, or throws it away. The server tells every tab. */
-export const settleEarlier = (choice: EarlierChoice) => post('/api/earlier', { choice });
+/** Brings back what starting over has thrown away. */
+export const undoRestart = () => post('/api/undo-restart');
 
 export async function fetchVideos(): Promise<MediaChoice[]> {
   const response = await fetch('/api/media/choices');

@@ -459,6 +459,10 @@ export const hasNoResult = (cue: ReviewCue): boolean =>
 /** The line is as the file has it, for any task. */
 export const isFresh = (cue: ReviewCue): boolean => hasNoResult(cue) && cue.base === undefined;
 
+/** Nothing at all was done with the line since the file was opened: no run waits for it, and its times are those of the file. */
+export const isAsInFile = (cue: ReviewCue): boolean =>
+  isFresh(cue) && !cue.added && !cue.fileTimes && cue.revision.status === 'idle';
+
 /** Nothing stands in for the original of this task yet. It is saved as it is. */
 export const isUnprocessed = ({ revision, deleted, check }: ReviewCue): boolean =>
   revision.generated === undefined &&

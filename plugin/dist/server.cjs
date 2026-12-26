@@ -34654,15 +34654,17 @@ var Draft = class _Draft {
     const name = (await (0, import_promises.readFile)(latest, "utf8").catch(() => "")).trim();
     return /^[0-9a-f]{32}\.json$/.test(name) ? _Draft.read(import_node_path2.default.join(this.directory, name)) : void 0;
   }
+  /** The same contents of the same file. */
+  isSame(other) {
+    return this.name === other.name;
+  }
   async markLatest() {
     if (this.isLatest) return;
     await writeAtomically(this.latest, this.name);
     this.isLatest = true;
   }
   async load() {
-    const saved = await _Draft.read(this.file);
-    if (saved) await this.markLatest();
-    return saved;
+    return _Draft.read(this.file);
   }
   static async read(file2) {
     try {
@@ -34907,7 +34909,10 @@ function countChanges(cues) {
 }
 var hasNoResult = (cue) => !cue.deleted && !cue.check && [cue.revision, ...cue.history].every(({ generated, edited }) => generated === void 0 && edited === void 0);
 var isFresh = (cue) => hasNoResult(cue) && cue.base === void 0;
+var isAsInFile = (cue) => isFresh(cue) && !cue.added && !cue.fileTimes && cue.revision.status === "idle";
 var isUnprocessed = ({ revision, deleted, check: check3 }) => revision.generated === void 0 && revision.edited === void 0 && (revision.mode === "translate" || !deleted && !check3);
+var isResult = (cue) => !isWithoutOriginal(cue) && cue.revision.status === "done";
+var isLineDone = (cue, stopped) => !(cue.revision.status === "queued" || stopped.has(cue.id) || isUnprocessed(cue));
 var canRedo = (cue, mode2) => !cue.deleted && (mode2 === "optimize" || !currentText(cue).trim() || Boolean(beginTask(cue, mode2).revision.input.trim()));
 
 // src/match.ts
@@ -36142,13 +36147,13 @@ function carryOver(draft, fresh) {
     fromFile.map((cue) => keyOf(cue.source)),
     wanted
   );
-  let isResult = false;
+  let isResult2 = false;
   if (!fromFile.some(hasTranslation)) {
     const results = matchLines(
       fromFile.map((cue) => cue.deleted ? "" : keyOf(currentText(cue))),
       wanted
     );
-    if (results.size > matches.size) [matches, isResult] = [results, true];
+    if (results.size > matches.size) [matches, isResult2] = [results, true];
   }
   const withText = (keys) => keys.filter(Boolean).length;
   const shorter = Math.min(withText(wanted), withText(fromFile.map((cue) => keyOf(cue.source))));
@@ -36171,7 +36176,7 @@ function carryOver(draft, fresh) {
       return cue;
     }
     lines++;
-    if (!isResult) {
+    if (!isResult2) {
       const { deleted, revision: revision2, history, base, check: check3 } = old;
       return { ...cue, deleted, revision: revision2, history, ...base !== void 0 && { base }, ...check3 && { check: check3 } };
     }
@@ -36611,9 +36616,20 @@ var Outputs = class {
   }
   /** The work on these subtitles starts afresh, and leaves what was saved before alone. */
   async forget(source) {
-    if (![...this.read(), ...this.recent].some((output2) => output2.source === source)) return;
+    const known = new Map([...this.read(), ...this.recent].map((output2) => [output2.file, output2]));
+    const forgotten = [...known.values()].filter((output2) => output2.source === source);
+    if (forgotten.length === 0) return [];
     this.recent = this.recent.filter((output2) => output2.source !== source);
-    return this.change((outputs) => outputs.filter((output2) => output2.source !== source));
+    await this.change((outputs) => outputs.filter((output2) => output2.source !== source));
+    return forgotten;
+  }
+  /** Takes that back. */
+  async remember(forgotten) {
+    if (forgotten.length === 0) return;
+    const files = new Set(forgotten.map(({ file: file2 }) => file2));
+    const withThem = (outputs) => [...outputs.filter(({ file: file2 }) => !files.has(file2)), ...forgotten];
+    this.recent = withThem(this.recent);
+    return this.change(withThem);
   }
   /** Changes come one after another, so that none is lost. Without the record, only later sessions know less. */
   change(update) {
@@ -36694,6 +36710,7 @@ var Studio = class {
       media: media ? describeMedia(media) : null,
       saved: this.saveState,
       carried: isNews && carried || null,
+      canUndoRestart: this.canUndoRestart,
       activity: this.activity
     };
   }
@@ -36704,8 +36721,7 @@ var Studio = class {
       quietMs: Date.now() - this.activeAt,
       stoppedIds,
       resuming: this.resuming,
-      canAsk: (this.chatForm?.isAvailable() ?? false) || this.inbox.isWatched,
-      asksEarlier: this.current?.asksEarlier ?? false
+      canAsk: (this.chatForm?.isAvailable() ?? false) || this.inbox.isWatched
     };
   }
   /** Compares what would be written, so a change that was taken back counts as saved again. */
@@ -36732,17 +36748,16 @@ var Studio = class {
    * same name is found without it.
    */
   async openFile(input2, fresh, isFromEditor = false, workFrom) {
-    const { file: file2, bytes } = await readSubtitle(input2);
-    const draft = new Draft(this.drafts, file2, bytes, this.identityOf(file2));
-    await this.flushDraft();
-    const thrownAway = fresh && !isFromEditor ? await draft.load() : void 0;
+    const found = await this.findWork(input2, workFrom);
+    const { file: file2, bytes, draft } = found;
+    const { session, restored, brought } = fresh ? { session: new CaptionSession(import_node_path8.default.basename(file2), bytes) } : found;
+    const thrownAway = fresh && !isFromEditor ? found.restored : void 0;
+    const isUndoable = fresh && isFromEditor && !found.session.data.cues.every(isAsInFile);
+    const work = isUndoable ? found.session.saved : void 0;
     if (fresh) await draft.discard();
-    const restored = await draft.load();
-    let session = new CaptionSession(import_node_path8.default.basename(file2), bytes, restored);
-    const earlier = restored || fresh ? void 0 : await draft.loadEarlier(workFrom && await this.workOn(workFrom));
-    const brought = earlier && carryOver(earlier, session.data);
-    if (brought) session = new CaptionSession(import_node_path8.default.basename(file2), bytes, { ...brought.data, stopped: [] });
-    if (!restored && !brought) await this.outputs.forget(file2);
+    else if (restored) await draft.markLatest();
+    const outputs = restored || brought ? [] : await this.outputs.forget(file2);
+    const undo = work && { work, outputs };
     const keptTimes = thrownAway ? session.keepTimes(thrownAway.cues) : 0;
     const folder = this.glossaryFolder(file2);
     const glossary = folder && await this.glossaries.forFolder(folder).catch((error62) => {
@@ -36767,7 +36782,7 @@ var Studio = class {
       backups: /* @__PURE__ */ new Set(),
       glossary: glossary ? glossary.name : void 0,
       carried,
-      asksEarlier: isFromEditor && !session.data.cues.every(isFresh),
+      undo,
       media
     };
     this.closeForm();
@@ -36785,6 +36800,24 @@ var Studio = class {
         (error62) => console.error("Could not look for the video:", error62)
       );
     return { file: file2, session, resumed: restored !== void 0, carried, keptTimes, media: media?.path, candidates };
+  }
+  /** The work there is on a file, on this very export or on an earlier one. Changes nothing. */
+  async findWork(input2, workFrom) {
+    const { file: file2, bytes } = await readSubtitle(input2);
+    const draft = new Draft(this.drafts, file2, bytes, this.identityOf(file2));
+    await this.flushDraft();
+    const restored = await draft.load();
+    const session = new CaptionSession(import_node_path8.default.basename(file2), bytes, restored);
+    const earlier = restored ? void 0 : await draft.loadEarlier(workFrom && await this.workOn(workFrom));
+    const brought = earlier && carryOver(earlier, session.data);
+    return {
+      file: file2,
+      bytes,
+      draft,
+      restored,
+      brought,
+      session: brought ? new CaptionSession(import_node_path8.default.basename(file2), bytes, { ...brought.data, stopped: [] }) : session
+    };
   }
   /** The folder that tells which glossary a file needs, if it does. */
   glossaryFolder(file2) {
@@ -36887,7 +36920,6 @@ var Studio = class {
     const before = session.data.cues;
     const result = session.startRun(this.withPanel(request));
     this.closeForm();
-    this.earlierSettled();
     this.handover = "none";
     this.isStarting = false;
     this.changed(before);
@@ -36924,7 +36956,6 @@ var Studio = class {
   continueRun(notes) {
     if (this.resuming || this.waitingStart) this.takeOver();
     this.requireTakenOver();
-    this.earlierSettled();
     this.handover = "none";
     const { id, session } = this.open;
     const waiting = this.waitingStart;
@@ -36962,7 +36993,6 @@ var Studio = class {
     const { session } = this.open;
     const before = session.data.cues;
     session.edit(edits);
-    this.earlierSettled();
     this.handover = "none";
     this.changed(before);
   }
@@ -37208,24 +37238,36 @@ var Studio = class {
    * Opens a file for the user. The AI client hears of it when they start a run, or when it submits lines of the previous
    * file. Without contents, `name` is a file beside the open one.
    */
-  async openFromEditor(name, bytes) {
+  async openFromEditor(name, bytes, choice = "keep") {
+    await this.openFile(await this.fileFromEditor(name, bytes), choice === "restart", true);
+  }
+  async fileFromEditor(name, bytes) {
     const beside = this.current && await subtitleBeside(this.current.source, name, bytes);
     if (!beside && !bytes) throw new UserError("fileGone", `${name} is no longer there.`);
-    const file2 = beside ?? await importSubtitle(this.imports, name, bytes);
-    await this.openFile(file2, false, true);
+    return beside ?? importSubtitle(this.imports, name, bytes);
   }
-  /** The user goes on with the earlier work on a file they opened, or starts over from the file as it is. */
-  async settleEarlier(sessionId, choice) {
-    const { id, source, asksEarlier } = this.open;
+  /** What the user has to know before a file is opened. The open one stays as it is. */
+  async checkFromEditor(name, bytes) {
+    const { draft, session: found } = await this.findWork(await this.fileFromEditor(name, bytes));
+    const isOpen = this.current?.draft.isSame(draft) ?? false;
+    const { data, stoppedIds } = isOpen ? this.open.session : found;
+    if (data.cues.every(isAsInFile)) return { isOpen, earlier: null };
+    const kept = data.cues.filter((cue) => !cue.deleted);
+    const stopped = new Set(stoppedIds);
+    const done = kept.filter((cue) => isLineDone(cue, stopped)).length;
+    return { isOpen, earlier: { isProcessed: data.cues.some(isResult), done, total: kept.length } };
+  }
+  /** Takes a restart back, as long as nothing was done with the file since. */
+  async undoRestart(sessionId) {
+    const { id, source, draft, undo } = this.open;
     if (sessionId !== id) throw new UserError("otherFile", "Another file has been opened.");
-    if (!asksEarlier) return;
-    if (choice === "restart") await this.openFile(source, true, true);
-    else this.earlierSettled();
+    if (!undo || !this.canUndoRestart) return;
+    await draft.save(undo.work);
+    await this.outputs.remember(undo.outputs);
+    await this.openFile(source, false, true);
   }
-  earlierSettled() {
-    if (!this.current?.asksEarlier) return;
-    this.current.asksEarlier = false;
-    this.tellActivity();
+  get canUndoRestart() {
+    return this.current?.undo !== void 0 && this.current.session.data.cues.every(isAsInFile);
   }
   async mediaChoices() {
     const { source, original = source, session, media } = this.open;
@@ -46240,6 +46282,7 @@ var askRequest = external_exports.object({
     then: external_exports.object({ title: external_exports.string(), start: external_exports.string(), save: external_exports.string() })
   })
 });
+var fromBase64 = (content) => new Uint8Array(Buffer.from(content, "base64"));
 var json2 = (response, status, body) => {
   response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
 };
@@ -46341,18 +46384,21 @@ async function startWebServer(studio2, editorDirectory, addressFile, isCurrent2)
         return json2(response, 200, { linked: await studio2.chooseMedia(String(name), picked) });
       }
       case "POST /api/subtitles": {
-        const { name, content: content2 } = await readJson(request);
+        const { name, content: content2, choice } = await readJson(request);
         await studio2.openFromEditor(
           String(name),
-          content2 === void 0 ? void 0 : new Uint8Array(Buffer.from(content2, "base64"))
+          content2 === void 0 ? void 0 : fromBase64(content2),
+          choice === "restart" ? "restart" : "keep"
         );
         return json2(response, 200, {});
       }
-      case "POST /api/earlier": {
-        const { choice } = external_exports.object({ choice: external_exports.enum(["keep", "restart"]) }).parse(await readJson(request));
-        await studio2.settleEarlier(url2.searchParams.get("session") ?? "", choice);
-        return json2(response, 200, {});
+      case "POST /api/subtitles/check": {
+        const { name, content: content2 } = await readJson(request);
+        return json2(response, 200, await studio2.checkFromEditor(String(name), fromBase64(String(content2))));
       }
+      case "POST /api/undo-restart":
+        await studio2.undoRestart(url2.searchParams.get("session") ?? "");
+        return json2(response, 200, {});
       case "POST /api/run": {
         const { action } = await readJson(request);
         studio2.controlRun(url2.searchParams.get("session") ?? "", action);
