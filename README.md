@@ -217,7 +217,7 @@ claude --plugin-dir plugin
 
 ## Author
 
-I am Ning Zhang, a UX, product, graphic and multimedia designer. I am looking for a job, so if you have a role that might fit, please get in touch on [LinkedIn](https://www.linkedin.com/in/ningzh-design/). My work is at [ningzh.design](https://ningzh.design).
+I am Ning Zhang, a UX, product, graphic and multimedia designer. I am looking for a job, so if you have a role that might fit, please get in touch on [LinkedIn](https://www.linkedin.com/in/ningzh-design/). My work is at [ningzh.design](https://ningzh.design/?utm_source=github&utm_medium=readme&utm_campaign=sublime-captions-plugin).
 
 ## Support
 
