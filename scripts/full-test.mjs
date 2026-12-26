@@ -1188,8 +1188,10 @@ describe('Editor: runs', () => {
         await page.keyboard.press('Escape');
         await page.locator('button[popovertarget]').first().click();
         await settled(page.locator('[popover]').first());
+        const [language, switching] = [0, 1].map((index) => page.locator('[popover] select').nth(index));
+        await check(page, switching, `${locale}, switching tasks`);
         // Last, as it changes the language of all.
-        await check(page, page.locator('[popover] select'), `${locale}, language of the editor`);
+        await check(page, language, `${locale}, language of the editor`);
         assert.deepEqual(page.problems, []);
       }),
     );
@@ -2903,6 +2905,123 @@ describe('Editor: files', () => {
     );
     assert.deepEqual(page.problems, []);
   });
+  it('remembers how to switch, keeps one copy, and still asks while lines need a decision', async () => {
+    const [folder, data] = [newFolder(), newFolder()];
+    const file = write(folder, 'talk.srt', srt(['one', 'two']));
+    const open = async () => {
+      const ai = await startAi({ data });
+      await ai.call('open_subtitles', { path: file });
+      const page = await openEditor(ai);
+      await page.ui.row(1).waitFor();
+      await page.ui.closeRunMenu();
+      const pick = async (task, value) => {
+        await page.ui.openRunMenu();
+        await page.ui.panel().getByText(task, { exact: true }).click();
+        if (value)
+          await until(value, async () => (await page.ui.panel().locator('input:checked').inputValue()) === value);
+      };
+      return { ai, page, pick, ui: page.ui };
+    };
+    const saved = () => read(path.join(folder, 'talk_proofread.srt'));
+    const first = await open();
+    const { ai, page, pick, ui } = first;
+    const question = page.getByRole('alertdialog', { name: /^Switch to/ });
+    const remember = question.getByRole('checkbox', { name: 'Remember my choice and stop asking' });
+    const never = async () => assert.equal(await question.isVisible(), false);
+
+    // A cancel remembers nothing, and the box starts empty.
+    await ui.edit(1, 'ONE');
+    await pick('Translate');
+    await question.getByText('Remember my choice').click();
+    assert.equal(await remember.isChecked(), true);
+    await ui.button('Cancel', question).click();
+    await question.waitFor({ state: 'hidden' });
+    await pick('Translate');
+    await question.waitFor();
+    assert.equal(await remember.isChecked(), false);
+    await remember.press('Space');
+    await ui.button('Save and switch', question).click();
+    await question.waitFor({ state: 'hidden' });
+    assert.match(saved(), /ONE\n[^]*two/);
+
+    // From now on it is saved without a word, in the same file.
+    await ui.edit(2, 'TWO');
+    await pick('Proofread', 'optimize');
+    await never();
+    assert.match(saved(), /ONE\n[^]*TWO/);
+    await ui.notice(/Saved to .*talk_proofread\.srt/);
+    assert.deepEqual(readdirSync(folder).sort(), ['talk.srt', 'talk_proofread.srt']);
+
+    // It cannot be saved: the question says so.
+    await ui.edit(2, 'TWO!');
+    rmSync(path.join(folder, 'talk_proofread.srt'));
+    chmodSync(folder, 0o555);
+    try {
+      await pick('Translate');
+      await question
+        .getByRole('alert')
+        .getByText(/Could not save/)
+        .waitFor();
+      assert.equal(await remember.count(), 0);
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+    await ui.button('Save and switch', question).click();
+    await question.waitFor({ state: 'hidden' });
+    assert.match(saved(), /TWO!/);
+
+    // A question about a line is not dropped without asking.
+    await pick('Proofread', 'optimize');
+    await ai.state();
+    await ai.work((await ai.call('start_run', { mode: 'proofread', line_ids: [1, 2] })).next, ({ text }) => ({
+      text: `${text}?`,
+      check: { reason: 'Why?', options: ['x'] },
+    }));
+    await ui.filter('All');
+    await pick('Translate');
+    await question.getByText('Lines that still need your decision: 2.').waitFor();
+    assert.equal(await remember.count(), 0);
+    await ui.button('Cancel', question).click();
+    await question.waitFor({ state: 'hidden' });
+    assert.deepEqual(page.problems, []);
+    await until('the draft', async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      return true;
+    });
+    await ai.close();
+
+    // A later session knows the choice and the file.
+    const second = await open();
+    await second.ai.call('edit_lines', {
+      edits: [
+        { id: 1, text: 'later' },
+        { id: 2, text: 'later too' },
+      ],
+    });
+    await until('the edits', async () => /later too/.test(await second.ui.row(2).innerText()));
+    await second.pick('Translate', 'translate');
+    assert.match(saved(), /later\n[^]*later too/);
+    assert.deepEqual(readdirSync(folder).sort(), ['talk.srt', 'talk_proofread.srt']);
+
+    // It can be changed where the app has its options.
+    await second.ui.closeRunMenu();
+    await second.ui.button('Settings and about').click();
+    const select = second.page.getByLabel('When switching tasks');
+    assert.equal(await select.inputValue(), 'save');
+    await select.selectOption('skip');
+    await second.page.keyboard.press('Escape');
+    await second.ui.edit(1, 'not saved');
+    await second.pick('Proofread', 'optimize');
+    assert.doesNotMatch(saved(), /not saved/);
+    await second.ui.closeRunMenu();
+    await second.ui.button('Settings and about').click();
+    await select.selectOption('ask');
+    await second.page.keyboard.press('Escape');
+    await second.ui.edit(1, 'once more');
+    await second.pick('Translate');
+    await second.page.getByRole('alertdialog', { name: 'Switch to translation?' }).waitFor();
+    assert.deepEqual(second.page.problems, []);
+  });
   it('begins every line anew when the task is switched after only the selected lines were done', async () => {
     const ai = await startAi();
     const lines = ['one', 'two', 'three', 'four', 'five'];
@@ -3519,7 +3638,7 @@ describe('Editor: video', () => {
         ['tw', '播放'],
         ['fr', 'Lecture'],
       ]) {
-        await panel.locator('select').selectOption(value);
+        await panel.locator('select').first().selectOption(value);
         await page.locator('[data-player]').getByRole('button', { name, exact: true }).waitFor();
       }
     },
@@ -3770,7 +3889,7 @@ describe('Editor: browsers, language and connection', () => {
       ['en', 'en'],
       ['fr', 'fr'],
     ]) {
-      await panel.locator('select').selectOption(value);
+      await panel.locator('select').first().selectOption(value);
       await until(value, async () => (await langOf(outside)) === lang);
     }
     await panel.locator('input[value=dark]').check({ force: true });
@@ -3819,7 +3938,7 @@ describe('Editor: browsers, language and connection', () => {
     const { page } = await start();
     const panel = await settings(page);
     for (const value of ['zh', 'tw', 'fr', 'en']) {
-      await panel.locator('select').selectOption(value);
+      await panel.locator('select').first().selectOption(value);
       const text = await page.locator('body').innerText();
       assert.doesNotMatch(text, /undefined|\{\w+\}/, value);
     }

@@ -256,7 +256,8 @@ export const noteOf = (
   isTranslation: boolean,
   text: EditorText,
 ) => {
-  if (selected?.isAgain) return isTranslation ? text.selectedTranslateNote : text.selectedProofreadNote;
+  if (selected && (selected.isAgain || isOtherLanguage))
+    return isTranslation ? text.selectedTranslateNote : text.selectedProofreadNote;
   if (isOtherLanguage) return text.otherLanguageNote;
   return redo ? text.redoNote : isNextStage && text.nextStageNote;
 };

@@ -9,6 +9,7 @@ import { PluginLogo } from './PluginLogo';
 import { saveLanguage, saveTheme } from './preferences';
 import { Slider } from './Slider';
 import { SelectField } from './StartForm';
+import { setSwitching, useSwitching, type Switching } from './switching';
 import { saveLook } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText, type Lang } from './text';
 import { setTextSize, TEXT_SIZES, USUAL_SIZE, useTextSize } from './textSize';
@@ -29,6 +30,7 @@ export const AppPanel: React.FC = () => {
   const theme = useTheme();
   const themesRef = useSlidingThumb<HTMLFieldSetElement>(theme);
   const textSize = useTextSize();
+  const switching = useSwitching((state) => state.choice);
   const id = React.useId();
   const [isOpen, setIsOpen] = useState(false);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
@@ -160,6 +162,21 @@ export const AppPanel: React.FC = () => {
                 </button>
               </span>
             </div>
+
+            <label title={text.switchingHint} className={`mt-3 ${rowClasses}`}>
+              <span className={labelClasses}>{text.switching}</span>
+              <span className="w-[8.5rem] flex-shrink-0">
+                <SelectField
+                  value={switching}
+                  options={[
+                    ['ask', text.switchingAsk],
+                    ['save', text.switchingSave],
+                    ['skip', text.switchingSkip],
+                  ]}
+                  onChange={(value) => setSwitching(value as Switching)}
+                />
+              </span>
+            </label>
 
             <div className="mt-3 pt-1.5 -mb-2 flex items-center justify-between gap-4 border-t border-slate-200 dark:border-slate-700 text-l4 text-slate-500 dark:text-slate-400">
               <button

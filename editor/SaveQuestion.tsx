@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import { Dialog } from '../components/ui/Dialog';
+import { CheckIcon } from '../components/ui/Icons';
 import type { SaveRequest, SaveTarget } from '../src/messages';
 import { smallButton } from './StartForm';
 import { fetchSaveTarget, useConnection } from './sync';
@@ -19,6 +20,10 @@ interface SaveQuestionProps {
   onSave: (request: SaveRequest) => Promise<string | undefined>;
   onCancel: () => void;
   onContinue: () => void;
+  /** What went wrong before the question came. */
+  problem?: string;
+  /** Offers to go on in the same way from now on, without the question. */
+  onRemember?: (choice: 'save' | 'skip') => void;
 }
 
 /**
@@ -34,6 +39,8 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
   onSave,
   onCancel,
   onContinue,
+  problem,
+  onRemember,
 }) => {
   const text = useText();
   const online = useConnection((state) => state.online);
@@ -44,11 +51,13 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
   const [isReady, setIsReady] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [isRemembered, setIsRemembered] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     let isCurrent = true;
-    setError(undefined);
+    setError(problem);
+    setIsRemembered(false);
     setTarget(undefined);
     const place = name === undefined ? Promise.resolve(undefined) : fetchSaveTarget({ name });
     place
@@ -59,15 +68,20 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
       isCurrent = false;
       setIsReady(false);
     };
-  }, [isOpen, name]);
+  }, [isOpen, name, problem]);
+
+  const goOn = (choice: 'save' | 'skip') => {
+    if (isRemembered) onRemember?.(choice);
+    onContinue();
+  };
 
   const save = async (wanted: SaveRequest) => {
     if (isSaving) return;
     setIsSaving(true);
-    const problem = await onSave({ ...wanted, isBackup: true });
+    const found = await onSave({ ...wanted, isBackup: true });
     setIsSaving(false);
-    setError(problem);
-    if (!problem) onContinue();
+    setError(found);
+    if (!found) goOn('save');
   };
   // The file is being written, so it is too late to take that back.
   const unlessSaving = (action: () => void) => () => {
@@ -103,6 +117,25 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
       <p role="alert" className="text-red-600 dark:text-red-400 break-words empty:hidden">
         {error}
       </p>
+      {onRemember && (
+        <label className="self-start -my-1 py-1 flex items-center gap-2 cursor-pointer text-slate-600 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={isRemembered}
+            onChange={(event) => setIsRemembered(event.target.checked)}
+            className="peer sr-only"
+          />
+          <span
+            aria-hidden="true"
+            className="flex-shrink-0 w-4 h-4 flex items-center justify-center rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 peer-checked:bg-primary-500 peer-checked:border-primary-500 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 dark:peer-focus-visible:ring-offset-slate-800 transition-colors"
+          >
+            <CheckIcon
+              className={`w-3 h-3 text-white stroke-[3] transition-opacity ${isRemembered ? '' : 'opacity-0'}`}
+            />
+          </span>
+          {text.remember}
+        </label>
+      )}
       {/* Side by side, the longest language needs about this much. */}
       <div className="flex flex-col min-[540px]:flex-row min-[540px]:justify-end gap-2">
         <button
@@ -115,7 +148,7 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
         </button>
         <button
           type="button"
-          onClick={unlessSaving(onContinue)}
+          onClick={unlessSaving(() => goOn('skip'))}
           className={
             request
               ? smallButton

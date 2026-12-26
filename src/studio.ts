@@ -57,6 +57,7 @@ import {
   type SessionPatch,
 } from './session';
 import { PROBLEM_KINDS } from './problems';
+import { Outputs } from './outputs';
 import { versionName } from './versions';
 
 const DRAFT_DELAY_MS = 500;
@@ -124,6 +125,7 @@ export class Studio {
   private view: { session: string; view: View } | null = null;
   private readonly placeFile: string;
   private readonly lookFile: LookFile;
+  private readonly outputs: Outputs;
   /** The language of the first tab. Others use it too as long as the user has chosen none. */
   private shownLang: Look['lang'];
   /** An editor has shown what was carried over. */
@@ -155,6 +157,7 @@ export class Studio {
     this.imports = path.join(dataDirectory, 'imports');
     this.glossaries = new Glossaries(dataDirectory);
     this.lookFile = new LookFile(dataDirectory);
+    this.outputs = new Outputs(dataDirectory);
     this.placeFile = path.join(dataDirectory, 'browser.json');
   }
 
@@ -234,6 +237,8 @@ export class Studio {
     const earlier = restored || fresh ? undefined : await draft.loadEarlier(workFrom && (await this.workOn(workFrom)));
     const brought = earlier && carryOver(earlier, session.data);
     if (brought) session = new CaptionSession(path.basename(file), bytes, { ...brought.data, stopped: [] });
+    // Without the earlier work, what was saved from it is not for this one to replace.
+    if (!restored && !brought) await this.outputs.forget(file);
     const keptTimes = thrownAway ? session.keepTimes(thrownAway.cues) : 0;
     const folder = this.glossaryFolder(file);
     const glossary =
@@ -259,7 +264,6 @@ export class Studio {
       outputDirectory: this.isImported(file) ? downloadsFolder() : path.dirname(file),
       session,
       draft,
-      // The next save takes the place of the one before the new export.
       written: brought && previous ? previous.written : new Map(),
       backups: new Set(),
       glossary: glossary ? glossary.name : undefined,
@@ -857,6 +861,7 @@ export class Studio {
     const isNew = (await readFile(file, 'utf8').catch(() => null)) !== content;
     await writeAtomically(file, content);
     written.set(file, contents);
+    await this.outputs.add(source, file, contents, content);
     if (version === 'current' && isOwnFormat) open.saved = { path: file, cues };
     // The saved work is gone when the user let another version take its place.
     else if (open.saved?.path === file) open.saved = undefined;
@@ -901,7 +906,7 @@ export class Studio {
   }
 
   private describeOutput({ version = 'current', format }: SaveRequest) {
-    const { session, source, written } = this.open;
+    const { session, source } = this.open;
     const own = session.data.document.format;
     const isOwnFormat = !format || format === own;
     const contents = `${version} ${format ?? own}`;
@@ -911,7 +916,7 @@ export class Studio {
       // Keeps .ssa for SSA sources; the document only knows "ass".
       extension: isOwnFormat ? path.extname(source) : `.${format}`,
       // Saving again replaces the file from before, but never one with something else in it.
-      ours: new Set([...written].filter(([, other]) => other === contents).map(([file]) => file)),
+      ours: this.outputs.replaceable(source, contents),
     };
   }
 

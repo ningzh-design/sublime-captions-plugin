@@ -14,6 +14,7 @@ import { useSmoothWidth } from './SmoothButton';
 import { labelClasses, noteOf, planRun, planSelection, smallButton, StartForm } from './StartForm';
 import { nextGroup } from './selection';
 import { useEditorStore } from './store';
+import { setSwitching, useSwitching } from './switching';
 import { askThenStart, controlRun, hasUnsavedWork, startRun, switchTask, useConnection } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText } from './text';
 import { usePresence } from './usePresence';
@@ -172,6 +173,14 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   const isSettled = () =>
     settled.current?.text === textOf(cues) &&
     (settled.current.task === options.processingMode || cues.every((cue) => cue.deleted || isUnprocessed(cue)));
+  const backupName = ({ processingMode }: RunOptions) => {
+    // The proofread translation is saved under the plain name later, so this file gets another one and stays.
+    const isBeforeProofread =
+      processingMode === 'optimize' &&
+      cues.some((cue) => !cue.deleted && hasTranslation(cue)) &&
+      !versionsOf(cues).includes('unproofread');
+    return versionName(fileName, cues, isBeforeProofread ? 'unproofread' : 'current');
+  };
   const isBusy = useRef(false);
   const change = async (next: RunOptions) => {
     if (isBusy.current) return;
@@ -186,8 +195,22 @@ export const RunProgress: React.FC<RunProgressProps> = ({
     } else setIsChanged(true);
     onOptions(next);
   };
-  const changeOrAsk = (next: RunOptions) => {
-    if (next.processingMode === options.processingMode || !hasUnsavedWork() || isSettled()) return void change(next);
+  const { choice } = useSwitching();
+  const [problem, setProblem] = useState<string>();
+  const openCount = countChanges(cues).check ?? 0;
+  const changeOrAsk = async (next: RunOptions) => {
+    if (isBusy.current) return;
+    if (next.processingMode === options.processingMode || !hasUnsavedWork() || isSettled()) return change(next);
+    // Questions that are still open would be gone without a word.
+    if (choice === 'skip' && openCount === 0) return change(next);
+    let failed: string | undefined;
+    if (choice === 'save' && openCount === 0) {
+      isBusy.current = true;
+      failed = await onSave({ name: backupName(next), isBackup: true });
+      isBusy.current = false;
+      if (!failed) return change(next);
+    }
+    setProblem(failed);
     setSwitchTo(next);
     setIsSwitching(true);
   };
@@ -202,18 +225,12 @@ export const RunProgress: React.FC<RunProgressProps> = ({
       panelRef.current?.querySelector<HTMLElement>('input:checked')?.focus({ preventScroll: true }),
     );
   };
-  const question = useMemo(() => {
-    const isToTranslation = switchTo.processingMode === 'translate';
-    const isTranslated = cues.some((cue) => !cue.deleted && hasTranslation(cue));
-    const open = countChanges(cues).check ?? 0;
-    // The proofread translation is saved under the plain name later, so this file gets another one and stays.
-    const isBeforeProofread = !isToTranslation && isTranslated && !versionsOf(cues).includes('unproofread');
-    return {
-      title: isToTranslation ? text.switchToTranslate : text.switchToProofread,
-      notes: [text.switchNote, ...(open > 0 ? [text.switchOpen.replace('{count}', String(open))] : [])],
-      request: { name: versionName(fileName, cues, isBeforeProofread ? 'unproofread' : 'current') },
-    };
-  }, [switchTo, cues, fileName, text]);
+  const isToTranslation = switchTo.processingMode === 'translate';
+  const question = {
+    title: isToTranslation ? text.switchToTranslate : text.switchToProofread,
+    notes: [text.switchNote, ...(openCount > 0 ? [text.switchOpen.replace('{count}', String(openCount))] : [])],
+    request: { name: backupName(switchTo) },
+  };
 
   const start = async (redo = plan.redo) => {
     const { selected } = plan;
@@ -510,7 +527,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           <div className="mt-3">
             <StartForm
               options={options}
-              onChange={changeOrAsk}
+              onChange={(next) => void changeOrAsk(next)}
               plan={plan}
               hiddenCount={hiddenCount}
               isRunning={isRunning}
@@ -523,6 +540,8 @@ export const RunProgress: React.FC<RunProgressProps> = ({
       <SaveQuestion
         isOpen={isSwitching}
         {...question}
+        problem={problem}
+        onRemember={choice === 'ask' ? setSwitching : undefined}
         skipLabel={text.switchOnly}
         saveLabel={text.switchSave}
         onSave={onSave}

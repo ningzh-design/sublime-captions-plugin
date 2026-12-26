@@ -3262,8 +3262,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path10) {
-      let input2 = path10;
+    function removeDotSegments(path11) {
+      let input2 = path11;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3337,11 +3337,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path10) {
-      if (path10 === "" || path10[0] === "/") {
-        return removeDotSegments(path10);
+    function removeDotSegmentsRelative(path11) {
+      if (path11 === "" || path11[0] === "/") {
+        return removeDotSegments(path11);
       }
-      const segments = path10.split("/");
+      const segments = path11.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3704,8 +3704,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path10 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path10 && path10 !== "/" ? path10 : void 0;
+        const path11 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path11 && path11 !== "/" ? path11 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -12951,10 +12951,10 @@ var require_dist = __commonJS({
 });
 
 // src/index.ts
-var import_node_crypto5 = require("node:crypto");
-var import_node_fs6 = require("node:fs");
+var import_node_crypto6 = require("node:crypto");
+var import_node_fs7 = require("node:fs");
 var import_node_os4 = require("node:os");
-var import_node_path9 = __toESM(require("node:path"));
+var import_node_path10 = __toESM(require("node:path"));
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 var import_node_process = __toESM(require("node:process"), 1);
@@ -13776,10 +13776,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path10) {
-  if (!path10)
+function getElementAtPath(obj, path11) {
+  if (!path11)
     return obj;
-  return path10.reduce((acc, key) => acc?.[key], obj);
+  return path11.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -14119,11 +14119,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path10, issues) {
+function prefixIssues(path11, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path10);
+    iss.path.unshift(path11);
     return iss;
   });
 }
@@ -14585,16 +14585,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path10 = []) => {
+  const processError = (error63, path11 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path10, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path11, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else {
-        const fullpath = [...path10, ...issue2.path];
+        const fullpath = [...path11, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -14633,17 +14633,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path10 = []) => {
+  const processError = (error63, path11 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path10, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path11, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else {
-        const fullpath = [...path10, ...issue2.path];
+        const fullpath = [...path11, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -14682,8 +14682,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path10 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path10) {
+  const path11 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path11) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -31821,13 +31821,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path10 = ref.slice(1).split("/").filter(Boolean);
-  if (path10.length === 0) {
+  const path11 = ref.slice(1).split("/").filter(Boolean);
+  if (path11.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path10[0] === defsKey) {
-    const key = path10[1] === void 0 ? void 0 : decodeJSONPointerSegment(path10[1]);
+  if (path11[0] === defsKey) {
+    const key = path11[1] === void 0 ? void 0 : decodeJSONPointerSegment(path11[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -34418,10 +34418,10 @@ function watchInbox(file2) {
 }
 
 // src/studio.ts
-var import_node_crypto3 = require("node:crypto");
-var import_node_fs5 = require("node:fs");
-var import_promises7 = require("node:fs/promises");
-var import_node_path7 = __toESM(require("node:path"));
+var import_node_crypto4 = require("node:crypto");
+var import_node_fs6 = require("node:fs");
+var import_promises8 = require("node:fs/promises");
+var import_node_path8 = __toESM(require("node:path"));
 
 // domain/subtitle/cueOps.ts
 var currentText = (cue) => cue.revision.edited ?? cue.revision.generated ?? cue.revision.input;
@@ -36236,6 +36236,8 @@ var import_node_path4 = __toESM(require("node:path"));
 var lookSchema = external_exports.object({
   lang: external_exports.enum(["en", "zh", "tw", "fr"]).optional(),
   theme: external_exports.enum(["light", "dark", "system"]).optional(),
+  /** Before a switch of tasks, when the work is not in a file yet. */
+  switching: external_exports.enum(["ask", "save", "skip"]).optional(),
   /** The line shown with the video. */
   caption: external_exports.object({
     /** Counts once there is a translation. Choices from before there was this one do not have it. */
@@ -36400,9 +36402,9 @@ async function findBox(file2, type, start, end) {
   }
   return null;
 }
-async function mediaDuration(path10) {
-  if (!MP4_FAMILY.has(extensionOf(path10))) return void 0;
-  const file2 = await (0, import_promises5.open)(path10).catch(() => null);
+async function mediaDuration(path11) {
+  if (!MP4_FAMILY.has(extensionOf(path11))) return void 0;
+  const file2 = await (0, import_promises5.open)(path11).catch(() => null);
   if (!file2) return void 0;
   try {
     const movie = await findBox(file2, "moov", 0, (await file2.stat()).size);
@@ -36420,9 +36422,9 @@ async function mediaDuration(path10) {
     await file2.close();
   }
 }
-async function videoFrame(path10) {
-  if (!MP4_FAMILY.has(extensionOf(path10))) return void 0;
-  const file2 = await (0, import_promises5.open)(path10).catch(() => null);
+async function videoFrame(path11) {
+  if (!MP4_FAMILY.has(extensionOf(path11))) return void 0;
+  const file2 = await (0, import_promises5.open)(path11).catch(() => null);
   if (!file2) return void 0;
   const read2 = async (at, length) => {
     const data = Buffer.alloc(length);
@@ -36473,9 +36475,9 @@ async function videoFrame(path10) {
     await file2.close();
   }
 }
-async function describeRecording(path10, subtitlesEnd) {
-  const duration3 = await mediaDuration(path10);
-  return { path: path10, duration: duration3, length: duration3 === void 0 ? "unknown" : compareLength(subtitlesEnd, duration3) };
+async function describeRecording(path11, subtitlesEnd) {
+  const duration3 = await mediaDuration(path11);
+  return { path: path11, duration: duration3, length: duration3 === void 0 ? "unknown" : compareLength(subtitlesEnd, duration3) };
 }
 async function listMedia(subtitleFile, subtitlesEnd) {
   const directory = import_node_path6.default.dirname(subtitleFile);
@@ -36558,19 +36560,86 @@ async function sendMedia(request, response, file2) {
   });
 }
 
+// src/outputs.ts
+var import_node_crypto3 = require("node:crypto");
+var import_node_fs5 = require("node:fs");
+var import_promises7 = require("node:fs/promises");
+var import_node_path7 = __toESM(require("node:path"));
+var MAX_OUTPUTS = 500;
+var outputSchema = external_exports.object({
+  /** The subtitles it was made from. */
+  source: external_exports.string(),
+  file: external_exports.string(),
+  /** The version and the format in it. */
+  contents: external_exports.string(),
+  hash: external_exports.string()
+});
+var hashOf = (content) => (0, import_node_crypto3.createHash)("sha256").update(content).digest("hex");
+function isAsWritten({ file: file2, hash: hash2 }) {
+  try {
+    return hashOf((0, import_node_fs5.readFileSync)(file2)) === hash2;
+  } catch {
+    return false;
+  }
+}
+var Outputs = class {
+  record;
+  last = Promise.resolve();
+  /** Of this session: they count even if the record cannot be kept. */
+  recent = [];
+  constructor(directory) {
+    this.record = import_node_path7.default.join(directory, "outputs.json");
+  }
+  read() {
+    try {
+      return external_exports.array(outputSchema).parse(JSON.parse((0, import_node_fs5.readFileSync)(this.record, "utf8")));
+    } catch {
+      return [];
+    }
+  }
+  /** Files with the same version and format of these subtitles, which a new one may replace. */
+  replaceable(source, contents) {
+    const known = new Map([...this.read(), ...this.recent].map((output2) => [output2.file, output2]));
+    return new Set(
+      [...known.values()].filter((output2) => output2.source === source && output2.contents === contents && isAsWritten(output2)).map(({ file: file2 }) => file2)
+    );
+  }
+  add(source, file2, contents, written) {
+    const output2 = { source, file: file2, contents, hash: hashOf(written) };
+    this.recent = [...this.recent.filter((other) => other.file !== file2), output2];
+    return this.change((outputs) => [...outputs.filter((other) => other.file !== file2), output2]);
+  }
+  /** The work on these subtitles starts afresh, and leaves what was saved before alone. */
+  async forget(source) {
+    if (![...this.read(), ...this.recent].some((output2) => output2.source === source)) return;
+    this.recent = this.recent.filter((output2) => output2.source !== source);
+    return this.change((outputs) => outputs.filter((output2) => output2.source !== source));
+  }
+  /** Changes come one after another, so that none is lost. Without the record, only later sessions know less. */
+  change(update) {
+    const next = this.last.then(async () => {
+      await (0, import_promises7.mkdir)(import_node_path7.default.dirname(this.record), { recursive: true, mode: 448 });
+      await writeAtomically(this.record, JSON.stringify(update(this.read()).slice(-MAX_OUTPUTS)));
+    });
+    this.last = next.catch((error62) => console.error("Could not remember a saved file:", error62));
+    return this.last;
+  }
+};
+
 // src/studio.ts
 var DRAFT_DELAY_MS = 500;
 var UNSEEN_MS = 400;
-var asMedia = (file2) => ({ id: (0, import_node_crypto3.randomUUID)(), name: import_node_path7.default.basename(file2), path: file2 });
+var asMedia = (file2) => ({ id: (0, import_node_crypto4.randomUUID)(), name: import_node_path8.default.basename(file2), path: file2 });
 var describeMedia = ({ id, name }) => ({ id, name });
 var Studio = class {
   constructor(dataDirectory2, inbox2) {
     this.inbox = inbox2;
-    this.drafts = import_node_path7.default.join(dataDirectory2, "drafts");
-    this.imports = import_node_path7.default.join(dataDirectory2, "imports");
+    this.drafts = import_node_path8.default.join(dataDirectory2, "drafts");
+    this.imports = import_node_path8.default.join(dataDirectory2, "imports");
     this.glossaries = new Glossaries(dataDirectory2);
     this.lookFile = new LookFile(dataDirectory2);
-    this.placeFile = import_node_path7.default.join(dataDirectory2, "browser.json");
+    this.outputs = new Outputs(dataDirectory2);
+    this.placeFile = import_node_path8.default.join(dataDirectory2, "browser.json");
   }
   inbox;
   current = null;
@@ -36584,6 +36653,7 @@ var Studio = class {
   view = null;
   placeFile;
   lookFile;
+  outputs;
   /** The language of the first tab. Others use it too as long as the user has chosen none. */
   shownLang;
   /** An editor has shown what was carried over. */
@@ -36667,10 +36737,11 @@ var Studio = class {
     const thrownAway = fresh ? await draft.load() : void 0;
     if (fresh) await draft.discard();
     const restored = await draft.load();
-    let session = new CaptionSession(import_node_path7.default.basename(file2), bytes, restored);
+    let session = new CaptionSession(import_node_path8.default.basename(file2), bytes, restored);
     const earlier = restored || fresh ? void 0 : await draft.loadEarlier(workFrom && await this.workOn(workFrom));
     const brought = earlier && carryOver(earlier, session.data);
-    if (brought) session = new CaptionSession(import_node_path7.default.basename(file2), bytes, { ...brought.data, stopped: [] });
+    if (brought) session = new CaptionSession(import_node_path8.default.basename(file2), bytes, { ...brought.data, stopped: [] });
+    if (!restored && !brought) await this.outputs.forget(file2);
     const keptTimes = thrownAway ? session.keepTimes(thrownAway.cues) : 0;
     const folder = this.glossaryFolder(file2);
     const glossary = folder && await this.glossaries.forFolder(folder).catch((error62) => {
@@ -36685,12 +36756,11 @@ var Studio = class {
     const { media: recording, candidates } = known ? { media: known, candidates: [] } : await linkMedia(file2, lastEnd(session.data.cues));
     const media = recording ? asMedia(recording) : void 0;
     this.current = {
-      id: (0, import_node_crypto3.randomUUID)(),
+      id: (0, import_node_crypto4.randomUUID)(),
       source: file2,
-      outputDirectory: this.isImported(file2) ? downloadsFolder() : import_node_path7.default.dirname(file2),
+      outputDirectory: this.isImported(file2) ? downloadsFolder() : import_node_path8.default.dirname(file2),
       session,
       draft,
-      // The next save takes the place of the one before the new export.
       written: brought && previous ? previous.written : /* @__PURE__ */ new Map(),
       backups: /* @__PURE__ */ new Set(),
       glossary: glossary ? glossary.name : void 0,
@@ -36715,7 +36785,7 @@ var Studio = class {
   }
   /** The folder that tells which glossary a file needs, if it does. */
   glossaryFolder(file2) {
-    const folder = import_node_path7.default.dirname(file2);
+    const folder = import_node_path8.default.dirname(file2);
     return !this.isImported(file2) && canHaveGlossary(folder) ? folder : void 0;
   }
   /** The glossary in use and the names of the others, from which the AI client can choose. */
@@ -36748,16 +36818,16 @@ var Studio = class {
   }
   /** What stays the same when a file is exported again. Copies of files from the browser have a new folder each time. */
   identityOf(file2) {
-    return this.isImported(file2) ? `imported\0${import_node_path7.default.basename(file2)}` : file2;
+    return this.isImported(file2) ? `imported\0${import_node_path8.default.basename(file2)}` : file2;
   }
   /** The same for a file that may be gone by now. */
   async workOn(input2) {
     const file2 = resolvePath(input2);
-    return this.identityOf(await (0, import_promises7.realpath)(file2).catch(() => file2));
+    return this.identityOf(await (0, import_promises8.realpath)(file2).catch(() => file2));
   }
   /** Looks for the video of subtitles from the browser: beside the original, as our copy has nothing beside it. */
   async linkBesideOriginal(open4) {
-    const skip = (0, import_node_fs5.realpathSync)(this.imports);
+    const skip = (0, import_node_fs6.realpathSync)(this.imports);
     for await (const original of findPlaces(await describeFile(open4.source), { skip })) {
       const { media } = await linkMedia(original, lastEnd(open4.session.data.cues));
       if (this.current !== open4 || open4.media) return;
@@ -36783,7 +36853,7 @@ var Studio = class {
    */
   async isSourceChanged() {
     const { source, original = source, session } = this.open;
-    const bytes = await (0, import_promises7.readFile)(original).catch(() => null);
+    const bytes = await (0, import_promises8.readFile)(original).catch(() => null);
     return bytes !== null && !session.isFrom(bytes);
   }
   // --- AI side ---
@@ -36797,7 +36867,7 @@ var Studio = class {
   requireTakenOver() {
     if (this.handover === "new")
       throw new Error(
-        `Nothing was done: the user has opened another file in the editor, ${import_node_path7.default.basename(this.open.source)}. Stop work on the previous one and tell the user how far you got. They choose what to do with the new file in the editor or in the chat; call get_editor_state when they write.`
+        `Nothing was done: the user has opened another file in the editor, ${import_node_path8.default.basename(this.open.source)}. Stop work on the previous one and tell the user how far you got. They choose what to do with the new file in the editor or in the chat; call get_editor_state when they write.`
       );
   }
   /** The choices in the start menu of the editor, if it has shown this file. */
@@ -36908,12 +36978,12 @@ var Studio = class {
   // --- Moving between browsers. Only the tab changes: the file, the run and all results are here. ---
   /** The browser used last; null until the user has chosen one. */
   async preferredPlace() {
-    const saved = await (0, import_promises7.readFile)(this.placeFile, "utf8").catch(() => "");
+    const saved = await (0, import_promises8.readFile)(this.placeFile, "utf8").catch(() => "");
     return ["built-in", "external"].find((place) => saved.includes(`"${place}"`)) ?? null;
   }
   async rememberPlace(place) {
-    await (0, import_promises7.mkdir)(import_node_path7.default.dirname(this.placeFile), { recursive: true, mode: 448 });
-    await (0, import_promises7.writeFile)(this.placeFile, JSON.stringify({ browser: place }), { mode: 384 });
+    await (0, import_promises8.mkdir)(import_node_path8.default.dirname(this.placeFile), { recursive: true, mode: 448 });
+    await (0, import_promises8.writeFile)(this.placeFile, JSON.stringify({ browser: place }), { mode: 384 });
   }
   // --- Look: the same in every browser ---
   get look() {
@@ -37039,7 +37109,7 @@ var Studio = class {
     this.isStarting = queued > 0;
     if (queued > 0)
       this.callForWork(
-        request.lineIds ? `The user selected lines of ${JSON.stringify(import_node_path7.default.basename(source))} in the editor and wants only these ${request.processingMode === "translate" ? "translated" : "proofread"} (${queued} in all), with the settings chosen there. Ask nothing: call continue_run and work through them. One short sentence in the chat when they are done is enough.` : `The user pressed Start in the editor for ${JSON.stringify(import_node_path7.default.basename(source))} and chose the settings there. Ask nothing: call continue_run, do what first in its result says, and work through all of them.`
+        request.lineIds ? `The user selected lines of ${JSON.stringify(import_node_path8.default.basename(source))} in the editor and wants only these ${request.processingMode === "translate" ? "translated" : "proofread"} (${queued} in all), with the settings chosen there. Ask nothing: call continue_run and work through them. One short sentence in the chat when they are done is enough.` : `The user pressed Start in the editor for ${JSON.stringify(import_node_path8.default.basename(source))} and chose the settings there. Ask nothing: call continue_run, do what first in its result says, and work through all of them.`
       );
     this.tellActivity();
     this.changed(before);
@@ -37108,7 +37178,7 @@ var Studio = class {
     const quoted = (value) => JSON.stringify(value);
     this.inbox.put(
       [
-        `In the editor, the user asked to give instructions of their own for ${quoted(import_node_path7.default.basename(this.current.source))}${request.lineIds ? ", and then to have only the lines done that are selected there" : ""}. Say nothing before you ask.`,
+        `In the editor, the user asked to give instructions of their own for ${quoted(import_node_path8.default.basename(this.current.source))}${request.lineIds ? ", and then to have only the lines done that are selected there" : ""}. Say nothing before you ask.`,
         "1. Call get_editor_state. It has the terms and notes known so far. Only after it can the watch command run again: run it.",
         `2. Ask two questions in one go, with selectable options if you have a tool for that (AskUserQuestion in Claude Code), otherwise as a numbered list. Write all of it in ${language}, the language of the editor, whatever language the chat was in.`,
         `   First question, short label ${quoted(instructions.title)}. It says in substance: ${quoted(message)} (${instructions.description}). Make clear that they type their own answer and that none is needed. Options: no instructions (you work out names and terms yourself and mark what you cannot resolve); keep the known ones, if there are any; one or two short examples that fit this file.`,
@@ -37126,7 +37196,7 @@ var Studio = class {
     this.inbox.put(message);
   }
   isImported(file2) {
-    return (0, import_node_fs5.existsSync)(this.imports) && file2.startsWith((0, import_node_fs5.realpathSync)(this.imports) + import_node_path7.default.sep);
+    return (0, import_node_fs6.existsSync)(this.imports) && file2.startsWith((0, import_node_fs6.realpathSync)(this.imports) + import_node_path8.default.sep);
   }
   /**
    * Opens a file for the user. The AI client hears of it when they start a run, or when it submits lines of the previous
@@ -37142,7 +37212,7 @@ var Studio = class {
     const { source, original = source, session, media } = this.open;
     const found = await listMedia(original, lastEnd(session.data.cues));
     return found.map(({ path: file2, duration: duration3, length }) => ({
-      name: import_node_path7.default.basename(file2),
+      name: import_node_path8.default.basename(file2),
       duration: duration3,
       length,
       isLinked: file2 === media?.path
@@ -37187,9 +37257,10 @@ var Studio = class {
     ];
     const { contents, extension, isOwnFormat, ours } = this.describeOutput(request);
     const file2 = output2 ? await checkOutputPath(output2, { source, extension, overwrite, ours }) : (await this.outputPath(request)).file;
-    const isNew = await (0, import_promises7.readFile)(file2, "utf8").catch(() => null) !== content;
+    const isNew = await (0, import_promises8.readFile)(file2, "utf8").catch(() => null) !== content;
     await writeAtomically(file2, content);
     written.set(file2, contents);
+    await this.outputs.add(source, file2, contents, content);
     if (version2 === "current" && isOwnFormat) open4.saved = { path: file2, cues };
     else if (open4.saved?.path === file2) open4.saved = void 0;
     this.tellSaved();
@@ -37223,7 +37294,7 @@ var Studio = class {
     return result;
   }
   describeOutput({ version: version2 = "current", format }) {
-    const { session, source, written } = this.open;
+    const { session, source } = this.open;
     const own2 = session.data.document.format;
     const isOwnFormat = !format || format === own2;
     const contents = `${version2} ${format ?? own2}`;
@@ -37231,9 +37302,9 @@ var Studio = class {
       contents,
       isOwnFormat,
       // Keeps .ssa for SSA sources; the document only knows "ass".
-      extension: isOwnFormat ? import_node_path7.default.extname(source) : `.${format}`,
+      extension: isOwnFormat ? import_node_path8.default.extname(source) : `.${format}`,
       // Saving again replaces the file from before, but never one with something else in it.
-      ours: new Set([...written].filter(([, other]) => other === contents).map(([file2]) => file2))
+      ours: this.outputs.replaceable(source, contents)
     };
   }
   /** A name that is free, or the file from before. */
@@ -37249,10 +37320,10 @@ var Studio = class {
   async saveTarget(request) {
     const { file: file2, wanted } = await this.outputPath(request);
     return {
-      folder: shortPath(import_node_path7.default.dirname(file2)),
-      fileName: import_node_path7.default.basename(file2),
-      isTaken: import_node_path7.default.basename(file2) !== wanted,
-      replaces: (0, import_node_fs5.existsSync)(file2),
+      folder: shortPath(import_node_path8.default.dirname(file2)),
+      fileName: import_node_path8.default.basename(file2),
+      isTaken: import_node_path8.default.basename(file2) !== wanted,
+      replaces: (0, import_node_fs6.existsSync)(file2),
       canPickFolder
     };
   }
@@ -37695,8 +37766,8 @@ function getErrorMap2() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path10, errorMaps, issueData } = params;
-  const fullPath = [...path10, ...issueData.path || []];
+  const { data, path: path11, errorMaps, issueData } = params;
+  const fullPath = [...path11, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -37811,11 +37882,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path10, key) {
+  constructor(parent, value, path11, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path10;
+    this._path = path11;
     this._key = key;
   }
   get path() {
@@ -41366,11 +41437,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path10) {
-  if (path10.length === 0) {
+function getDotPath(path11) {
+  if (path11.length === 0) {
     return "object root";
   }
-  return path10.reduce((acc, seg, index) => {
+  return path11.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -45127,13 +45198,13 @@ var McpServer = class {
     }
     return registeredPrompt;
   }
-  _createRegisteredTool(name, title, description, inputSchema, outputSchema, annotations, execution, _meta, handler) {
+  _createRegisteredTool(name, title, description, inputSchema, outputSchema2, annotations, execution, _meta, handler) {
     validateAndWarnToolName(name);
     const registeredTool = {
       title,
       description,
       inputSchema: getZodSchemaObject(inputSchema),
-      outputSchema: getZodSchemaObject(outputSchema),
+      outputSchema: getZodSchemaObject(outputSchema2),
       annotations,
       execution,
       _meta,
@@ -45184,7 +45255,7 @@ var McpServer = class {
     }
     let description;
     let inputSchema;
-    let outputSchema;
+    let outputSchema2;
     let annotations;
     if (typeof rest[0] === "string") {
       description = rest.shift();
@@ -45204,7 +45275,7 @@ var McpServer = class {
       }
     }
     const callback = rest[0];
-    return this._createRegisteredTool(name, void 0, description, inputSchema, outputSchema, annotations, { taskSupport: "forbidden" }, void 0, callback);
+    return this._createRegisteredTool(name, void 0, description, inputSchema, outputSchema2, annotations, { taskSupport: "forbidden" }, void 0, callback);
   }
   /**
    * Registers a tool with a config object and callback.
@@ -45213,8 +45284,8 @@ var McpServer = class {
     if (this._registeredTools[name]) {
       throw new Error(`Tool ${name} is already registered`);
     }
-    const { title, description, inputSchema, outputSchema, annotations, _meta } = config2;
-    return this._createRegisteredTool(name, title, description, inputSchema, outputSchema, annotations, { taskSupport: "forbidden" }, _meta, cb);
+    const { title, description, inputSchema, outputSchema: outputSchema2, annotations, _meta } = config2;
+    return this._createRegisteredTool(name, title, description, inputSchema, outputSchema2, annotations, { taskSupport: "forbidden" }, _meta, cb);
   }
   prompt(name, ...rest) {
     if (this._registeredPrompts[name]) {
@@ -45624,8 +45695,8 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         )
       }
     },
-    async ({ path: path10, fresh = false, work_from }) => {
-      const opened = await studio2.openFile(path10, fresh, false, work_from);
+    async ({ path: path11, fresh = false, work_from }) => {
+      const opened = await studio2.openFile(path11, fresh, false, work_from);
       const { file: file2, session, resumed, carried, keptTimes, media, candidates } = opened;
       const { cues, document } = session.data;
       return reply({
@@ -45646,8 +45717,8 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         ...await describeGlossary(studio2),
         video: media ?? null,
         ...candidates.length > 0 && {
-          videoCandidates: candidates.map(({ path: path11, duration: duration3, length }) => ({
-            path: path11,
+          videoCandidates: candidates.map(({ path: path12, duration: duration3, length }) => ({
+            path: path12,
             ...duration3 !== void 0 && { seconds: Math.round(duration3) },
             length: LENGTH_NOTES[length]
           })),
@@ -45665,9 +45736,9 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
       annotations: CHANGES,
       inputSchema: { path: external_exports.string().describe("Absolute path of the video or audio file") }
     },
-    async ({ path: path10 }) => {
+    async ({ path: path11 }) => {
       studio2.requireTakenOver();
-      const { file: file2, length } = await studio2.attachMedia(path10);
+      const { file: file2, length } = await studio2.attachMedia(path11);
       return reply({ video: file2, length: LENGTH_NOTES[length] });
     }
   );
@@ -46054,10 +46125,10 @@ ${currentText(cue)}`.toLowerCase().includes(query))
       studio2.requireTakenOver();
       const { session } = studio2.open;
       const remaining = session.remaining + session.stoppedIds.length;
-      const { path: path10, lines, warnings, frame } = await studio2.save(request);
+      const { path: path11, lines, warnings, frame } = await studio2.save(request);
       const lost = warnings.find(({ code }) => code === "styleTagsLost");
       return reply({
-        path: path10,
+        path: path11,
         lines,
         ...request.format && isHandoff(request.format) && { howToUse: HOW_TO_USE[request.format] },
         ...frame && describeFrame(frame),
@@ -46075,10 +46146,10 @@ ${currentText(cue)}`.toLowerCase().includes(query))
 }
 
 // src/web.ts
-var import_node_crypto4 = require("node:crypto");
-var import_promises8 = require("node:fs/promises");
+var import_node_crypto5 = require("node:crypto");
+var import_promises9 = require("node:fs/promises");
 var import_node_http = __toESM(require("node:http"));
-var import_node_path8 = __toESM(require("node:path"));
+var import_node_path9 = __toESM(require("node:path"));
 var MAX_BODY_BYTES = 50 * 1024 * 1024;
 var KEEP_ALIVE_MS = 15e3;
 var MIME = {
@@ -46111,7 +46182,7 @@ var startRequest = external_exports.object({
   /** Only these lines, also those that have a result. */
   lineIds: external_exports.array(external_exports.number().int()).min(1).optional()
 });
-var same2 = (a, b) => a.length === b.length && (0, import_node_crypto4.timingSafeEqual)(Buffer.from(a), Buffer.from(b));
+var same2 = (a, b) => a.length === b.length && (0, import_node_crypto5.timingSafeEqual)(Buffer.from(a), Buffer.from(b));
 async function readJson(request) {
   const chunks = [];
   let size = 0;
@@ -46163,7 +46234,7 @@ function eventStream(response, onClose) {
 }
 async function readAddress(file2) {
   try {
-    const { port, secret } = JSON.parse(await (0, import_promises8.readFile)(file2, "utf8"));
+    const { port, secret } = JSON.parse(await (0, import_promises9.readFile)(file2, "utf8"));
     return Number.isInteger(port) && typeof secret === "string" && secret.length >= 32 ? { port, secret } : null;
   } catch {
     return null;
@@ -46309,12 +46380,12 @@ async function startWebServer(studio2, editorDirectory, addressFile, isCurrent2)
         return json2(response, 200, await studio2.saveFromEditor(saveRequest.parse(await readJson(request))));
     }
     if (request.method !== "GET") return json2(response, 404, { error: "Not found" });
-    const file2 = import_node_path8.default.join(editorDirectory, url2.pathname === "/" ? "index.html" : import_node_path8.default.normalize(url2.pathname));
-    if (!file2.startsWith(editorDirectory + import_node_path8.default.sep)) return json2(response, 404, { error: "Not found" });
-    const content = await (0, import_promises8.readFile)(file2).catch(() => null);
+    const file2 = import_node_path9.default.join(editorDirectory, url2.pathname === "/" ? "index.html" : import_node_path9.default.normalize(url2.pathname));
+    if (!file2.startsWith(editorDirectory + import_node_path9.default.sep)) return json2(response, 404, { error: "Not found" });
+    const content = await (0, import_promises9.readFile)(file2).catch(() => null);
     if (!content) return json2(response, 404, { error: "Not found" });
     response.writeHead(200, {
-      "Content-Type": MIME[import_node_path8.default.extname(file2)] ?? "application/octet-stream",
+      "Content-Type": MIME[import_node_path9.default.extname(file2)] ?? "application/octet-stream",
       "Cache-Control": "no-cache"
     });
     response.end(content);
@@ -46330,13 +46401,13 @@ async function startWebServer(studio2, editorDirectory, addressFile, isCurrent2)
     () => false
   );
   if (!isKept) {
-    secret = (0, import_node_crypto4.randomBytes)(24).toString("base64url");
+    secret = (0, import_node_crypto5.randomBytes)(24).toString("base64url");
     await listen(server, 0);
   }
   const { port } = server.address();
   if (!known) {
-    await (0, import_promises8.mkdir)(import_node_path8.default.dirname(addressFile), { recursive: true, mode: 448 });
-    await (0, import_promises8.writeFile)(addressFile, JSON.stringify({ port, secret }), { mode: 384 });
+    await (0, import_promises9.mkdir)(import_node_path9.default.dirname(addressFile), { recursive: true, mode: 448 });
+    await (0, import_promises9.writeFile)(addressFile, JSON.stringify({ port, secret }), { mode: 384 });
   }
   origin = `http://127.0.0.1:${port}`;
   cookieName = `captions_${port}`;
@@ -46346,28 +46417,28 @@ async function startWebServer(studio2, editorDirectory, addressFile, isCurrent2)
 // src/index.ts
 console.log = console.error;
 var VERSION = "0.3.0";
-var here = import_node_path9.default.dirname(import_node_path9.default.resolve(process.argv[1]));
-var dataDirectory = process.env.CAPTIONS_DATA_DIR || import_node_path9.default.join((0, import_node_os4.homedir)(), ".sublime-captions");
-var inbox = new Inbox(import_node_path9.default.join(dataDirectory, "inbox"));
+var here = import_node_path10.default.dirname(import_node_path10.default.resolve(process.argv[1]));
+var dataDirectory = process.env.CAPTIONS_DATA_DIR || import_node_path10.default.join((0, import_node_os4.homedir)(), ".sublime-captions");
+var inbox = new Inbox(import_node_path10.default.join(dataDirectory, "inbox"));
 var studio = new Studio(dataDirectory, inbox);
-var watchCommand = `node "${import_node_path9.default.resolve(process.argv[1])}" --watch "${inbox.file}"`;
+var watchCommand = `node "${import_node_path10.default.resolve(process.argv[1])}" --watch "${inbox.file}"`;
 var web;
 var readProgram = () => {
   try {
-    return (0, import_node_fs6.readFileSync)(process.argv[1], "utf8");
+    return (0, import_node_fs7.readFileSync)(process.argv[1], "utf8");
   } catch {
     return null;
   }
 };
-var program = (0, import_node_crypto5.createHash)("sha256").update(readProgram() ?? "").digest("hex");
+var program = (0, import_node_crypto6.createHash)("sha256").update(readProgram() ?? "").digest("hex");
 var isCurrent = () => {
   const now = readProgram();
-  return now === null || (0, import_node_crypto5.createHash)("sha256").update(now).digest("hex") === program;
+  return now === null || (0, import_node_crypto6.createHash)("sha256").update(now).digest("hex") === program;
 };
 var editorUrl = async () => (await (web ??= startWebServer(
   studio,
-  import_node_path9.default.join(here, "editor"),
-  import_node_path9.default.join(dataDirectory, "editor.json"),
+  import_node_path10.default.join(here, "editor"),
+  import_node_path10.default.join(dataDirectory, "editor.json"),
   isCurrent
 ))).url;
 var shutDown = async () => {

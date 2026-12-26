@@ -4,10 +4,12 @@ import path from 'node:path';
 import { z } from 'zod';
 import { writeAtomically } from './files';
 
-/** How the user wants the editor to look. Kept here, as each browser has a storage of its own. */
+/** How the user wants the editor to look and to ask. Kept here, as each browser has a storage of its own. */
 export const lookSchema = z.object({
   lang: z.enum(['en', 'zh', 'tw', 'fr']).optional(),
   theme: z.enum(['light', 'dark', 'system']).optional(),
+  /** Before a switch of tasks, when the work is not in a file yet. */
+  switching: z.enum(['ask', 'save', 'skip']).optional(),
   /** The line shown with the video. */
   caption: z
     .object({

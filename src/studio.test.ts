@@ -580,6 +580,41 @@ describe('saving versions', () => {
     expect(read(path.join(folder, 'a.srt'))).toBe(srt('a'));
   });
 
+  it('replaces the file of an earlier session, unless the user changed it or began afresh', async () => {
+    const { folder, studio } = await setUp();
+    const source = path.join(folder, 'a.srt');
+    const later = async (fresh = false) => {
+      const next = new Studio(path.join(folder, 'data'), new Inbox(path.join(folder, 'data', 'inbox')));
+      expect((await next.openFile(source, fresh)).resumed).toBe(!fresh);
+      return next;
+    };
+    const edit = async (one: Studio, text: string) => {
+      one.edit([{ id: 1, text }]);
+      await one.flushDraft();
+    };
+    const [first, second] = ['a_proofread.srt', 'a_proofread (2).srt'].map((name) => path.join(folder, name));
+
+    await edit(studio, 'one');
+    expect((await studio.save()).path).toBe(first);
+    let next = await later();
+    await edit(next, 'two');
+    expect((await next.save()).path).toBe(first);
+    expect(read(first)).toBe(srt('two'));
+
+    // Changed outside of the editor, it is the user's, also within the session.
+    writeFileSync(first, 'of the user');
+    expect((await next.save()).path).toBe(second);
+    next = await later();
+    await edit(next, 'three');
+    expect((await next.save()).path).toBe(second);
+    expect([read(first), read(second)]).toEqual(['of the user', srt('three')]);
+
+    next = await later(true);
+    await edit(next, 'four');
+    expect((await next.save()).path).toBe(path.join(folder, 'a_proofread (3).srt'));
+    expect(read(second)).toBe(srt('three'));
+  });
+
   it('replaces its own file of the same version, and no other', async () => {
     const { folder, studio } = await setUp();
     writeFileSync(path.join(folder, 'a_original.srt'), 'of the user');

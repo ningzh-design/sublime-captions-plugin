@@ -13,6 +13,7 @@ import { ReviewEditor } from './ReviewEditor';
 import { StartScreen } from './StartScreen';
 import { useEditorStore } from './store';
 import { connect, useConnection } from './sync';
+import { useSwitching } from './switching';
 import { useLanguage } from './text';
 
 const APP_NAME = 'SubLime Captions';
@@ -50,7 +51,7 @@ const Editor: React.FC = () => {
 };
 
 /** Takes over what the user has chosen, here or in another browser. */
-function applyLook({ lang, theme, caption }: Look) {
+function applyLook({ lang, theme, caption, switching }: Look) {
   // Not kept in this browser: it may only be what the first tab showed, without a choice of the user.
   if (lang) useLanguage.setState({ lang });
   if (theme) {
@@ -58,6 +59,7 @@ function applyLook({ lang, theme, caption }: Look) {
     saveTheme(theme);
   }
   if (caption) setCaptionStyle(caption);
+  if (switching) useSwitching.setState({ choice: switching });
 }
 
 setTheme(savedLook().theme ?? 'system');
