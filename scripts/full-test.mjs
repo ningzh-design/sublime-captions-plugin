@@ -1014,7 +1014,7 @@ describe('Editor: runs', () => {
     // The header says it, so nothing comes up over the list; screen readers are told.
     const told = (words) =>
       page.locator('header').getByRole('status').filter({ hasText: words }).waitFor({ state: 'attached' });
-    const bar = page.locator('main > [role="status"] > *');
+    const bar = page.locator('main [role="status"] [data-tone]');
     await told('Proofreading finished. Lines: 2.');
     await wait(300);
     assert.equal(await bar.count(), 0);
@@ -1059,7 +1059,7 @@ describe('Editor: runs', () => {
             .some((item) => item instanceof CSSTransition),
       );
     const follow = ui.button('Follow');
-    const bar = page.locator('main > [role=status] > *');
+    const message = page.locator('main [role=status] [data-tone]');
     await until('the line', isInView);
     assert.equal(await follow.count(), 0);
     await page.mouse.move(600, 500);
@@ -1068,14 +1068,22 @@ describe('Editor: runs', () => {
     await until('the end of the move', isStill);
     const low = await boxOf(follow);
     assert.ok(Math.abs(low.x + low.width / 2 - 640) < 2, `the middle is at ${low.x + low.width / 2}`);
-    // It makes room for the bar, and comes down again after it.
+    // A message comes above the list: it covers neither the lines nor this button, and moves neither of them.
+    const lastLine = ui.row(200);
+    const before = await boxOf(lastLine);
+    const stays = async () => {
+      await until('the end of the move', isStill);
+      assert.ok(Math.abs((await boxOf(lastLine)).y - before.y) < 1.5, 'the lines moved');
+      assert.ok(Math.abs((await boxOf(follow)).y - low.y) < 1, 'the button moved');
+    };
     await ui.save();
-    await bar.waitFor();
-    await until('the end of the move', isStill);
-    const [high, under] = await Promise.all([boxOf(follow), boxOf(bar)]);
-    assert.ok(high.bottom <= under.top, `${high.bottom} > ${under.top}`);
+    await message.waitFor();
+    await stays();
+    const [shown, list] = await Promise.all([boxOf(message), boxOf(page.locator('main .overflow-y-auto'))]);
+    assert.ok(shown.height > 40 && Math.abs(shown.bottom - list.top) < 1, `${shown.bottom} ${list.top}`);
     await ui.button('Close message').click();
-    await until('its old place', async () => Math.abs((await boxOf(follow)).y - low.y) < 1);
+    await message.waitFor({ state: 'detached' });
+    await stays();
     await follow.click();
     await until('the button to go', async () => (await follow.count()) === 0);
     await until('the line', () =>
@@ -1297,7 +1305,7 @@ describe('Editor: runs', () => {
     assert.ok(gaps.length > 1 && gaps.every((gap) => gap === 10), gaps.join(' '));
     assert.deepEqual(page.problems, []);
   });
-  it('fades menus, panels, dialogs and the bar at the bottom in and out', async () => {
+  it('fades menus, panels and dialogs in and out', async () => {
     const { page, ui } = await start(['one', 'two']);
     await ui.closeRunMenu();
     /** Does something and follows how visible the element is, frame by frame, until it stands still or is gone. */
@@ -1340,13 +1348,6 @@ describe('Editor: runs', () => {
     await closes('the panel', '[popover]', escape);
     await opens('the dialog', 'dialog[open]', () => ui.button('Save file').click());
     await closes('the dialog', 'dialog:has(h2)', escape);
-    const bar = 'main > [role="status"] > div';
-    await ui.button('Save file').click();
-    const save = page.getByRole('dialog', { name: 'Save file' }).getByRole('button', { name: 'Save', exact: true });
-    // It comes when the file is written.
-    await opens('the bar', bar, () => save.click(), 1200);
-    await closes('the bar', bar, () => ui.button('Close message').click());
-
     // What is closed cannot be pressed or reached any more, although it can still be seen.
     await trigger.click();
     await settled(page.locator(runMenu));
@@ -1379,23 +1380,23 @@ describe('Editor: runs', () => {
     await until('the results', async () => (await ai.state()).waitingForDecision.length === 2);
     await ui.closeRunMenu();
     /** Does something and follows a number, frame by frame. */
-    const follow = async (name, selector, side, act) => {
+    const follow = async (name, selector, side, act, ms = 420) => {
       const read = ([selector, side]) => document.querySelector(selector).getBoundingClientRect()[side];
       await page.evaluate(
-        ([selector, side, read]) => {
+        ([selector, side, read, ms]) => {
           const look = eval(read);
           const seen = (window.seen = [look([selector, side])]);
-          const until = performance.now() + 420;
+          const until = performance.now() + ms;
           const next = () => {
             seen.push(look([selector, side]));
             if (performance.now() < until) requestAnimationFrame(next);
           };
           requestAnimationFrame(next);
         },
-        [selector, side, `(${read})`],
+        [selector, side, `(${read})`, ms],
       );
       await act();
-      await wait(460);
+      await wait(ms + 40);
       const seen = await page.evaluate(() => window.seen);
       const [first, last] = [seen[0], seen.at(-1)];
       const about = `${name}: ${seen.map((value) => value.toFixed(1)).join(' ')}`;
@@ -1415,6 +1416,26 @@ describe('Editor: runs', () => {
     const opened = await follow('a strip opens', list, 'top', () => ui.filter(/^Needs review/));
     const closed = await follow('a strip closes', list, 'top', () => ui.filter(/^All/));
     assert.ok(opened > 0 && Math.abs(opened + closed) < 1, `${opened} ${closed}`);
+    // A message is in a strip of the same kind, and at the start of the list the lines make room for it.
+    await ui.button('Save file').click();
+    const save = page.getByRole('dialog', { name: 'Save file' }).getByRole('button', { name: 'Save', exact: true });
+    const told = await follow('a message comes', list, 'top', () => save.click(), 1200);
+    // It stands on the grid of the lines: the icon under their boxes, the text under theirs.
+    const places = await page.evaluate(() => {
+      const left = (selector) => document.querySelector(selector).getBoundingClientRect().left;
+      const strip = 'main [role="status"] [data-tone]';
+      return [
+        left(`${strip} > svg`) - left('[data-cue-id] [aria-pressed] > span'),
+        left(`${strip} > div`) - left('[data-cue-id] > div'),
+      ];
+    });
+    assert.ok(
+      places.every((value) => Math.abs(value) < 1),
+      places.join(' '),
+    );
+    const gone = await follow('a message goes', list, 'top', () => ui.button('Close message').click());
+    // With a long path it takes two lines.
+    assert.ok(told > opened - 1 && Math.abs(told + gone) < 1, `${opened} ${told} ${gone}`);
     // The whole line before one that waits for a decision, which moves the choices along.
     await ui.filter(/^Needs review/);
     await wait(250);
@@ -2151,7 +2172,7 @@ describe('Editor: reviewing', () => {
       [2, 4],
     );
     // Nothing covers the list for it.
-    assert.equal(await page.locator('main > [role="status"] > *').count(), 0);
+    assert.equal(await page.locator('main [role="status"] [data-tone]').count(), 0);
     await page.locator('header input[type="checkbox"]').press('Space');
     await page
       .locator('label')
@@ -2825,6 +2846,8 @@ describe('Editor: files', () => {
     await undo.waitFor();
     await question.waitFor({ state: 'hidden' });
     assert.ok(!(await ui.row(1).innerText()).includes('ONE'));
+    // The menu for the first run would cover it.
+    assert.equal(await ui.isRunMenuOpen(), false);
     if (shots) await page.screenshot({ path: path.join(shots, 'restarted.png') });
     // The offer outlives a reload.
     await page.reload();

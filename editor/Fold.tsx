@@ -1,5 +1,4 @@
-import React, { useRef } from 'react';
-import { useSmoothHeight } from './SmoothButton';
+import React from 'react';
 import { usePresence } from './usePresence';
 
 interface FoldProps {
@@ -35,26 +34,5 @@ export const Fold: React.FC<FoldProps> = ({ isOpen, isRow, className = '', child
         {isShown && (isRow ? <div className="p-1 flex flex-col gap-2.5">{children}</div> : children)}
       </div>
     </div>
-  );
-};
-
-const SmoothHeight: React.FC<{ content: string; children: React.ReactNode }> = ({ content, children }) => {
-  const ref = useRef<HTMLDivElement>(null);
-  useSmoothHeight(ref, content);
-  return <div ref={ref}>{children}</div>;
-};
-
-/**
- * A strip above the list. Without children it folds away, and still says what it said. `id` stands for what it is about:
- * from one to the next it only changes its height.
- */
-export const Strip: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => {
-  const isOpen = Boolean(children);
-  const last = useRef({ id, children });
-  if (isOpen) last.current = { id, children };
-  return (
-    <Fold isOpen={isOpen} className="flex-shrink-0">
-      <SmoothHeight content={last.current.id}>{last.current.children}</SmoothHeight>
-    </Fold>
   );
 };

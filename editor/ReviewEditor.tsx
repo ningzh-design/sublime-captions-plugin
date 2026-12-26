@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CheckIcon, XMarkIcon } from '../components/ui/Icons';
-import { IconButton } from '../components/ui/IconButton';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckIcon } from '../components/ui/Icons';
 import { baseText, currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import { defaultTargetLanguage } from '../features/session/initialContext';
@@ -53,16 +52,14 @@ import { useLanguage, useText } from './text';
 import { SmoothButton } from './SmoothButton';
 import { finishTyping, useTyping } from './typing';
 import { OpenButton } from './OpenFile';
-import { Strip } from './Fold';
+import { MARKS } from './marks';
+import { Strip, StripRow, useSteadyList, type Tone } from './Strip';
 import { FollowIcon } from './icons';
 import { VideoMenu } from './VideoMenu';
 import { VideoWindow } from './VideoWindow';
 import { arrivingView, scrollToLine, setArriving, setDescribe, topLine } from './view';
 import { usePresence } from './usePresence';
 import { useSelectionName } from './useSelectionName';
-
-const pillButton =
-  'flex-shrink-0 px-3 py-1.5 rounded-full text-l5 font-medium text-white hover:bg-white/15 transition-colors';
 
 const barButton =
   'flex-shrink-0 px-4 py-1.5 rounded-full border border-slate-300 dark:border-slate-600 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors';
@@ -80,8 +77,9 @@ const MAX_DECISIONS = 20;
 const MAX_NAMED_LINES = 8;
 
 interface Notice {
-  /** `done` goes away by itself; `note` has something to act on. */
-  kind: 'done' | 'note' | 'error';
+  tone: Tone;
+  /** Goes away by itself, as there is nothing to act on. */
+  isBrief?: boolean;
   message: string;
   /** The user has started over, and the message offers to take that back. */
   isRestart?: boolean;
@@ -101,61 +99,22 @@ async function copyText(value: string) {
   }
 }
 
-/** Over the end of the list and in its middle, which is not that of the window while the list makes room for the video. */
-const overEndOfList =
-  'absolute left-0 right-[max(0px,min(var(--reserved),100vw-26rem))] bottom-4 px-4 flex justify-center pointer-events-none';
-
-interface StatusBarProps {
-  /** What it takes of the height, now and when that changes. */
-  onHeight: (height: number) => void;
-  children: React.ReactNode;
-}
-
-/** The bar over the end of the list. It slides in and out, and still says what it said while it goes. */
-const StatusBar: React.FC<StatusBarProps> = ({ onHeight, children }) => {
-  const ref = useRef<HTMLDivElement>(null);
-  const isOpen = Boolean(children);
-  const isShown = usePresence(isOpen);
-  const last = useRef(children);
-  if (isOpen) last.current = children;
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    onHeight(element.offsetHeight);
-    const observer = new ResizeObserver(() => onHeight(element.offsetHeight));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [isShown, onHeight]);
-  return (
-    isShown && (
-      <div
-        ref={ref}
-        inert={!isOpen}
-        className="appear [--appear-from:0.5rem] pointer-events-auto max-w-full flex items-center gap-1 rounded-[22px] bg-slate-800 dark:bg-slate-700 text-white shadow-xl p-1"
-      >
-        {last.current}
-      </div>
-    )
-  );
-};
-
 interface FollowButtonProps {
   isOpen: boolean;
-  /** The height of the bar it stays above. */
-  above: number;
   onClick: () => void;
 }
 
-/** Takes the list back to the line the AI is at. There only after the user has looked at something else, so it is where they look. */
-const FollowButton: React.FC<FollowButtonProps> = ({ isOpen, above, onClick }) => {
+/**
+ * Takes the list back to the line the AI is at. There only after the user has looked at something else, so it is where
+ * they look: over the end of the list and in its middle, which is not that of the window while the list makes room for
+ * the video.
+ */
+const FollowButton: React.FC<FollowButtonProps> = ({ isOpen, onClick }) => {
   const text = useText();
   const isShown = usePresence(isOpen);
   return (
     isShown && (
-      <div
-        style={{ transform: `translateY(${above > 0 ? -above - 12 : 0}px)` }}
-        className={`${overEndOfList} z-30 transition-transform duration-200 ease-out`}
-      >
+      <div className="absolute left-0 right-[max(0px,min(var(--reserved),100vw-26rem))] bottom-4 z-30 px-4 flex justify-center pointer-events-none">
         <button
           type="button"
           inert={!isOpen}
@@ -197,7 +156,8 @@ export const ReviewEditor: React.FC = () => {
   // Kept here, as the menu that shows them closes.
   const [runOptions, setRunOptions] = useState(() => restored?.runOptions ?? initialOptions(context, cues));
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [barHeight, setBarHeight] = useState(0);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  useSteadyList(messagesRef, scrollRef);
 
   const hasMedia = usePlayer((state) => state.media !== null);
   const fileName = useEditorStore((state) => state.document?.fileName ?? '');
@@ -223,7 +183,7 @@ export const ReviewEditor: React.FC = () => {
     [restored],
   );
   useEffect(() => {
-    if (openError) setNotice({ kind: 'error', message: text.openFailed.replace('{error}', openError) });
+    if (openError) setNotice({ tone: 'problem', message: text.openFailed.replace('{error}', openError) });
   }, [openError, text]);
   // What became of this file and the previous one when it was opened, in one message.
   useEffect(() => {
@@ -243,7 +203,7 @@ export const ReviewEditor: React.FC = () => {
         : []),
       ...(left ? [text.openKept.replace('{name}', left)] : []),
     ].join(' ');
-    setNotice({ kind: carried || canUndoRestart ? 'note' : 'done', message, isRestart: canUndoRestart });
+    setNotice({ tone: 'about', isBrief: !carried && !canUndoRestart, message, isRestart: canUndoRestart });
     useConnection.setState({ carried: null, left: null, canUndoRestart: false });
   }, [carried, left, canUndoRestart, text]);
   // Once something is done with the file, starting over cannot be taken back.
@@ -251,7 +211,7 @@ export const ReviewEditor: React.FC = () => {
   useEffect(() => {
     if (!isUntouchedFile) setNotice((current) => (current?.isRestart ? null : current));
   }, [isUntouchedFile]);
-  const takeBack = () => undoRestart().catch((error: Error) => setNotice({ kind: 'error', message: error.message }));
+  const takeBack = () => undoRestart().catch((error: Error) => setNotice({ tone: 'problem', message: error.message }));
 
   const counts = useMemo(() => countChanges(cues), [cues]);
   const { changedCount, undoneCount } = useMemo(() => {
@@ -310,7 +270,9 @@ export const ReviewEditor: React.FC = () => {
   const isRunning = pendingCount > 0;
   const isPaused = useConnection((state) => state.isPaused);
   const moveMessage = useMoveMessage();
+  const hasMoveFailed = useConnection((state) => state.moving === 'failed');
   const resuming = useConnection((state) => state.resuming);
+  const pauseMessage = resuming === 'unheard' ? text.resumeUnheard : isPaused ? text.paused : text.resumeTold;
   const isWorking = isRunning && online && !isPaused && !resuming;
   const isTyping = useTyping((state) => state.ids.length > 0);
   const canFollow = isRunning && (filter === 'all' || isPreview) && !query;
@@ -347,12 +309,12 @@ export const ReviewEditor: React.FC = () => {
     useReview.setState({ history: [] });
   }, [context.processingMode]);
   const handleStarted = (result: StartOutcome, isSelection: boolean) => {
-    if ('failed' in result) return setNotice({ kind: 'error', message: result.failed });
+    if ('failed' in result) return setNotice({ tone: 'problem', message: result.failed });
     if ('error' in result)
-      return setNotice({ kind: 'error', message: text.startFailed.replace('{error}', result.error) });
-    if ('asked' in result) return setNotice({ kind: 'done', message: text.askedInChat });
-    if ('saved' in result) return setNotice({ kind: 'done', message: text.notesSaved });
-    setNotice(result.queued > 0 ? null : { kind: 'done', message: text.startNothing });
+      return setNotice({ tone: 'problem', message: text.startFailed.replace('{error}', result.error) });
+    if ('asked' in result) return setNotice({ tone: 'about', isBrief: true, message: text.askedInChat });
+    if ('saved' in result) return setNotice({ tone: 'about', isBrief: true, message: text.notesSaved });
+    setNotice(result.queued > 0 ? null : { tone: 'about', isBrief: true, message: text.startNothing });
     if (result.queued === 0) return;
     // The list stays where it is for selected lines, unless they are about to leave it.
     if (isSelection && (filter === 'all' || filter === 'preview') && !query) return;
@@ -443,7 +405,7 @@ export const ReviewEditor: React.FC = () => {
       editing: editing && known.has(editing.id) ? editing : null,
     });
     if (video?.local && usePlayer.getState().media?.name !== video.local)
-      setNotice({ kind: 'note', message: text.localVideoLost.replace('{name}', video.local) });
+      setNotice({ tone: 'about', message: text.localVideoLost.replace('{name}', video.local) });
     else if (video) restorePlayer(video);
     // After the line being edited has scrolled itself into view.
     if (top) requestAnimationFrame(() => scrollRef.current && scrollToLine(scrollRef.current, top));
@@ -582,7 +544,8 @@ export const ReviewEditor: React.FC = () => {
         }),
       ];
       setNotice({
-        kind: notes.length > 0 ? 'note' : 'done',
+        tone: 'done',
+        isBrief: notes.length === 0,
         message: [text.saved.replace('{path}', path), ...notes].join(' '),
       });
     } catch (error) {
@@ -593,7 +556,7 @@ export const ReviewEditor: React.FC = () => {
   };
 
   useEffect(() => {
-    if (notice?.kind !== 'done') return;
+    if (!notice?.isBrief) return;
     const timer = setTimeout(() => setNotice(null), NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
@@ -651,36 +614,9 @@ export const ReviewEditor: React.FC = () => {
   // The original takes no new line, so its list has no form either.
   const showsForm = formAfter !== null && !isSource;
 
-  let status: React.ReactNode = null;
-  if (!online)
-    status = (
-      <>
-        <p className="min-w-0 px-3 py-1.5 text-l5">
-          {[text.disconnected, unsent.length > 0 && text.unsent.replace('{count}', String(unsent.length))]
-            .filter(Boolean)
-            .join(' ')}
-        </p>
-        {unsent.length > 0 && (
-          <SmoothButton onClick={() => void copyUnsent()} className={pillButton}>
-            {isCopied ? text.unsentCopied : text.copyUnsent}
-          </SmoothButton>
-        )}
-      </>
-    );
-  else if (notice)
-    status = (
-      <>
-        <p className="min-w-0 pl-3 py-1.5 text-l5 break-words">{notice.message}</p>
-        {notice.isRestart && (
-          <SmoothButton onClick={() => void takeBack()} className={pillButton}>
-            {text.undoRestart}
-          </SmoothButton>
-        )}
-        <IconButton label={text.dismiss} onClick={() => setNotice(null)} className={pillButton}>
-          <XMarkIcon className="w-4 h-4" />
-        </IconButton>
-      </>
-    );
+  const offlineMessage = [text.disconnected, unsent.length > 0 && text.unsent.replace('{count}', String(unsent.length))]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div
@@ -813,7 +749,8 @@ export const ReviewEditor: React.FC = () => {
               isUnfinished={leftCount > 0}
               isTranslation={isTranslation}
               lineCount={context.lineCount}
-              isNew={isNew && !restored}
+              // Open, the menu would cover the button that takes a restart back.
+              isNew={isNew && !restored && !canUndoRestart}
               options={isRunning ? initialOptions(context, cues) : runOptions}
               onOptions={setRunOptions}
               onStarted={handleStarted}
@@ -831,37 +768,69 @@ export const ReviewEditor: React.FC = () => {
         className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[--corner] bg-white dark:bg-slate-950 ${isWorking ? 'workspace-shadow-breathe' : ''}`}
       >
         {/* Before the list, so that the Tab key does not have to go through all lines first. */}
-        <FollowButton
-          isOpen={canFollow && !isFollowing}
-          above={status ? barHeight : 0}
-          onClick={() => setIsFollowing(true)}
-        />
+        <FollowButton isOpen={canFollow && !isFollowing} onClick={() => setIsFollowing(true)} />
+        {/* All that the editor has to say is above the list, in rows of one kind: what happened, how the AI and the move
+            to another browser go on, and below that what the list shows. */}
+        <div ref={messagesRef} className="flex-shrink-0">
+          <div role="status">
+            <Strip id={online ? (notice?.message ?? '') : offlineMessage}>
+              {!online ? (
+                <StripRow
+                  tone="problem"
+                  actions={
+                    unsent.length > 0 && (
+                      <SmoothButton onClick={() => void copyUnsent()} className={barButton}>
+                        {isCopied ? text.unsentCopied : text.copyUnsent}
+                      </SmoothButton>
+                    )
+                  }
+                >
+                  {offlineMessage}
+                </StripRow>
+              ) : (
+                notice && (
+                  <StripRow
+                    tone={notice.tone}
+                    onClose={() => setNotice(null)}
+                    actions={
+                      notice.isRestart && (
+                        <button type="button" onClick={() => void takeBack()} className={barButton}>
+                          {text.undoRestart}
+                        </button>
+                      )
+                    }
+                  >
+                    {notice.message}
+                  </StripRow>
+                )
+              )}
+            </Strip>
+          </div>
+          <div role="status">
+            <Strip id={moveMessage || ''}>
+              {moveMessage && (
+                // Nothing ends a failure but another try, so it can be closed.
+                <StripRow
+                  tone={hasMoveFailed ? 'problem' : 'waiting'}
+                  onClose={hasMoveFailed ? () => useConnection.setState({ moving: null }) : undefined}
+                >
+                  {moveMessage}
+                </StripRow>
+              )}
+            </Strip>
+          </div>
+          <div role="status">
+            <Strip id={pauseMessage}>
+              {isRunning && online && (isPaused || resuming) && <StripRow tone="waiting">{pauseMessage}</StripRow>}
+            </Strip>
+          </div>
+        </div>
         {/* Without the local server a change would go nowhere, so everything that makes one is off. */}
         <fieldset disabled={!online} className="contents">
-          <Strip id="moving">
-            {moveMessage && (
-              <p
-                role="status"
-                className="pl-[--boxes] pr-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
-              >
-                {moveMessage}
-              </p>
-            )}
-          </Strip>
-          <Strip id="paused">
-            {isRunning && online && (isPaused || resuming) && (
-              <p
-                role="status"
-                className="pl-[--boxes] pr-[--side] py-3.5 text-sm font-medium border-b border-primary-200 dark:border-slate-800 bg-primary-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100"
-              >
-                {resuming === 'unheard' ? text.resumeUnheard : isPaused ? text.paused : text.resumeTold}
-              </p>
-            )}
-          </Strip>
           {/* One for all, as only one of them is there at a time. */}
           <Strip id={filter}>
             {isPreview ? (
-              <p className="pl-[--boxes] pr-[--side] py-3 text-sm text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+              <StripRow>
                 {(isSource
                   ? [text.sourceLines.replace('{count}', String(shown.length))]
                   : [
@@ -872,72 +841,84 @@ export const ReviewEditor: React.FC = () => {
                 )
                   .filter(Boolean)
                   .join(' ')}
-              </p>
+              </StripRow>
             ) : group && group !== 'check' ? (
-              <div className="min-h-[52px] pl-[--boxes] pr-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
-                <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.kinds[group].hint}</p>
-                {members.length > 0 && (
-                  <SmoothButton
-                    onClick={() =>
-                      updateCues(
-                        groupIds.map((cue) => cue.id),
-                        (cue) => groupAction(cue, editKind!),
-                      )
-                    }
-                    className={barButton}
-                  >
-                    {groupLabel.replace('{count}', String(groupIds.length))}
-                  </SmoothButton>
-                )}
-              </div>
+              <StripRow
+                mark={{ icon: MARKS[group].Icon, color: MARKS[group].accent }}
+                actions={
+                  members.length > 0 && (
+                    <SmoothButton
+                      onClick={() =>
+                        updateCues(
+                          groupIds.map((cue) => cue.id),
+                          (cue) => groupAction(cue, editKind!),
+                        )
+                      }
+                      className={barButton}
+                    >
+                      {groupLabel.replace('{count}', String(groupIds.length))}
+                    </SmoothButton>
+                  )
+                }
+              >
+                {text.kinds[group].hint}
+              </StripRow>
             ) : filter === 'undone' ? (
-              <div className="min-h-[52px] pl-[--boxes] pr-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
-                <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">{text.undoneHint}</p>
-                {shown.length > 0 && (
-                  <SmoothButton onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
-                    {(query.trim() ? text.redoShown : text.redoGroup).replace('{count}', String(shown.length))}
-                  </SmoothButton>
-                )}
-              </div>
+              <StripRow
+                actions={
+                  shown.length > 0 && (
+                    <SmoothButton onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
+                      {(query.trim() ? text.redoShown : text.redoGroup).replace('{count}', String(shown.length))}
+                    </SmoothButton>
+                  )
+                }
+              >
+                {text.undoneHint}
+              </StripRow>
             ) : filter === 'unprocessed' && shown.length > 0 ? (
-              <div className="min-h-[52px] pl-[--boxes] pr-[--side] py-2 flex items-center border-b border-slate-200 dark:border-slate-800">
-                <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
-                  {isRunning ? text.unprocessedRunning : text.unprocessedHint}
-                </p>
-              </div>
+              <StripRow>{isRunning ? text.unprocessedRunning : text.unprocessedHint}</StripRow>
             ) : isDeciding && checkTotal > 0 ? (
-              <div className="min-h-[52px] pl-[--boxes] pr-[--side] py-2 flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
-                <p className="flex-1 min-w-0 text-sm text-slate-600 dark:text-slate-300">
-                  <span role="status" className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
-                    {text.decided.replace('{done}', String(checkDone)).replace('{total}', String(checkTotal))}
+              <StripRow
+                mark={{ icon: MARKS.check.Icon, color: MARKS.check.accent }}
+                actions={
+                  (canUndo || checkDone < checkTotal) && (
+                    <>
+                      {canUndo && (
+                        <button
+                          type="button"
+                          onClick={undoDecision}
+                          title={`${text.undoDecision} (${UNDO_KEYS})`}
+                          className={barButton}
+                        >
+                          {text.undoDecision}
+                        </button>
+                      )}
+                      {checkDone < checkTotal && !hasMedia && (
+                        <button type="button" onClick={() => chooseVideo(true)} className={barButton}>
+                          {text.linkVideo}
+                        </button>
+                      )}
+                      {checkDone < checkTotal && hasMedia && (
+                        <SmoothButton
+                          onClick={isReviewing ? stopReview : () => startReview(currentId)}
+                          className={barButton}
+                        >
+                          {isReviewing ? text.stopReview : text.startReview}
+                        </SmoothButton>
+                      )}
+                    </>
+                  )
+                }
+              >
+                <span role="status" className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
+                  {text.decided.replace('{done}', String(checkDone)).replace('{total}', String(checkTotal))}
+                </span>
+                {checkDone < checkTotal && (
+                  <span className="hidden sm:inline ml-3">
+                    {!hasMedia ? text.reviewNeedsVideo : isReviewing ? text.reviewing : text.reviewHint}
                   </span>
-                  {checkDone < checkTotal && (
-                    <span className="hidden sm:inline ml-3">
-                      {!hasMedia ? text.reviewNeedsVideo : isReviewing ? text.reviewing : text.reviewHint}
-                    </span>
-                  )}
-                </p>
-                {canUndo && (
-                  <button
-                    type="button"
-                    onClick={undoDecision}
-                    title={`${text.undoDecision} (${UNDO_KEYS})`}
-                    className={barButton}
-                  >
-                    {text.undoDecision}
-                  </button>
                 )}
-                {checkDone < checkTotal && !hasMedia && (
-                  <button type="button" onClick={() => chooseVideo(true)} className={barButton}>
-                    {text.linkVideo}
-                  </button>
-                )}
-                {checkDone < checkTotal && hasMedia && (
-                  <SmoothButton onClick={isReviewing ? stopReview : () => startReview(currentId)} className={barButton}>
-                    {isReviewing ? text.stopReview : text.startReview}
-                  </SmoothButton>
-                )}
-              </div>
+              </StripRow>
             ) : null}
           </Strip>
           {/* With the video window open, the last lines can be scrolled out from under it. */}
@@ -1011,9 +992,6 @@ export const ReviewEditor: React.FC = () => {
             )}
           </div>
         </fieldset>
-        <div role="status" className={`${overEndOfList} z-50`}>
-          <StatusBar onHeight={setBarHeight}>{status}</StatusBar>
-        </div>
       </main>
     </div>
   );

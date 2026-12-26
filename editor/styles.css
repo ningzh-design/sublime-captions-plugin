@@ -347,7 +347,7 @@ body {
   animation: glow-pulse 2s ease-in-out infinite;
 }
 
-/* What opens above the page (menus, panels, dialogs, the bar at the bottom) fades in and out and comes a little from where
+/* What opens above the page (menus, panels, dialogs, the button over the end of the list) fades in and out and comes a little from where
    it belongs. `inert` marks what is closed and about to go, see usePresence.ts. Popovers and dialogs stay by themselves:
    `display` and `overlay` change after the transition. Older browsers just show and hide it. */
 .appear,
