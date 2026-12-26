@@ -302,20 +302,22 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   const processed = text.processed.replace('{done}', String(done)).replace('{total}', String(total));
 
   /** The task, also after a stop: the ring and the arrow say that it can go on. The numbers are under the file name. */
-  const startsTranslation = canContinue ? isTranslation : options.processingMode === 'translate';
+  const startsTranslation = isRunning || canContinue ? isTranslation : options.processingMode === 'translate';
   const task = text[startsTranslation ? 'translate' : 'proofreadTask'];
   const count = plan.selected?.ids.size;
   const isCounted = !isRunning && count !== undefined && !canContinue;
-  const name = !isRunning
-    ? !isCounted
-      ? task
-      : text[count === 1 ? 'runLine' : 'runLines'].replace('{task}', task).replace('{count}', String(count))
-    : isPaused || resuming
-      ? text.waitingShort
-      : label;
+  /** All of it, for a screen reader and the tooltip. */
+  const name = isRunning
+    ? label
+    : isCounted
+      ? text[count === 1 ? 'runLine' : 'runLines'].replace('{task}', task).replace('{count}', String(count))
+      : task;
+  /** What shows is only the task, and a number: whole phrases would make the button too wide in some languages. That a
+      run is on is said by the ring and the red button. */
+  const shortName = isRunning && (isPaused || resuming) ? text.waitingShort : task;
 
   // The ring comes and goes too.
-  useSmoothWidth(pillRef, `${name} ${isUnfinished}`);
+  useSmoothWidth(pillRef, `${shortName} ${isCounted ? count : ''} ${isUnfinished}`);
 
   const startLabel = options.processingMode === 'translate' ? text.startTranslating : text.startProofreading;
   const actionLabel = isRunning
@@ -328,10 +330,12 @@ export const RunProgress: React.FC<RunProgressProps> = ({
 
   return (
     <div ref={rootRef} className="relative max-[579px]:order-last max-[579px]:ml-auto flex-shrink-0 lg:flex-grow">
-      {/* The save button above takes this width in a wide window. A run in progress may need more. */}
+      {/* The save button above takes this width in a wide window. With less room, the arrow down stands under the button
+          above it, 48px from the end (38px on a phone), and the text under the one before: 162px hold the name of a
+          task in every language. What is longer makes the button wider to the left only. */}
       <div
         ref={pillRef}
-        className="h-9 min-w-[8.5rem] min-[480px]:min-w-[9.5rem] flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap"
+        className="h-9 min-w-[8.5rem] min-[480px]:min-w-[162px] lg:min-w-[9.5rem] flex items-center rounded-full bg-white dark:bg-slate-700 shadow-sm text-l5 sm:text-l3 text-slate-700 dark:text-slate-200 whitespace-nowrap"
       >
         {isUnfinished && (
           <span
@@ -349,10 +353,10 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           type="button"
           aria-haspopup="dialog"
           aria-expanded={isOpen}
-          title={isUnfinished ? `${label} · ${processed}` : text.startTitle}
+          title={isUnfinished ? `${label} · ${processed}` : isCounted ? `${task} · ${selectionName}` : text.startTitle}
           onClick={toggle}
-          // The text and its arrow stay together in the middle, also when the text is shorter than the button is wide.
-          className={`h-9 ${isUnfinished ? 'px-2' : 'px-3'} min-w-0 overflow-hidden flex-grow flex items-center justify-center gap-1.5 rounded-full font-medium hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors ${isOpen ? 'bg-slate-100 dark:bg-slate-600' : ''}`}
+          // In a wide window the text and its arrow stay together in the middle.
+          className={`h-9 ${isUnfinished ? 'px-2' : 'px-3'} max-lg:pr-6 max-[479px]:pr-3.5 min-w-0 overflow-hidden flex-grow flex items-center justify-center gap-1.5 rounded-full font-medium hover:bg-slate-100 dark:hover:bg-slate-600 transition-colors ${isOpen ? 'bg-slate-100 dark:bg-slate-600' : ''}`}
         >
           {/* Only for a run that is on or was stopped: a full ring from the last one would say that the file is done. */}
           {isUnfinished && (
@@ -384,17 +388,11 @@ export const RunProgress: React.FC<RunProgressProps> = ({
             </svg>
           )}
           {/* Cut while the width moves, so the buttons at the end stay in the shape. */}
-          {isCounted ? (
-            <span className="min-w-0 overflow-hidden">
-              <span className="max-sm:sr-only">{name}</span>
-              {/* In a narrow window the whole name would need a line of its own, and the list would jump. */}
-              <span aria-hidden="true" className="sm:hidden tabular-nums">
-                {task} {count}
-              </span>
-            </span>
-          ) : (
-            <span className="min-w-0 overflow-hidden">{name}</span>
-          )}
+          <span className="sr-only">{name}</span>
+          <span aria-hidden="true" data-name className="min-w-0 max-lg:flex-auto max-lg:text-center overflow-hidden">
+            {shortName}
+            {isCounted && <span className="tabular-nums text-slate-500 dark:text-slate-400"> {count}</span>}
+          </span>
           <ChevronDownIcon
             aria-hidden="true"
             className={`w-3 h-3 flex-shrink-0 opacity-80 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}

@@ -1096,7 +1096,7 @@ describe('Editor: runs', () => {
     await ui.openRunMenu();
     await page.getByText(/again from the original and replaces the results/).waitFor();
   });
-  it('keeps the text of its button and the arrow together in the middle, however long the text is', async () => {
+  it('keeps the text of its button whole, with the arrow after it, however long the text is', async () => {
     const check = async (page, name) => {
       const trigger = page.locator('header button[aria-haspopup="dialog"][aria-expanded]').last();
       for (const width of [1280, 900, 600, 390]) {
@@ -1106,11 +1106,12 @@ describe('Editor: runs', () => {
         await until('the arrow', () => trigger.evaluate((item) => !item.lastElementChild.getAnimations().length));
         const at = await trigger.evaluate((element) => {
           const box = element.getBoundingClientRect();
-          const label = element.querySelector(':scope > span');
+          const label = element.querySelector('[data-name]');
+          const first = element.querySelector(':scope > :not(.sr-only)');
           const arrow = element.lastElementChild.getBoundingClientRect();
           const text = label.getBoundingClientRect();
           return {
-            left: element.firstElementChild.getBoundingClientRect().left - box.left,
+            left: first.getBoundingClientRect().left - box.left,
             right: box.right - arrow.right,
             gap: arrow.left - text.right,
             isCut: label.scrollWidth > label.clientWidth + 1,
@@ -1130,7 +1131,9 @@ describe('Editor: runs', () => {
           };
         });
         const about = `${name}, ${width} wide: ${JSON.stringify(at)}`;
-        assert.ok(Math.abs(at.left - at.right) <= 1 && at.left >= 7.5, about);
+        // Both are in the middle in a wide window. With less room, the arrow has a place of its own.
+        const right = width >= 1024 ? at.left : width >= 480 ? 24 : 14;
+        assert.ok(Math.abs(at.right - right) <= 1 && at.left >= 7.5, about);
         assert.ok(Math.abs(at.gap - 6) <= 1 && !at.isCut, about);
         assert.ok(
           at.end.every((distance) => Math.abs(distance) < 0.5),
@@ -2227,7 +2230,12 @@ describe('Editor: reviewing', () => {
     const watcher = watch(command);
     await wait(700);
     const menuButton = page.locator('header button[aria-haspopup="dialog"][aria-expanded]').last();
-    const says = (name) => until(name, async () => (await menuButton.innerText()).trim() === name);
+    // It shows only the number, and a screen reader hears all of it.
+    const says = (name) =>
+      until(name, async () => {
+        const [heard, shown] = await menuButton.locator('> span').allInnerTexts();
+        return heard === name && shown.trim() === name.replace(/ lines?$/, '');
+      });
     const scope = page.locator('#start-scope');
     await says('Proofread');
     await ui.openRunMenu();
@@ -2622,6 +2630,68 @@ describe('Editor: files', () => {
       await Promise.all([page.waitForEvent('filechooser'), open.click()]);
     }
     assert.deepEqual(page.problems, []);
+  });
+  it('lines the buttons at the end of the header up, with short names in every language', async () => {
+    const texts = Array.from({ length: 12 }, (_, index) => `line ${index}`);
+    await Promise.all(
+      ['en-US', 'zh-CN', 'zh-TW', 'fr-FR'].map(async (locale) => {
+        const ai = await startAi();
+        await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(texts)) });
+        await ai.work((await ai.call('start_run', { mode: 'translate', target_language: 'de' })).next, () => 'x');
+        const page = await openEditor(ai, { locale });
+        await page.ui.row(1).waitFor();
+        const widths = {};
+        const check = async (state) => {
+          for (const width of [400, 480, 580, 700, 1000, 1280]) {
+            await page.setViewportSize({ width, height: 700 });
+            await until('the width to stand still', () =>
+              page.evaluate(() => !document.querySelector('header [data-resizing]')),
+            );
+            const at = await page.evaluate(() => {
+              const middle = (range) => {
+                const { left, right } = range.getBoundingClientRect();
+                return (left + right) / 2;
+              };
+              const name = document.querySelector('header [data-name]');
+              const words = document.createRange();
+              words.selectNodeContents(name);
+              const pill = name.closest('button').parentElement;
+              const buttons = [...document.querySelectorAll('header button')].filter((item) => item.offsetWidth > 0);
+              const above = buttons.filter((item) => item.getBoundingClientRect().bottom < 60);
+              return {
+                above: above.slice(-3).map(middle),
+                below: [
+                  middle(words),
+                  middle(name.nextElementSibling),
+                  middle(pill.lastElementChild.previousElementSibling),
+                ],
+                width: pill.offsetWidth,
+                isCut: name.scrollWidth > name.clientWidth,
+                overflow: document.documentElement.scrollWidth - innerWidth,
+              };
+            });
+            const where = `${locale}, ${state}, at ${width}: ${JSON.stringify(at)}`;
+            const near = (index) => Math.abs(at.above[index] - at.below[index]) <= 1;
+            assert.equal(at.overflow, 0, where);
+            assert.equal(at.isCut, false, where);
+            assert.ok(at.width <= 200, where);
+            // In a wide window both rows have one width instead.
+            if (width < 1024) assert.ok(near(1) && near(2), where);
+            if (width >= 480 && width < 1024 && state === 'done') assert.ok(near(0) && at.width === 162, where);
+            widths[`${state} ${width}`] = at.width;
+          }
+        };
+        await page.ui.closeRunMenu();
+        await check('done');
+        for (const id of [1, 2, 3]) await page.locator(`[data-cue-id="${id}"] button`).first().click();
+        await check('selected');
+        const next = await ai.call('start_run', { mode: 'translate', target_language: 'fr' });
+        await page.locator('header [role=progressbar]').waitFor({ state: 'attached' });
+        await check('running');
+        assert.ok(next.next, 'a run is on');
+        assert.deepEqual(page.problems, []);
+      }),
+    );
   });
   it('starts without a file, and opens one from the disk', async () => {
     const ai = await startAi();

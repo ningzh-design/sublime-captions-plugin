@@ -723,8 +723,9 @@ export const ReviewEditor: React.FC = () => {
                 )}
               </div>
             </div>
-            {/* Away from the name, where they would look like a menu of the file and move with its length. */}
-            <div className="flex-shrink-0 flex">
+            {/* Away from the name, where they would look like a menu of the file and move with its length. The middles of
+                these and of the save button are 48px apart, and the button of the progress goes by them. */}
+            <div className="flex-shrink-0 flex min-[480px]:max-lg:gap-4 min-[480px]:max-lg:mr-1.5">
               <BrowserSwitch />
               <AppPanel />
             </div>
