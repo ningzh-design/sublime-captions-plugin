@@ -434,9 +434,18 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
         className="flex-1 min-w-0 max-w-[--line]"
       >
         {/* As on the website: the number and the exact time above the text. Kinds of changes show when pointed at,
-            above the result: the columns are those of the text, once the time fits into one. */}
-        <div className="flex sm:grid sm:grid-cols-2 items-center gap-x-2 sm:gap-x-4 md:gap-x-6 min-h-[26px] text-l7 whitespace-nowrap">
-          <div className={`flex items-center gap-2 ${editText === null ? 'flex-shrink-0' : 'min-w-0 sm:col-span-2'}`}>
+            above the result: the columns are those of the text. The time may take half of the gap; one that needs still
+            more room moves the kinds along instead of touching them. */}
+        <div
+          className={`flex items-center gap-x-2 min-h-[26px] text-l7 whitespace-nowrap ${
+            editText === null
+              ? 'min-[480px]:grid min-[480px]:grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)] min-[480px]:gap-x-4 md:gap-x-6'
+              : ''
+          }`}
+        >
+          <div
+            className={`flex items-center gap-2 ${editText === null ? 'flex-shrink-0 min-[480px]:-mr-2' : 'flex-1 min-w-0'}`}
+          >
             <span className="text-slate-600 dark:text-slate-300">#{label}</span>
             {/* While the line is edited, its times can be changed in the same place. */}
             {editText === null ? (

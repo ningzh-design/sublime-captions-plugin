@@ -1844,6 +1844,44 @@ describe('Editor: reviewing', () => {
     assert.deepEqual(moved, []);
     assert.deepEqual(proofread.page.problems, []);
   });
+  it('puts the kind of a change over the result wherever there are two columns', async () => {
+    const texts = ['tree new bee, is that so?', 'helo there and more, right?', 'fine'];
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(texts)) });
+    await ai.work((await ai.call('start_run', { mode: 'proofread' })).next, ({ id, text }) =>
+      id === 1 ? 'tree new bee is that so' : id === 2 ? 'hello there and more right' : text,
+    );
+    const page = await openEditor(ai);
+    const { ui } = page;
+    await ui.row(1).waitFor();
+    await ui.closeRunMenu();
+    for (const width of [1700, 1280, 900, 700, 639, 600, 560, 520, 480, 420]) {
+      await page.setViewportSize({ width, height: 860 });
+      for (const id of [1, 2]) {
+        await ui.row(id).hover();
+        const { labels, time, result } = await ui.row(id).evaluate((row) => {
+          const head = row.querySelector('.text-l7');
+          const [times, kinds] = head.children;
+          const shown = [...row.querySelectorAll('.line-text')].filter((item) => item.offsetWidth > 0);
+          return {
+            labels: [...kinds.children].map((item) => item.getBoundingClientRect().toJSON()),
+            time: times.lastElementChild.getBoundingClientRect().toJSON(),
+            result: shown.at(-1).getBoundingClientRect().toJSON(),
+          };
+        });
+        const name = `line ${id}, ${width} wide`;
+        assert.equal(labels.length, id, name);
+        assert.ok(labels[0].left >= time.right + 6, `${name}: the label touches the time`);
+        assert.ok(labels.at(-1).right <= result.right + 1, `${name}: the label is cut`);
+        // On a phone there is one column, so the label follows the time. In the narrowest two columns the time is wider
+        // than one, and moves the label along a little.
+        const away = labels[0].left - result.left;
+        if (width >= 520) assert.ok(Math.abs(away) <= 1, `${name}: ${away}`);
+        else if (width >= 480) assert.ok(away >= -1 && away <= 14, `${name}: ${away}`);
+      }
+    }
+    assert.deepEqual(page.problems, []);
+  });
   it('lines the label up with the ground of the choices, and their text with the results of other lines', async () => {
     const long = 'there was so much more to say about it that nobody in the room could keep up with all of it at once';
     const texts = [`helo ${long}`, 'for the visa', 'he goes at noon', 'fine'];
@@ -2244,6 +2282,8 @@ describe('Editor: reviewing', () => {
     await page.getByText(/^\d of them are not in this list\.$/).waitFor();
     await ui.closeRunMenu();
     await page.getByPlaceholder(/Search by text/).press('Escape');
+    // The search gives the focus back a moment later, which would take the next key along.
+    await until('the focus back', () => ui.button('Search').evaluate((item) => item === document.activeElement));
 
     await page.locator('header input[type="checkbox"]').press('Space');
     await says('Proofread');
