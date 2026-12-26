@@ -3385,6 +3385,28 @@ describe('Editor: video', () => {
     needsVideo,
   );
   it(
+    'steps to every line and back, also where one follows another without a gap',
+    async () => {
+      // The browser cuts the time it is given, so that for many of these it stands a little before the line.
+      const starts = Array.from({ length: 40 }, (_, index) => Math.round((index + 1) * 233) / 1000);
+      const lines = starts.map((from, index) => [from, starts[index + 1] ?? from + 0.233, `line ${index + 1}`]);
+      const { page, ui, time, window } = await start(undefined, { lines });
+      await ui.button('Show video').click();
+      await window.waitFor();
+      await until('the video', () => page.locator('video').evaluate((video) => video.readyState > 0));
+      const step = async (name, index) => {
+        await window.hover({ position: { x: 100, y: 60 } });
+        await ui.button(name, window).click();
+        await wait(50);
+        const now = await time();
+        assert.ok(Math.abs(now - starts[index]) < 0.01, `${name} to line ${index + 1} at ${starts[index]}: ${now}`);
+      };
+      for (let index = 0; index < starts.length; index++) await step('Next line', index);
+      for (let index = starts.length - 2; index >= 0; index--) await step('Previous line', index);
+    },
+    needsVideo,
+  );
+  it(
     'shows, hides, enlarges, moves and resizes the window',
     async () => {
       const { page, ui, window } = await start();

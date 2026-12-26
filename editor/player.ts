@@ -9,6 +9,9 @@ import type { View } from '../src/messages';
 /** Subtitle times are often a little tight, so a line is played with some sound around it, up to its neighbours. */
 const PADDING = 0.3;
 const MIN_PADDING = 0.05;
+/** Browsers cut the time they are given to millionths of a second, which can put the video just before a line. This much
+    later it stands in the line, and still in the same millisecond. */
+const INSIDE = 0.0001;
 
 interface PlayerState {
   media: { src: string; name: string } | null;
@@ -274,7 +277,7 @@ export function stepLine(direction: -1 | 1) {
   if (!to) return;
   setLine(null);
   usePlayer.setState({ activeId: to.id, besideId: null });
-  video.currentTime = timesOf(to)[0];
+  video.currentTime = timesOf(to)[0] + INSIDE;
 }
 
 /** Where the video stands, in seconds; null without a video. */
