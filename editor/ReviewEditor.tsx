@@ -100,7 +100,7 @@ async function copyText(value: string) {
 
 /** Over the end of the list and in its middle, which is not that of the window while the list makes room for the video. */
 const overEndOfList =
-  'absolute left-0 right-0 sm:right-[min(var(--reserved),100vw-26rem)] bottom-4 px-4 flex justify-center pointer-events-none';
+  'absolute left-0 right-[max(0px,min(var(--reserved),100vw-26rem))] bottom-4 px-4 flex justify-center pointer-events-none';
 
 interface StatusBarProps {
   /** What it takes of the height, now and when that changes. */
@@ -924,7 +924,7 @@ export const ReviewEditor: React.FC = () => {
           {/* With the video window open, the last lines can be scrolled out from under it. */}
           <div
             ref={scrollRef}
-            className={`flex-1 overflow-y-auto sm:pr-[min(var(--reserved),100vw-26rem)] scroll-py-16 transition-opacity ${online ? '' : 'opacity-60'} ${isVideoOpen ? 'pb-20 sm:pb-[60dvh]' : 'pb-20'}`}
+            className={`flex-1 overflow-y-auto pr-[max(0px,min(var(--reserved),100vw-26rem))] scroll-py-16 transition-opacity ${online ? '' : 'opacity-60'} ${isVideoOpen ? 'pb-[60dvh]' : 'pb-20'}`}
           >
             {shown.length === 0 && showsForm ? (
               <div className="line-list">

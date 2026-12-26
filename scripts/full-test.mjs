@@ -3430,6 +3430,70 @@ describe('Editor: video', () => {
     needsVideo,
   );
   it(
+    'floats over the list in a window of any size, with its settings all on the page',
+    async () => {
+      const { page, ui, window } = await start();
+      const top = () => page.evaluate(() => document.querySelector('main').getBoundingClientRect().top);
+      const isInside = ({ x, y, width, height }, size) =>
+        x >= 0 && y >= 0 && x + width <= size.width && y + height <= size.height;
+      const settings = ui.button('Player settings', window);
+      const panel = page.getByRole('dialog', { name: 'Player settings' });
+      for (const size of [
+        { width: 1280, height: 860 },
+        { width: 626, height: 760 },
+        { width: 626, height: 520 },
+        { width: 480, height: 700 },
+        { width: 375, height: 667 },
+      ]) {
+        const where = `at ${size.width} by ${size.height}`;
+        await page.setViewportSize(size);
+        const before = await top();
+        await ui.button('Show video').click();
+        await window.waitFor();
+        await until(`the picture ${where}`, async () => (await page.locator('video').boundingBox())?.height > 150);
+        assert.equal(await top(), before, `the list stays where it is ${where}`);
+        const home = await window.boundingBox();
+        assert.ok(isInside(home, size), `${where}: ${JSON.stringify(home)}`);
+        // The smallest window in the corner at the top left, and back at the lower right.
+        for (const [x, y] of [
+          [0, 0],
+          [-2000, -2000],
+          [2000, 2000],
+        ]) {
+          if (x) {
+            const { x: left, y: upper } = await window.boundingBox();
+            await page.mouse.move(left + 60, upper + 18);
+            await page.mouse.down();
+            await page.mouse.move(left + 60 + x, upper + 18 + y, { steps: 3 });
+            await page.mouse.up();
+          }
+          await window.hover({ position: { x: 100, y: 60 } });
+          await settings.click();
+          await panel.waitFor();
+          await until('the panel to stand still', () =>
+            panel.evaluate((item) => item.getAnimations().every(({ playState }) => playState !== 'running')),
+          );
+          const box = await panel.boundingBox();
+          assert.ok(isInside(box, size), `the settings ${where}, moved by ${x}: ${JSON.stringify(box)}`);
+          await page.keyboard.press('Escape');
+          await panel.waitFor({ state: 'hidden' });
+        }
+        // The last line can be scrolled clear of the video.
+        const last = await page.evaluate(() => {
+          const row = document.querySelector('[data-cue-id="5"]');
+          row.closest('.overflow-y-auto').scrollTop = 1e6;
+          return row.getBoundingClientRect().bottom;
+        });
+        assert.ok(last <= (await window.boundingBox()).y, `the last line ${where} ends at ${last}`);
+        await window.hover({ position: { x: 100, y: 60 } });
+        await ui.button('Close the video', window).click();
+        await window.waitFor({ state: 'hidden' });
+      }
+      assert.deepEqual(page.problems, []);
+    },
+    needsVideo,
+  );
+  it(
     'has larger text and the lines in the middle in a wide window, as far as the video leaves room',
     async () => {
       // Lines with and without a change have a different number of buttons.

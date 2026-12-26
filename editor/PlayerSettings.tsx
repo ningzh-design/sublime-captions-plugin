@@ -115,19 +115,17 @@ export const PlayerSettings: React.FC<{
   windowRef: React.RefObject<HTMLElement | null>;
   /** Sound without a picture has the line in one place only. */
   hasPicture: boolean;
-  /** In a narrow window, a small picture has the line beside it. */
-  isBeside: boolean;
   /** Lets the picture float above other apps, where the browser can. */
   onFloat?: () => void;
   className: string;
-}> = ({ windowRef, hasPicture, isBeside, onFloat, className }) => {
+}> = ({ windowRef, hasPicture, onFloat, className }) => {
   const text = useText();
   const style = useStyle();
   const hasTranslation = useHasTranslation();
   const makesRoom = useMakesRoom();
   const [side, setSide] = useState<'left' | 'right' | 'above' | 'over' | null>(null);
-  /** In a narrow window, the panel is below the video. */
-  const [top, setTop] = useState(0);
+  /** Where the panel stands above or over the window, from its upper right corner, so that all of it is on the page. */
+  const [offset, setOffset] = useState({ top: 0, right: 0 });
   const [isAtTop, setIsAtTop] = useState(false);
   const [fonts, setFonts] = useState(['sans']);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -167,7 +165,10 @@ export const PlayerSettings: React.FC<{
   const toggle = () => {
     if (isOpen) return setSide(null);
     const box = windowRef.current!.getBoundingClientRect();
-    setTop(box.bottom + GAP);
+    setOffset({
+      top: Math.max(GAP - box.top, Math.min(5 * GAP, window.innerHeight - GAP - PANEL_HEIGHT - box.top)),
+      right: Math.min(0, box.right - GAP - PANEL_WIDTH),
+    });
     setIsAtTop(box.bottom < PANEL_HEIGHT + GAP);
     const room = PANEL_WIDTH + 2 * GAP;
     setSide(
@@ -191,13 +192,13 @@ export const PlayerSettings: React.FC<{
     saveLook({ caption: useStyle.getState() });
   };
 
-  const edge = isAtTop ? 'sm:top-0' : 'sm:bottom-0';
+  const edge = isAtTop ? 'top-0' : 'bottom-0';
   // Each opens from the side of the button.
   const places = {
-    left: `sm:right-full sm:mr-2 ${edge} ${isAtTop ? 'sm:origin-top-right' : 'sm:origin-bottom-right'}`,
-    right: `sm:left-full sm:ml-2 ${edge} ${isAtTop ? 'sm:origin-top-left' : 'sm:origin-bottom-left'}`,
-    above: 'sm:right-0 sm:bottom-full sm:mb-2 sm:origin-bottom-right',
-    over: 'sm:right-1 sm:top-10 sm:origin-top-right',
+    left: `right-full mr-2 ${edge} ${isAtTop ? 'origin-top-right' : 'origin-bottom-right'}`,
+    right: `left-full ml-2 ${edge} ${isAtTop ? 'origin-top-left' : 'origin-bottom-left'}`,
+    above: 'right-[var(--panel-right)] bottom-full mb-2 origin-bottom-right',
+    over: 'right-[var(--panel-right)] top-[var(--panel-top)] origin-top-right',
   };
   const action =
     'w-full h-9 px-2 flex items-center gap-2.5 rounded-lg text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors';
@@ -225,8 +226,8 @@ export const PlayerSettings: React.FC<{
             role="dialog"
             aria-label={text.playerSettings}
             tabIndex={-1}
-            style={{ '--top': `${top}px` } as React.CSSProperties}
-            className={`appear fixed max-sm:inset-x-4 max-sm:top-[var(--top)] max-sm:max-h-[calc(100dvh-var(--top)-0.5rem)] sm:max-h-[calc(100dvh-1rem)] overflow-y-auto custom-scrollbar sm:absolute z-50 sm:w-72 p-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none text-left text-l5 ${places[side ?? lastSide.current]}`}
+            style={{ '--panel-top': `${offset.top}px`, '--panel-right': `${offset.right}px` } as React.CSSProperties}
+            className={`appear absolute max-h-[calc(100dvh-1rem)] overflow-y-auto custom-scrollbar z-50 w-72 p-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl outline-none text-left text-l5 ${places[side ?? lastSide.current]}`}
           >
             <div
               role="group"
@@ -266,7 +267,7 @@ export const PlayerSettings: React.FC<{
                 </div>
               </div>
               {hasPicture && (
-                <div className={`${row} ${isBeside ? 'max-sm:hidden' : ''}`}>
+                <div className={row}>
                   <span className={name}>{text.captionPosition}</span>
                   <div className="flex-1 max-w-52">
                     <Segments
@@ -290,8 +291,8 @@ export const PlayerSettings: React.FC<{
                 />
               )}
             </div>
-            {/* In a narrow window the video has a place of its own and never covers the list. */}
-            <div className="max-sm:hidden" title={text.makeRoomHint}>
+            {/* In a very narrow window there is no room to leave. */}
+            <div className="max-[479px]:hidden" title={text.makeRoomHint}>
               <Switch label={text.makeRoom} checked={makesRoom} onChange={setMakesRoom} />
             </div>
             <div className="-mx-1 -mb-1 pt-1.5 border-t border-slate-200 dark:border-slate-700">

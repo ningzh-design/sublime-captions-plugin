@@ -70,8 +70,7 @@ export const PlayerControls: React.FC<{
   hasPicture: boolean;
   onFind: () => void;
   onAdd?: () => void;
-  addClassName?: string;
-}> = ({ hasPicture, onFind, onAdd, addClassName = '' }) => {
+}> = ({ hasPicture, onFind, onAdd }) => {
   const text = useText();
   // While the pointer rests on the controls, they stay: the user is about to press one of them.
   const keepControls = useVideo((state) => state.requestControlsLock);
@@ -108,7 +107,7 @@ export const PlayerControls: React.FC<{
               // The bar must not take the press for a jump to this place.
               onPointerDown={(event) => event.stopPropagation()}
               // A drop whose tip points at the dot. The room at both sides of the bar lets it follow to the ends.
-              className={`${addClassName} group/add absolute bottom-full -mb-0.5 left-[var(--at)] -translate-x-1/2 w-7 h-[34px] pt-1.5 flex justify-center text-white hover:text-slate-900 focus-visible:text-slate-900 transition-colors`}
+              className={`group/add absolute bottom-full -mb-0.5 left-[var(--at)] -translate-x-1/2 w-7 h-[34px] pt-1.5 flex justify-center text-white hover:text-slate-900 focus-visible:text-slate-900 transition-colors`}
             >
               <svg
                 aria-hidden="true"

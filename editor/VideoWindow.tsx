@@ -38,13 +38,13 @@ const VIDEO_NAME = /\.(mp4|m4v|mov|webm|mkv)$/i;
 const buttonClasses =
   'flex-shrink-0 p-1.5 rounded-full text-slate-300 hover:text-white hover:bg-white/15 transition-colors';
 
-/** Without a picture, or beside a small one: quiet words in the place of the caption, since adding a line is a side task. */
+/** Without a picture: quiet words in the place of the caption, since adding a line is a side task. */
 const addBelowClasses =
   'inline-flex items-center gap-1 pl-2 pr-3 py-1 rounded-full text-l4 text-slate-400 hover:text-white focus-visible:text-white hover:bg-white/10 focus-visible:bg-white/10 transition-colors';
 
 /** The bar at the top, laid over the picture. Its shade lets a press through to the picture. An open menu keeps it. */
 const floatingBar =
-  'sm:absolute sm:z-10 sm:inset-x-0 sm:top-0 sm:pb-6 sm:rounded-t-[24px] sm:bg-gradient-to-b sm:from-black/70 sm:to-transparent sm:pointer-events-none sm:[&>*]:pointer-events-auto sm:[&>button]:text-white sm:opacity-0 sm:group-hover/window:opacity-100 sm:group-has-[:focus-visible]/window:opacity-100 sm:has-[[aria-expanded=true]]:opacity-100 sm:transition-opacity';
+  'absolute z-10 inset-x-0 top-0 pb-6 rounded-t-[24px] bg-gradient-to-b from-black/70 to-transparent pointer-events-none [&>*]:pointer-events-auto [&>button]:text-white opacity-0 group-hover/window:opacity-100 group-has-[:focus-visible]/window:opacity-100 has-[[aria-expanded=true]]:opacity-100 transition-opacity';
 
 /** Opens the form for a new line at the picture the video stands at. The list shows the form. */
 function addLineHere() {
@@ -95,10 +95,7 @@ const grips: { x: -1 | 0 | 1; y: -1 | 0 | 1; className: string }[] = [
   { x: 1, y: 1, className: '-bottom-1 -right-1 w-4 h-4 cursor-nwse-resize' },
 ];
 
-/**
- * The video in a small window above the list. It can be moved, resized or sent out of the browser.
- * In a narrow window it would cover what the user decides on, so there it has a place of its own over the list.
- */
+/** The video in a small window above the list, however wide the page is. It can be moved, resized or sent out of the browser. */
 export const VideoWindow: React.FC<{ onFind: () => void }> = ({ onFind }) => {
   const media = usePlayer((state) => state.media);
   // A new file starts with a new element, so nothing of the old one is left.
@@ -153,7 +150,6 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
   const [chosen, setChosen] = useState(() => ({ wide: savedVideoWidth(false), upright: savedVideoWidth(true) }));
   const width = (aspect !== null && chosen[isUpright ? 'upright' : 'wide']) || widths.small;
   const isLarge = width > (widths.small + widths.large) / 2;
-  const isBeside = aspect !== null && !isLarge;
   const height = (aspect === null ? 52 : width / aspect) + FRAME_HEIGHT;
 
   // Enlarged, the video is what the user looks at, and it would leave too little of the list.
@@ -260,10 +256,7 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
           '--bottom': `max(${MARGIN}px, min(${corner.bottom}px, 100dvh - ${Math.round(height) + MARGIN}px))`,
         } as React.CSSProperties
       }
-      className={`max-sm:mx-4 max-sm:mb-2 max-sm:flex-shrink-0 sm:fixed sm:z-40 sm:w-[var(--width)] sm:right-[var(--right)] sm:bottom-[var(--bottom)] group/window rounded-[24px] max-sm:overflow-hidden bg-slate-900 text-white sm:shadow-2xl ring-1 ring-white/10 ${
-        // The picture on the left, the rest beside it.
-        isOpen && isBeside ? 'max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:grid-rows-[auto_auto_1fr]' : ''
-      }`}
+      className="fixed z-40 w-[var(--width)] right-[var(--right)] bottom-[var(--bottom)] group/window rounded-[24px] bg-slate-900 text-white shadow-2xl ring-1 ring-white/10"
     >
       {/* Over a picture, the name and the buttons show only while the window is pointed at or used, so nothing else covers it. */}
       <div className={`flex items-center gap-0.5 p-1 ${hasPicture ? floatingBar : ''}`}>
@@ -287,18 +280,13 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
             event.preventDefault();
             move(...step);
           }}
-          className={`max-sm:hidden flex-1 min-w-0 px-2 py-1.5 rounded-full text-left text-l4 text-slate-300 ${hasPicture ? 'sm:text-white' : ''} truncate cursor-move touch-none select-none`}
+          className={`flex-1 min-w-0 px-2 py-1.5 rounded-full text-left text-l4 ${hasPicture ? 'text-white' : 'text-slate-300'} truncate cursor-move touch-none select-none`}
         >
           <FileName name={name} />
         </button>
-        {/* Beside the picture there is no room for a name; the button in the toolbar has it. */}
-        <p className="sm:hidden flex-1 min-w-0 px-2 py-1.5 text-l4 text-slate-300 truncate">
-          {!isBeside && <FileName name={name} />}
-        </p>
         <PlayerSettings
           windowRef={windowRef}
           hasPicture={aspect !== null}
-          isBeside={isBeside}
           onFloat={aspect !== null && document.pictureInPictureEnabled ? floatAboveApps : undefined}
           className={buttonClasses}
         />
@@ -318,7 +306,7 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
 
       <PlayerFrame
         // The picture begins the window and takes its upper corners. With nothing below it, also the lower ones.
-        className={`group/picture relative [&:fullscreen]:flex [&:fullscreen]:items-center ${hasPicture ? `sm:overflow-hidden [&:fullscreen]:rounded-none ${isOnPicture && !problem ? 'sm:rounded-[24px]' : 'sm:rounded-t-[24px]'}` : ''} ${isBeside ? 'max-sm:col-start-1 max-sm:row-start-1 max-sm:row-span-3' : ''}`}
+        className={`group/picture relative [&:fullscreen]:flex [&:fullscreen]:items-center ${hasPicture ? `overflow-hidden [&:fullscreen]:rounded-none ${isOnPicture && !problem ? 'rounded-[24px]' : 'rounded-t-[24px]'}` : ''}`}
       >
         <Video
           ref={videoRef}
@@ -328,13 +316,13 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
           onLoadedMetadata={(event) => readMetadata(event.currentTarget)}
           onError={() => setProblem('unplayable')}
           style={{ aspectRatio: aspect ?? undefined }}
-          className={`block w-full bg-black max-sm:max-h-[34dvh] group-[:fullscreen]/picture:!w-full group-[:fullscreen]/picture:!h-full group-[:fullscreen]/picture:!max-w-none group-[:fullscreen]/picture:!max-h-none ${isBeside ? 'max-sm:w-auto max-sm:h-28 max-sm:max-w-[55vw]' : ''} ${hasPicture ? '' : 'hidden'}`}
+          className={`block w-full bg-black group-[:fullscreen]/picture:!w-full group-[:fullscreen]/picture:!h-full group-[:fullscreen]/picture:!max-w-none group-[:fullscreen]/picture:!max-h-none ${hasPicture ? '' : 'hidden'}`}
         />
         {hasPicture && caption && (
           <p
             style={captionStyle.css}
             // The controls take up the lower edge while they show. The full screen has no room below the picture.
-            className={`player-caption ${isOnPicture ? (isBeside ? 'max-sm:hidden group-[:fullscreen]/picture:!block' : '') : 'hidden group-[:fullscreen]/picture:block'} absolute inset-x-2 pointer-events-none text-center font-medium whitespace-pre-line break-words [text-shadow:0_0_2px_#000,0_0_4px_#000,0_1px_6px_#000] transition-[bottom] motion-reduce:transition-none ${
+            className={`player-caption ${isOnPicture ? '' : 'hidden group-[:fullscreen]/picture:block'} absolute inset-x-2 pointer-events-none text-center font-medium whitespace-pre-line break-words [text-shadow:0_0_2px_#000,0_0_4px_#000,0_1px_6px_#000] transition-[bottom] motion-reduce:transition-none ${
               captionStyle.position === 'top'
                 ? 'top-2'
                 : 'bottom-3 group-has-[.player-controls[data-visible]]/picture:bottom-16'
@@ -348,8 +336,6 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
             hasPicture={hasPicture}
             onFind={onFind}
             onAdd={hasPicture && canAdd ? addLineHere : undefined}
-            // A small picture in a narrow window has words beside it instead.
-            addClassName={isBeside ? 'max-sm:hidden' : ''}
           />
         )}
       </PlayerFrame>
@@ -366,27 +352,25 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
           </button>
         </div>
       )}
-      {/* Below the picture, the controls never cover it. A small one in a narrow window has no room for it. */}
-      {(!isOnPicture || isBeside) &&
+      {/* Below the picture, the controls never cover it. */}
+      {!isOnPicture &&
         (canAdd ? (
           // As high as an empty caption, so the window keeps its size.
           <div
             style={{ fontSize: captionStyle.css.fontSize, lineHeight: captionStyle.css.lineHeight }}
-            className={`${isOnPicture ? 'sm:hidden' : ''} ${captionRoom} flex items-center justify-center px-3 py-2`}
+            className={`${captionRoom} flex items-center justify-center px-3 py-2`}
           >
-            <button
-              type="button"
-              onClick={addLineHere}
-              className={`${hasPicture ? 'sm:hidden' : ''} ${addBelowClasses}`}
-            >
-              <PlusIcon className="w-3.5 h-3.5" />
-              {text.addHere}
-            </button>
+            {!hasPicture && (
+              <button type="button" onClick={addLineHere} className={addBelowClasses}>
+                <PlusIcon className="w-3.5 h-3.5" />
+                {text.addHere}
+              </button>
+            )}
           </div>
         ) : (
           <p
             style={captionStyle.css}
-            className={`${isOnPicture ? 'sm:hidden' : ''} ${captionRoom} max-h-24 overflow-y-auto px-3 py-2 text-center font-medium whitespace-pre-line break-words`}
+            className={`${captionRoom} max-h-24 overflow-y-auto px-3 py-2 text-center font-medium whitespace-pre-line break-words`}
           >
             {caption}
           </p>
@@ -399,7 +383,7 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
               key={`${x} ${y}`}
               aria-hidden="true"
               {...gripHandlers(x, y)}
-              className={`max-sm:hidden absolute z-20 touch-none ${className}`}
+              className={`absolute z-20 touch-none ${className}`}
             />
           ))}
           <button
@@ -414,7 +398,7 @@ const Window: React.FC<{ src: string; name: string; onFind: () => void }> = ({ s
               // As if the key moved this corner.
               keepWidth(fit(width - step[0] - step[1], -1, -1, measure()));
             }}
-            className="max-sm:hidden absolute z-20 -top-1 -left-1 w-5 h-5 rounded-tl-[24px] cursor-nwse-resize touch-none"
+            className="absolute z-20 -top-1 -left-1 w-5 h-5 rounded-tl-[24px] cursor-nwse-resize touch-none"
           />
         </>
       )}
