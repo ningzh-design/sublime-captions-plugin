@@ -74,7 +74,7 @@ Restart Gemini CLI and ask in the same way, or open the editor with `/captions`.
 
 ### Supported clients
 
-Early version (0.3).
+Early version (0.4).
 
 | AI client | State |
 | --- | --- |
