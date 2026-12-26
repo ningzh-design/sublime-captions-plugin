@@ -11,6 +11,11 @@ This plugin is made specifically for proofreading subtitles while you edit long 
 
 The subtitles of an interview, podcast, course or livestream often run to a thousand lines or more, and speech recognition mishears words, misspells names and leaves the filler words in. With this plugin, the AI client you already use (Claude Code, Codex or Gemini CLI) proofreads the whole file in batches, then opens an editor where you compare it line by line. Changes are marked, and you can play the lines the AI was unsure of with the video.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/editor-en-dark.webp">
+  <img src="docs/images/editor-en-light.webp" alt="The editor after proofreading: original lines on the left, corrected lines on the right with the changes underlined, and one line that needs review with a choice of readings">
+</picture>
+
 - Your own AI client does the proofreading. The plugin calls no other model and needs no extra API key.
 - It works with SRT, VTT, ASS and SSA. The AI never touches the times of the lines, and the original file is never overwritten.
 - It can also translate subtitles and make bilingual ones.
@@ -97,6 +102,11 @@ Early version (0.3).
 - Select some lines to have only those proofread or translated again with the arrow at the top right, or to go back to the original in all of them, which you can take back. For special wishes, call them "the selected lines" in the chat.
 
 ### Listening against the video
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/video-en-dark.webp">
+  <img src="docs/images/video-en-light.webp" alt="The line that needs review plays in a small video window at the bottom right of the editor">
+</picture>
 
 - Plays any line with sound and picture in a small window that you can move and resize, or float above other apps in browsers that support it.
 - When you hear something wrong, the button beside the time of the video pauses it and takes you to that line in the list.

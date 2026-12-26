@@ -11,6 +11,11 @@
 
 访谈、播客、课程和直播回放的字幕常有上千行，语音识别会听错词、写错人名，还会留下一堆语气词。装上插件后，你正在用的 AI 客户端（Claude Code、Codex 或 Gemini CLI）会分批校对整份字幕，再打开编辑器让你逐行对照。改过的地方都有标记，AI 拿不准的句子可以对着视频听。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/editor-zh-dark.webp">
+  <img src="docs/images/editor-zh-light.webp" alt="校对完成后的编辑器：左边是原文，右边是改好的字幕，改动处有下划线，一行待确认的字幕列出了可选的写法">
+</picture>
+
 - 校对由你自己的 AI 客户端完成，不调用别的模型，也不用另外准备 API key。
 - 支持 SRT、VTT、ASS 和 SSA。AI 不会改动字幕的时间，原文件不会被覆盖。
 - 也能翻译字幕、制作双语字幕。
@@ -97,6 +102,11 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 - 选中几行后，可以用右上角的箭头只让 AI 重新校对或翻译这几行，或把它们一起还原为原文，还原后也能恢复。有特别的要求时，在对话里用“选中的行”来指它们。
 
 ### 对着视频听
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/video-zh-dark.webp">
+  <img src="docs/images/video-zh-light.webp" alt="待确认的一行正在编辑器右下角的小视频窗里播放">
+</picture>
 
 - 点某一行就播放那一句。视频在悬浮窗里，可以移动、缩放，在支持的浏览器里还能浮在其他应用上面。
 - 听到有问题的地方，点视频时间旁的定位按钮，列表就会跳到这一句，视频同时暂停。
