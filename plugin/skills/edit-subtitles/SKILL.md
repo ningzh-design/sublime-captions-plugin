@@ -17,7 +17,7 @@ Read when needed:
 ## Workflow
 
 1. **Open.** Call `open_subtitles` with the absolute path.
-   - `resumedUnsavedWork`: tell the user and continue from it. Use `fresh` only if they want to discard it.
+   - `resumedUnsavedWork`: with `resumedHelp`, the file has results or edits from earlier. Unless the user already said to go on, or that work is from this conversation, ask first: go on with it, or start over with `fresh`, which deletes it.
    - `carriedOver`: the file was exported again, and lines with the same text kept their earlier result. Say how many were kept and how many are left. If the user wants the work finished, `start_run` with the same mode does only those that are left. Put the wording in `lost` into new lines only where it clearly belongs.
    - A new export under another name: pass the subtitles worked on before as `work_from`.
    - `videoCandidates`: ask which one is the finished video these subtitles belong to, naming the ones whose length fits first, then call `link_video`. Go on without a video if the user does not care. If the `length` does not fit, tell them before they review.

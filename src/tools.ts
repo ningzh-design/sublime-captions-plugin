@@ -5,7 +5,7 @@ import { currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import { rulesFor } from './rules';
 import { openInBrowser } from './browser';
-import { CHANGE_KINDS, changeOf, countChanges, type ReviewCue } from './changes';
+import { CHANGE_KINDS, changeOf, countChanges, isFresh, type ReviewCue } from './changes';
 import { lastEnd } from './length';
 import { BUILT_IN_QUERY, type RunOptions } from './messages';
 import type { Carried } from './carry';
@@ -134,6 +134,9 @@ const describeFrame = ({ width, height, rate, isKnown }: SavedFrame) => ({
 const GLOSSARY_HELP =
   'glossary has names and terms kept from earlier files; they are in the terms of this file already. If another one in otherGlossaries clearly belongs to these subtitles (the same speaker or series), take it into use with the glossary tool and say so in a few words; otherwise do not mention them.';
 
+const RESUMED_HELP =
+  'The file has results or edits from earlier, and they are shown. Unless the user has already said to go on with them, or they are from this conversation, ask before anything else, also before you open the editor: go on with the earlier work, or start over (open_subtitles with fresh). Say that starting over deletes the earlier results and edits.';
+
 const CARRIED_HELP =
   'The file is a new export of subtitles that were worked on before. lines keep their earlier result, with the times of the new file; left have new or different text and wait for a run. ' +
   'Tell the user both numbers. start_run with the same mode as before does only those that are left; start it if they already asked for that. ' +
@@ -170,7 +173,7 @@ type AiSession = Omit<
   'changeTimes' | 'keepTimes' | 'addLine' | 'changeLine' | 'removeLine' | 'applyPatch'
 >;
 type WithAiSession<T> = Omit<T, 'session'> & { session: AiSession };
-export type AiStudio = Omit<Studio, 'changeTimes' | 'editAdded' | 'patch' | 'open' | 'openFile'> & {
+export type AiStudio = Omit<Studio, 'changeTimes' | 'editAdded' | 'patch' | 'settleEarlier' | 'open' | 'openFile'> & {
   readonly open: WithAiSession<Studio['open']>;
   openFile(...input: Parameters<Studio['openFile']>): Promise<WithAiSession<Awaited<ReturnType<Studio['openFile']>>>>;
 };
@@ -297,6 +300,7 @@ export function createMcpServer(
         lines: cues.length,
         characters: cues.reduce((sum, cue) => sum + cue.source.length, 0),
         resumedUnsavedWork: resumed,
+        ...(resumed && !cues.every(isFresh) && { resumedHelp: RESUMED_HELP }),
         ...(carried && describeCarried(carried)),
         ...(keptTimes > 0 && {
           keptTimes: `${keptTimes} lines keep the times the user changed. Say so: only the user can take them back, in the editor.`,

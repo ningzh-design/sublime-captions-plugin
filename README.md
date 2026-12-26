@@ -154,7 +154,7 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 
 - Start, stop and continue from either one. They share the same settings.
 - Use the editor in the browser pane of the Claude desktop app or in your default browser, and switch even during a run.
-- Unsaved edits are kept and restored the next time you open the file.
+- Unsaved edits are kept. The next time you open the file, you can continue with them or start over.
 - The editor comes in English, Simplified Chinese, Traditional Chinese and French, with light and dark themes.
 
 If your client cannot be woken by a background command, write "continue" in the chat after you press Start in the editor.

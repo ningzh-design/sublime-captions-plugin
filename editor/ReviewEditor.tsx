@@ -178,6 +178,7 @@ export const ReviewEditor: React.FC = () => {
   const session = useConnection((state) => state.session);
   const openError = useConnection((state) => state.openError);
   const carried = useConnection((state) => state.carried);
+  const asksEarlier = useConnection((state) => state.asksEarlier);
   /** What another browser showed, when the editor has just moved here. */
   const [restored] = useState(arrivingView);
   const [filter, setFilter] = useState<Filter>((restored?.filter as Filter) ?? 'all');
@@ -221,7 +222,8 @@ export const ReviewEditor: React.FC = () => {
     if (openError) setNotice({ kind: 'error', message: text.openFailed.replace('{error}', openError) });
   }, [openError, text]);
   useEffect(() => {
-    if (!carried) return;
+    // Not before the user has decided to go on with that work.
+    if (!carried || asksEarlier) return;
     const { lines, left, lost } = carried;
     const named = lost.slice(0, MAX_NAMED_LINES).map(({ label, text: line }) => `#${label} ${line}`);
     const message = [
@@ -237,7 +239,7 @@ export const ReviewEditor: React.FC = () => {
     ].join(' ');
     setNotice({ kind: 'note', message });
     useConnection.setState({ carried: null });
-  }, [carried, text]);
+  }, [carried, asksEarlier, text]);
 
   const counts = useMemo(() => countChanges(cues), [cues]);
   const { changedCount, undoneCount } = useMemo(() => {

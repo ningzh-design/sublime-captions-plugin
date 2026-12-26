@@ -46,6 +46,63 @@ describe('opening a file in the editor', () => {
     await expect(studio.openFromEditor('../a.srt')).rejects.toThrow();
   });
 
+  it('asks whether to go on with earlier work, and starts over only when told to', async () => {
+    const { studio } = await setUp();
+    const { source } = studio.open;
+    const asked = () => {
+      let last: boolean | undefined;
+      const listen = (message: ServerMessage) => {
+        if (message.type === 'session' || message.type === 'activity') last = message.activity.asksEarlier;
+      };
+      studio.connect('tab', listen)();
+      return last;
+    };
+    await studio.openFromEditor('a.srt');
+    expect(asked()).toBe(false);
+
+    studio.edit([{ id: 1, text: 'mine' }]);
+    const { start, end } = studio.open.session.data.cues[0];
+    studio.changeTimes(studio.open.id, { id: 1, start, end: end.replace(/\d$/, '5') });
+    // The AI client asks in the chat itself.
+    await studio.openFile(source, false);
+    expect(asked()).toBe(false);
+
+    await studio.openFromEditor('a.srt');
+    expect(asked()).toBe(true);
+    await studio.settleEarlier(studio.open.id, 'keep');
+    expect(asked()).toBe(false);
+    expect(currentText(studio.open.session.data.cues[0])).toBe('mine');
+    // A second answer, from another tab, does not throw the work away.
+    await studio.settleEarlier(studio.open.id, 'restart');
+    expect(currentText(studio.open.session.data.cues[0])).toBe('mine');
+
+    await studio.openFromEditor('a.srt');
+    await expect(studio.settleEarlier('other', 'restart')).rejects.toThrow();
+    await studio.settleEarlier(studio.open.id, 'restart');
+    expect(asked()).toBe(false);
+    expect(studio.open.session.data.cues[0]).toMatchObject({ source: 'a', start, end });
+    expect(studio.open.session.changedCount).toBe(0);
+    await studio.openFromEditor('a.srt');
+    expect(asked()).toBe(false);
+  });
+
+  it('starts over without the work on an earlier export, and takes work in the chat as going on', async () => {
+    const { studio } = await setUp();
+    const encode = (text: string) => new TextEncoder().encode(text);
+    await studio.openFromEditor('talk.srt', encode(srt('talk')));
+    studio.edit([{ id: 1, text: 'TALK' }]);
+    await studio.openFromEditor('talk.srt', encode(srt('talk') + '\n'));
+    expect(studio.open).toMatchObject({ asksEarlier: true, carried: { lines: 1 } });
+    studio.takeOver();
+    studio.startRun({ processingMode: 'optimize' });
+    expect(studio.open.asksEarlier).toBe(false);
+
+    await studio.openFromEditor('talk.srt', encode(srt('talk') + '\n\n'));
+    await studio.settleEarlier(studio.open.id, 'restart');
+    expect(studio.open.carried).toBeUndefined();
+    expect(studio.open.session.changedCount).toBe(0);
+  });
+
   it('keeps the AI client’s old work out of the new file and does not wake it', async () => {
     const { inbox, studio } = await setUp();
     studio.startRun({ processingMode: 'optimize' });

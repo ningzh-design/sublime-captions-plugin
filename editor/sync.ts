@@ -8,6 +8,7 @@ import type { Look } from '../src/look';
 import { BUILT_IN_QUERY, placeOf } from '../src/messages';
 import type {
   Activity,
+  EarlierChoice,
   MediaChoice,
   MediaInfo,
   Move,
@@ -58,6 +59,8 @@ interface ConnectionState {
   stopped: ReadonlySet<number>;
   resuming: Activity['resuming'];
   canAsk: boolean;
+  /** The open file came with earlier work, and the user has not said yet whether to go on with it. */
+  asksEarlier: boolean;
   /** False once the editor has moved to another browser. */
   isActive: boolean;
   /** A move that has not arrived yet. */
@@ -76,6 +79,7 @@ export const useConnection = create<ConnectionState>()(() => ({
   stopped: new Set(),
   resuming: null,
   canAsk: false,
+  asksEarlier: false,
   isActive: true,
   moving: null,
 }));
@@ -154,7 +158,7 @@ function receiveMedia(media: MediaInfo | null) {
 
 let quietTimer: ReturnType<typeof setTimeout> | undefined;
 
-function receiveActivity({ lineIds, quietMs, stoppedIds, resuming, canAsk }: Activity) {
+function receiveActivity({ lineIds, quietMs, stoppedIds, resuming, canAsk, asksEarlier = false }: Activity) {
   clearTimeout(quietTimer);
   const left = QUIET_MS - quietMs;
   useConnection.setState({
@@ -163,6 +167,7 @@ function receiveActivity({ lineIds, quietMs, stoppedIds, resuming, canAsk }: Act
     stopped: new Set(stoppedIds),
     resuming,
     canAsk,
+    asksEarlier,
   });
   if (left > 0) quietTimer = setTimeout(() => useConnection.setState({ isPaused: true }), left);
 }
@@ -292,6 +297,8 @@ function receive(message: ServerMessage) {
           })
         : [];
       sessionId = message.session;
+      // What was carried over to the previous file, or thrown away since, is not to be told here.
+      useConnection.setState({ carried: null });
       setMedia(null);
       syncedMedia = undefined;
       const { cues } = message.data;
@@ -512,6 +519,9 @@ export async function openSubtitles(file: File): Promise<boolean> {
     return false;
   }
 }
+
+/** Goes on with the earlier work on the open file, or throws it away. The server tells every tab. */
+export const settleEarlier = (choice: EarlierChoice) => post('/api/earlier', { choice });
 
 export async function fetchVideos(): Promise<MediaChoice[]> {
   const response = await fetch('/api/media/choices');

@@ -36704,7 +36704,8 @@ var Studio = class {
       quietMs: Date.now() - this.activeAt,
       stoppedIds,
       resuming: this.resuming,
-      canAsk: (this.chatForm?.isAvailable() ?? false) || this.inbox.isWatched
+      canAsk: (this.chatForm?.isAvailable() ?? false) || this.inbox.isWatched,
+      asksEarlier: this.current?.asksEarlier ?? false
     };
   }
   /** Compares what would be written, so a change that was taken back counts as saved again. */
@@ -36734,7 +36735,7 @@ var Studio = class {
     const { file: file2, bytes } = await readSubtitle(input2);
     const draft = new Draft(this.drafts, file2, bytes, this.identityOf(file2));
     await this.flushDraft();
-    const thrownAway = fresh ? await draft.load() : void 0;
+    const thrownAway = fresh && !isFromEditor ? await draft.load() : void 0;
     if (fresh) await draft.discard();
     const restored = await draft.load();
     let session = new CaptionSession(import_node_path8.default.basename(file2), bytes, restored);
@@ -36758,6 +36759,7 @@ var Studio = class {
     this.current = {
       id: (0, import_node_crypto4.randomUUID)(),
       source: file2,
+      original: previous?.original,
       outputDirectory: this.isImported(file2) ? downloadsFolder() : import_node_path8.default.dirname(file2),
       session,
       draft,
@@ -36765,6 +36767,7 @@ var Studio = class {
       backups: /* @__PURE__ */ new Set(),
       glossary: glossary ? glossary.name : void 0,
       carried,
+      asksEarlier: isFromEditor && !session.data.cues.every(isFresh),
       media
     };
     this.closeForm();
@@ -36884,6 +36887,7 @@ var Studio = class {
     const before = session.data.cues;
     const result = session.startRun(this.withPanel(request));
     this.closeForm();
+    this.earlierSettled();
     this.handover = "none";
     this.isStarting = false;
     this.changed(before);
@@ -36920,6 +36924,7 @@ var Studio = class {
   continueRun(notes) {
     if (this.resuming || this.waitingStart) this.takeOver();
     this.requireTakenOver();
+    this.earlierSettled();
     this.handover = "none";
     const { id, session } = this.open;
     const waiting = this.waitingStart;
@@ -36957,6 +36962,7 @@ var Studio = class {
     const { session } = this.open;
     const before = session.data.cues;
     session.edit(edits);
+    this.earlierSettled();
     this.handover = "none";
     this.changed(before);
   }
@@ -37207,6 +37213,19 @@ var Studio = class {
     if (!beside && !bytes) throw new UserError("fileGone", `${name} is no longer there.`);
     const file2 = beside ?? await importSubtitle(this.imports, name, bytes);
     await this.openFile(file2, false, true);
+  }
+  /** The user goes on with the earlier work on a file they opened, or starts over from the file as it is. */
+  async settleEarlier(sessionId, choice) {
+    const { id, source, asksEarlier } = this.open;
+    if (sessionId !== id) throw new UserError("otherFile", "Another file has been opened.");
+    if (!asksEarlier) return;
+    if (choice === "restart") await this.openFile(source, true, true);
+    else this.earlierSettled();
+  }
+  earlierSettled() {
+    if (!this.current?.asksEarlier) return;
+    this.current.asksEarlier = false;
+    this.tellActivity();
   }
   async mediaChoices() {
     const { source, original = source, session, media } = this.open;
@@ -45586,6 +45605,7 @@ var describeFrame = ({ width, height, rate, isKnown }) => ({
   }
 });
 var GLOSSARY_HELP = "glossary has names and terms kept from earlier files; they are in the terms of this file already. If another one in otherGlossaries clearly belongs to these subtitles (the same speaker or series), take it into use with the glossary tool and say so in a few words; otherwise do not mention them.";
+var RESUMED_HELP = "The file has results or edits from earlier, and they are shown. Unless the user has already said to go on with them, or they are from this conversation, ask before anything else, also before you open the editor: go on with the earlier work, or start over (open_subtitles with fresh). Say that starting over deletes the earlier results and edits.";
 var CARRIED_HELP = "The file is a new export of subtitles that were worked on before. lines keep their earlier result, with the times of the new file; left have new or different text and wait for a run. Tell the user both numbers. start_run with the same mode as before does only those that are left; start it if they already asked for that. lost is what the user had written in lines the new file does not have: name them, and put the wording into the new lines with edit_lines where it clearly belongs. fresh starts without the earlier work.";
 var MAX_LOST = 50;
 var describeCarried = ({ lines, left, lost }) => ({
@@ -45705,6 +45725,7 @@ function createMcpServer(studio2, editorUrl2, watchCommand2, version2) {
         lines: cues.length,
         characters: cues.reduce((sum, cue) => sum + cue.source.length, 0),
         resumedUnsavedWork: resumed,
+        ...resumed && !cues.every(isFresh) && { resumedHelp: RESUMED_HELP },
         ...carried && describeCarried(carried),
         ...keptTimes > 0 && {
           keptTimes: `${keptTimes} lines keep the times the user changed. Say so: only the user can take them back, in the editor.`
@@ -46325,6 +46346,11 @@ async function startWebServer(studio2, editorDirectory, addressFile, isCurrent2)
           String(name),
           content2 === void 0 ? void 0 : new Uint8Array(Buffer.from(content2, "base64"))
         );
+        return json2(response, 200, {});
+      }
+      case "POST /api/earlier": {
+        const { choice } = external_exports.object({ choice: external_exports.enum(["keep", "restart"]) }).parse(await readJson(request));
+        await studio2.settleEarlier(url2.searchParams.get("session") ?? "", choice);
         return json2(response, 200, {});
       }
       case "POST /api/run": {

@@ -24,13 +24,14 @@ import { canHaveGlossary, Glossaries, linesOf, type Glossary, type GlossaryChang
 import { DEFAULT_FRAME, type VideoFrame } from './handoff';
 import type { Inbox } from './inbox';
 import { UserError } from './errors';
-import { hasNoResult, type Times } from './changes';
+import { hasNoResult, isFresh, type Times } from './changes';
 import { LookFile, type Look } from './look';
 import { compareLength, lastEnd } from './length';
 import { describeFile, findPlaces, locate } from './locate';
 import { checkMedia, linkMedia, listMedia, mediaBeside, mediaDuration, videoFrame } from './media';
 import type {
   Activity,
+  EarlierChoice,
   MediaChoice,
   MediaInfo,
   Move,
@@ -84,6 +85,8 @@ interface OpenFile {
   glossary?: string;
   /** Set when the work came from an earlier export. */
   carried?: Carried;
+  /** The user opened the file in the editor and is asked whether to go on with the earlier work or to start over. */
+  asksEarlier: boolean;
   /** The last save of the current text in the format of the file, with the lines as they were then. */
   saved?: { path: string; cues: Cue[] };
 }
@@ -193,6 +196,7 @@ export class Studio {
       stoppedIds,
       resuming: this.resuming,
       canAsk: (this.chatForm?.isAvailable() ?? false) || this.inbox.isWatched,
+      asksEarlier: this.current?.asksEarlier ?? false,
     };
   }
 
@@ -228,8 +232,8 @@ export class Studio {
     const { file, bytes } = await readSubtitle(input);
     const draft = new Draft(this.drafts, file, bytes, this.identityOf(file));
     await this.flushDraft();
-    // Only the AI client starts afresh, and times the user changed are not for it to throw away.
-    const thrownAway = fresh ? await draft.load() : undefined;
+    // Times the user changed are not for the AI client to throw away. The user can, and is told so before.
+    const thrownAway = fresh && !isFromEditor ? await draft.load() : undefined;
     // Otherwise the discarded work would be back the next time the file is opened.
     if (fresh) await draft.discard();
     const restored = await draft.load();
@@ -261,6 +265,7 @@ export class Studio {
     this.current = {
       id: randomUUID(),
       source: file,
+      original: previous?.original,
       outputDirectory: this.isImported(file) ? downloadsFolder() : path.dirname(file),
       session,
       draft,
@@ -268,6 +273,7 @@ export class Studio {
       backups: new Set(),
       glossary: glossary ? glossary.name : undefined,
       carried,
+      asksEarlier: isFromEditor && !session.data.cues.every(isFresh),
       media,
     };
     this.closeForm();
@@ -407,6 +413,7 @@ export class Studio {
     const before = session.data.cues;
     const result = session.startRun(this.withPanel(request));
     this.closeForm();
+    this.earlierSettled();
     this.handover = 'none';
     this.isStarting = false;
     this.changed(before);
@@ -449,6 +456,7 @@ export class Studio {
     // Whoever takes these lines knows about the file.
     if (this.resuming || this.waitingStart) this.takeOver();
     this.requireTakenOver();
+    this.earlierSettled();
     this.handover = 'none';
     const { id, session } = this.open;
     // The AI client asked for the names and wishes that the form in the chat could not.
@@ -492,6 +500,7 @@ export class Studio {
     const { session } = this.open;
     const before = session.data.cues;
     session.edit(edits);
+    this.earlierSettled();
     this.handover = 'none';
     this.changed(before);
   }
@@ -798,6 +807,22 @@ export class Studio {
     if (!beside && !bytes) throw new UserError('fileGone', `${name} is no longer there.`);
     const file = beside ?? (await importSubtitle(this.imports, name, bytes!));
     await this.openFile(file, false, true);
+  }
+
+  /** The user goes on with the earlier work on a file they opened, or starts over from the file as it is. */
+  async settleEarlier(sessionId: string, choice: EarlierChoice) {
+    const { id, source, asksEarlier } = this.open;
+    if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
+    // Settled in another tab or in the chat by now: work done since then is not to be thrown away.
+    if (!asksEarlier) return;
+    if (choice === 'restart') await this.openFile(source, true, true);
+    else this.earlierSettled();
+  }
+
+  private earlierSettled() {
+    if (!this.current?.asksEarlier) return;
+    this.current.asksEarlier = false;
+    this.tellActivity();
   }
 
   async mediaChoices(): Promise<MediaChoice[]> {

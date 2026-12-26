@@ -10,7 +10,7 @@ If you cannot, or the user declines the command, do not ask again: tell them onc
 
 ## What to do
 
-- **The user wants to pick the file themselves.** Call `open_editor` without opening a file. Opening a file does not wake you, and there is nothing to ask: the choices are in the editor.
+- **The user wants to pick the file themselves.** Call `open_editor` without opening a file. Opening a file does not wake you, and there is nothing to ask: the choices are in the editor. If the file has earlier work, the editor asks the user whether to continue or start over.
 - **Start was pressed.** Call `continue_run`, then run `watch` again (not before: it would end at once), and work through all batches. Do not ask about the task or settings, and do not call `start_run`. At the end, sum up as in step 5 of the workflow.
 - **The user wants only the lines they selected.** The same, but only these lines are handed out, also when they have a result or were edited. One short sentence when they are done is enough.
 - **Continue was pressed (`continueAsked`).** The same. It hands out the lines that are left, with the same settings. If the user has asked for something else in the chat since, do that instead.

@@ -76,6 +76,8 @@ export interface Activity {
   resuming: 'told' | 'unheard' | null;
   /** The user can be asked in the chat: in a form of the AI client, or by the AI itself. */
   canAsk: boolean;
+  /** The user opened a file with earlier work on it, and has not said whether to go on with that or to start over. */
+  asksEarlier?: boolean;
 }
 
 /** A form for the chat, in the language of the editor. */
@@ -144,6 +146,9 @@ export type RunOptions = Pick<
   | 'uiLanguage'
   | 'translationStyleLevel'
 >;
+
+/** What becomes of earlier work on a file the user opened: go on with it, or start over from the file. */
+export type EarlierChoice = 'keep' | 'restart';
 
 /** What the user can do with a run in the editor. */
 export type RunControl = 'stop' | 'continue';

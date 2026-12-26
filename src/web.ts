@@ -230,6 +230,11 @@ export async function startWebServer(
         );
         return json(response, 200, {});
       }
+      case 'POST /api/earlier': {
+        const { choice } = z.object({ choice: z.enum(['keep', 'restart']) }).parse(await readJson(request));
+        await studio.settleEarlier(url.searchParams.get('session') ?? '', choice);
+        return json(response, 200, {});
+      }
       case 'POST /api/run': {
         const { action } = await readJson<{ action: RunControl }>(request);
         studio.controlRun(url.searchParams.get('session') ?? '', action);
