@@ -1,6 +1,6 @@
 {
   "name": "sublime-captions",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Proofread, translate and edit SRT, VTT and ASS subtitles with your AI client, side by side in a browser editor.",
   "author": {
     "name": "Ning Zhang"
