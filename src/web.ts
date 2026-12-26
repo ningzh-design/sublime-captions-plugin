@@ -242,6 +242,11 @@ export async function startWebServer(
         const options = startRequest.parse(await readJson(request));
         return json(response, 200, studio.startFromEditor(url.searchParams.get('session') ?? '', options));
       }
+      case 'POST /api/task': {
+        const { mode } = z.object({ mode: z.enum(['optimize', 'translate']) }).parse(await readJson(request));
+        studio.switchTask(url.searchParams.get('session') ?? '', mode);
+        return json(response, 200, {});
+      }
       case 'POST /api/ask': {
         const { options, form } = askRequest.parse(await readJson(request));
         // The answer takes as long as the user does, and browsers give up on a response that does not begin.

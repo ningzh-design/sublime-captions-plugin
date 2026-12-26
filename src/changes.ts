@@ -1,5 +1,5 @@
 import type { Cue } from '../domain/subtitle/model';
-import { currentText, editCue, isPostTranslationProofread, restoreCue, switchMode } from '../domain/subtitle/cueOps';
+import { baseText, beginTask, currentText, editCue, restoreCue } from '../domain/subtitle/cueOps';
 
 /** Why the AI wants the user to decide on a line. */
 export interface Check {
@@ -370,12 +370,15 @@ export function readingSpeed(cue: Cue): { speed: number; maxSpeed: number } | nu
   return { speed: Math.max(maxSpeed + 1, Math.round(text.length / duration)), maxSpeed };
 }
 
-/** What the current stage started from: the file, or the translation when a translation is proofread. */
-const baseOf = (cue: Cue) => (isPostTranslationProofread(cue) ? cue.revision.input : cue.source);
+/**
+ * The user added the line, and it has no original to compare it with. It has one, like any other line, once the task was
+ * switched.
+ */
+export const isWithoutOriginal = (cue: ReviewCue): boolean => cue.added !== undefined && cue.base === undefined;
 
 function describe(cue: ReviewCue): Change {
   const { mode, generated, edited } = cue.revision;
-  const base = baseOf(cue);
+  const base = baseText(cue);
   const text = currentText(cue);
   const reverted = !cue.deleted && text === base && generated !== undefined && generated !== base;
   const change = { base, segments: [], undone: [], reverted };
@@ -384,7 +387,7 @@ function describe(cue: ReviewCue): Change {
 
   if (cue.deleted) return { ...change, ...only('deleted') };
   // It has no original to compare with, so its text is all there is to say.
-  if (cue.added) return { ...change, ...only('added') };
+  if (isWithoutOriginal(cue)) return { ...change, ...only('added') };
   const isManual = edited !== undefined && edited !== generated && edited !== base;
   // Any decision by the user, including undoing the change, settles the question.
   const needsCheck = cue.check && !cue.check.done && edited === undefined;
@@ -430,7 +433,7 @@ export function countChanges(cues: Cue[]): Partial<Record<ChangeKind, number>> {
 
 /** Goes back to the text before the AI's change. A deleted line comes back. */
 export const revertCue = (cue: ReviewCue): ReviewCue =>
-  cue.deleted ? { ...cue, deleted: false } : cue.added ? cue : editCue(cue, changeOf(cue).base);
+  cue.deleted ? { ...cue, deleted: false } : isWithoutOriginal(cue) ? cue : editCue(cue, changeOf(cue).base);
 
 /** Applies the AI's text again, dropping what replaced it. */
 export const reapplyCue = restoreCue;
@@ -453,13 +456,17 @@ export const hasNoResult = (cue: ReviewCue): boolean =>
   !cue.check &&
   [cue.revision, ...cue.history].every(({ generated, edited }) => generated === undefined && edited === undefined);
 
-/** Nothing stands in for the original yet. It is saved as it is. */
-export const isUnprocessed = (cue: ReviewCue): boolean =>
-  hasNoResult(cue) ||
-  (cue.revision.mode === 'translate' && cue.revision.generated === undefined && cue.revision.edited === undefined);
+/** The line is as the file has it, for any task. */
+export const isFresh = (cue: ReviewCue): boolean => hasNoResult(cue) && cue.base === undefined;
+
+/** Nothing stands in for the original of this task yet. It is saved as it is. */
+export const isUnprocessed = ({ revision, deleted, check }: ReviewCue): boolean =>
+  revision.generated === undefined &&
+  revision.edited === undefined &&
+  (revision.mode === 'translate' || (!deleted && !check));
 
 /** A run has worked on the line. One the user added is done from the start, which says nothing about a run. */
-export const isResult = (cue: ReviewCue): boolean => !cue.added && cue.revision.status === 'done';
+export const isResult = (cue: ReviewCue): boolean => !isWithoutOriginal(cue) && cue.revision.status === 'done';
 
 /** The line has what it needs: a result, or text the user wrote. `stopped` are the lines a stopped run left. */
 export const isLineDone = (cue: ReviewCue, stopped: ReadonlySet<number>): boolean =>
@@ -474,4 +481,4 @@ export const keepCue = (cue: ReviewCue): ReviewCue =>
  */
 export const canRedo = (cue: Cue, mode: Cue['revision']['mode']): boolean =>
   !cue.deleted &&
-  (mode === 'optimize' || !currentText(cue).trim() || Boolean(switchMode(cue, mode).revision.input.trim()));
+  (mode === 'optimize' || !currentText(cue).trim() || Boolean(beginTask(cue, mode).revision.input.trim()));

@@ -3,7 +3,7 @@ import { ChevronDownIcon } from '../components/ui/Icons';
 import { Fold } from './Fold';
 import { ToChatIcon } from './icons';
 import { TRANSLATION_LANGUAGES } from '../shared/languages';
-import { currentText, isUsersText, lineStates, switchMode, taskProgress } from '../domain/subtitle/cueOps';
+import { beginTask, currentText, isUsersText, lineStates, taskProgress } from '../domain/subtitle/cueOps';
 import { canRedo, type ReviewCue } from '../src/changes';
 import type { RunOptions } from '../src/messages';
 import { useEditorStore } from './store';
@@ -186,7 +186,7 @@ export function planRun(cues: ReviewCue[], options: RunOptions) {
   const { processingMode: mode, targetLanguage } = options;
   const task = { mode, targetLanguage };
   const states = lineStates(cues, task);
-  const { left, untranslated, unproofread } = taskProgress(cues, task);
+  const { left } = taskProgress(cues, task);
   const done = cues.filter((cue, index) => states[index] === 'done' && !isUsersText(cue)).length;
   return {
     left,
@@ -194,12 +194,14 @@ export function planRun(cues: ReviewCue[], options: RunOptions) {
     // With nothing left, the arrow does everything again.
     redo: done > 0 && left === 0,
     isNextStage: cues.some((cue, index) => {
-      if (states[index] !== 'left') return false;
-      const { input } = switchMode(cue, mode).revision;
-      return input !== cue.source && input === currentText(cue);
+      const { input } = beginTask(cue, mode).revision;
+      return states[index] === 'left' && input !== cue.source && input === currentText(cue);
     }),
-    untranslated,
-    unproofread,
+    /** A translation into another language takes the place of the one there is, also where the user edited it. */
+    isOtherLanguage: cues.some(
+      ({ revision }, index) =>
+        states[index] === 'left' && revision.mode === mode && revision.targetLanguage && revision.status === 'done',
+    ),
     /** Only for selected lines. */
     selected: null,
   };
@@ -218,14 +220,13 @@ export function planSelection(
   const states = lineStates(cues, { mode, targetLanguage });
   const done = cues.filter((cue, index) => states[index] === 'done' && selectedIds.has(cue.id) && canRedo(cue, mode));
   const isEverything = chosen.length === cues.filter((cue) => canRedo(cue, mode)).length;
-  const { isNextStage, unproofread } = planRun(chosen, options);
+  const { isNextStage, isOtherLanguage } = planRun(chosen, options);
   return {
     left: chosen.length - done.length,
     isChoice: false,
     redo: false,
     isNextStage,
-    untranslated: 0,
-    unproofread,
+    isOtherLanguage,
     selected: {
       ids: new Set(chosen.map((cue) => cue.id)),
       leftOut: selectedIds.size - chosen.length,
@@ -250,8 +251,13 @@ const Note: React.FC<{ children: string | false }> = ({ children }) => {
 };
 
 /** What becomes of the text that is there. */
-export const noteOf = ({ redo, isNextStage, selected }: RunPlan, isTranslation: boolean, text: EditorText) => {
+export const noteOf = (
+  { redo, isNextStage, isOtherLanguage, selected }: RunPlan,
+  isTranslation: boolean,
+  text: EditorText,
+) => {
   if (selected?.isAgain) return isTranslation ? text.selectedTranslateNote : text.selectedProofreadNote;
+  if (isOtherLanguage) return text.otherLanguageNote;
   return redo ? text.redoNote : isNextStage && text.nextStageNote;
 };
 
@@ -353,12 +359,6 @@ export const StartForm: React.FC<StartFormProps> = ({ options, onChange, plan, h
             text.selectedLeftOut.replace('{count}', String(plan.selected.leftOut))}
         </Note>
         <Note>{!isRunning && hiddenCount > 0 && text.selectedHidden.replace('{count}', String(hiddenCount))}</Note>
-        <Note>
-          {!isRunning && plan.unproofread > 0 && text.unproofreadNote.replace('{count}', String(plan.unproofread))}
-        </Note>
-        <Note>
-          {!isRunning && plan.untranslated > 0 && text.untranslatedNote.replace('{count}', String(plan.untranslated))}
-        </Note>
       </fieldset>
     </div>
   );

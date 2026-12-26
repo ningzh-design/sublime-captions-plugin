@@ -345,7 +345,7 @@ export function createMcpServer(
     {
       title: 'Start proofreading or translating',
       description:
-        'Start processing the open file as asked in the chat; for a run started in the editor use continue_run. You do the language work: this returns the first batch with rules; answer with submit_lines, which returns the next batch, until none is left. Leave out what the user did not say: it is then as chosen in the editor (panel in get_editor_state), and settings in the result says what counts. Without line_ids, lines the user edited are kept and finished ones are not done again, also after another task in between. In a file that is only partly translated, proofread takes the translated lines (leftOutUntilTranslated counts the others).',
+        'Start processing the open file as asked in the chat; for a run started in the editor use continue_run. You do the language work: this returns the first batch with rules; answer with submit_lines, which returns the next batch, until none is left. Leave out what the user did not say: it is then as chosen in the editor (panel in get_editor_state), and settings in the result says what counts. Without line_ids, lines the user edited are kept and finished ones are not done again. Going over to the other mode takes the text as it is now, with all edits, as the new original: every line is done from it, so a translation of a translated file starts from that translation. Open questions (waitingForDecision) end with it, so have the user settle them first.',
       annotations: REPLACES,
       inputSchema: {
         mode: z.enum(['proofread', 'translate']),

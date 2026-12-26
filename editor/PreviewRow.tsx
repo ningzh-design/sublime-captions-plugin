@@ -30,7 +30,7 @@ interface PreviewRowProps {
 }
 
 /**
- * One line as it will be saved, or as the file has it. Only what still needs work is pointed out. It looks like a line of the list with the
+ * One line as it will be saved, or its original. Only what still needs work is pointed out. It looks like a line of the list with the
  * changes: the number and the exact time above the text, in the same sizes and spacing.
  */
 export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, isUntouched, onDecide, onInsert }) => {
@@ -142,7 +142,7 @@ export const PreviewRow = React.memo<PreviewRowProps>(({ cue, selection, side, i
           // Double-click is a shortcut; the pencil button does the same for keyboard and touch.
           <p onDoubleClick={startEdit} className={textClasses}>
             {isLeft && <span className="sr-only">{text.unprocessed}: </span>}
-            {isSource ? cue.source : currentText(cue)}
+            {isSource ? change.base : currentText(cue)}
           </p>
         )}
       </div>

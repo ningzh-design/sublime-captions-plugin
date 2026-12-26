@@ -24,6 +24,7 @@ import {
   fitsOneLine,
   isEditKind,
   isUnprocessed,
+  isWithoutOriginal,
   labelOf,
   markWords,
   reapplyCue,
@@ -247,7 +248,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
   const { cue, selection, isCurrent, isListed, before, after, isContextSource, isUntouched, only, onInsert } = props;
   const label = labelOf(cue);
   // The file has no such line: there is no original, and nothing to go back to.
-  const isAdded = cue.added !== undefined;
+  const isAdded = isWithoutOriginal(cue);
   const text = useText();
   const { isSelected, editText, editedChoice } = useEditorStore(
     useShallow((state) => ({
@@ -327,7 +328,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
   const baseClasses = `line-text text-sm sm:text-base ${isKept || needsCheck ? 'font-medium text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`;
   const resultClasses = 'self-stretch line-text text-sm sm:text-base font-medium text-slate-900 dark:text-slate-100';
   const contextLine = (side: 'before' | 'after', beside: ReviewCue | undefined) => {
-    const words = beside && (isContextSource ? beside.source : currentText(beside));
+    const words = beside && (isContextSource ? changeOf(beside).base : currentText(beside));
     if (!words || !needsCheck) return null;
     return (
       <ContextLine side={side} cue={cue} beside={beside}>

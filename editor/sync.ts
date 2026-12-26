@@ -394,6 +394,21 @@ function hasUnsentChanges() {
   return state.selectedIds !== syncedSelection || unsentCues().length > 0;
 }
 
+/** Goes over to the other task. The server answers with a message to every open editor. Says what went wrong, if anything did. */
+export async function switchTask(mode: RunOptions['processingMode']): Promise<string | undefined> {
+  finishTyping();
+  try {
+    await checkServer();
+    // What was typed is part of the text the other task begins with.
+    useEditorStore.getState().saveEdit();
+    await flush();
+    await post('/api/task', { mode });
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 /** Stops the run, goes on with it, or leaves it stopped. The server answers with a message to every open editor. */
 export async function controlRun(action: RunControl) {
   finishTyping();

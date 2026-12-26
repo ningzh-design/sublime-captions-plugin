@@ -178,7 +178,12 @@ export function undoDecision() {
   useReview.setState({ history: history.slice(0, -1) });
   const { before, after } = last;
   const cue = useEditorStore.getState().cues.find((item) => item.id === before.id);
-  if (!cue || cue.deleted !== after.deleted || currentText(cue) !== currentText(after)) return undoDecision();
+  const isAsLeft =
+    cue?.deleted === after.deleted &&
+    cue.base === after.base &&
+    cue.revision.mode === after.revision.mode &&
+    currentText(cue) === currentText(after);
+  if (!isAsLeft) return undoDecision();
   // Only the decision: the times may have been changed since.
   updateCues([before.id], (now) => withTimesOf(now, before));
   if (usePlayer.getState().isReviewing) playLine(before);

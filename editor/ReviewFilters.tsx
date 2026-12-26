@@ -9,7 +9,7 @@ import { usePresence } from './usePresence';
 
 /**
  * `all` has the original beside the result, with the changes marked. `preview` and `source` are not about changes:
- * every line as it will be saved, and every line as the file has it. `unprocessed` has the lines without a result.
+ * every line as it will be saved, and the original of every line. `unprocessed` has the lines without a result.
  */
 export type Filter = 'all' | 'changed' | 'undone' | 'unprocessed' | 'preview' | 'source' | ChangeKind;
 

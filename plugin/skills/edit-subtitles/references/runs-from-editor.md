@@ -28,8 +28,10 @@ If `settings` in a result differs from what the user would expect from their mes
 
 ## Going back and forth between the tasks
 
-Each line keeps its result of both tasks, so changing the task loses nothing:
+Going over to the other task, here or in the editor, is like opening a new file with the text as it is now, including everything the user changed. That text becomes the original, and every line is done again:
 
-- Translating starts from the proofread text, or from the original where a line was not proofread.
-- Proofreading a translated file works on the translation. Lines without a translation are left out, and `leftOutUntilTranslated` in the result of `start_run` counts them. Tell the user.
-- Back to translating into the same language, only lines without a translation are done. Another language starts again from the text before the first translation.
+- Translating after a proofread starts from the proofread text. Lines without a result have the text of the file.
+- Proofreading after a translation works on the translation, and on the original where a line has none. If lines are untranslated, tell the user before you start.
+- Translating once more after that starts from the translation as it is now, also into the same language. If the user wants another translation of the original instead, do not switch: while the task is still to translate, another target language starts again from the text the first one was made from. That replaces lines the user edited too.
+- Questions that are still open (`waitingForDecision` in `get_editor_state`) end with the switch. Have the user settle them first.
+- If the task is switched back before anything was done, the earlier results and questions return.

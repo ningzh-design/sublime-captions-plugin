@@ -35,11 +35,11 @@ The first button above the list chooses what it shows:
 
 - “All” (全部): the original beside the result, with the changes marked.
 - “Result” (仅结果), in a translation “Translation” (仅译文): the text as it will be saved. Lines can be edited here too.
-- “Original” (仅原文): the text of the file, which cannot be changed.
+- “Original” (仅原文): the text of the file, or as it was when the task was last switched. It cannot be changed.
 
 ## Runs
 
-The progress button above the list shows the task, “Proofread” (校对) or “Translate” (翻译), with a ring once a run has begun. Its menu has the settings. It has no text field: names, terms and wishes are said in the chat, and the row “Custom instructions” (自定义指令) shows them. The line under the file name says how many lines are done. When the user picks the other task there and the work is not saved as a file yet, the editor first offers to save a copy. You are not told about that copy; it is no sign that the subtitles are finished. The changes are kept either way.
+The progress button above the list shows the task, “Proofread” (校对) or “Translate” (翻译), with a ring once a run has begun. Its menu has the settings. It has no text field: names, terms and wishes are said in the chat, and the row “Custom instructions” (自定义指令) shows them. The line under the file name says how many lines are done. When the user picks the other task there and the work is not saved as a file yet, the editor first offers to save a copy. You are not told about that copy; it is no sign that the subtitles are finished. After the switch the text as it is now is the original, and every line is to be done again; switched back before anything was done, the earlier results return.
 
 ## Selected lines
 

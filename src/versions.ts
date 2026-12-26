@@ -1,10 +1,11 @@
 import {
   currentText,
   hasTranslation,
-  isPostTranslationProofread,
   settleRun,
   textChanged,
+  translatedInto,
   translationSource,
+  unproofreadText,
 } from '../domain/subtitle/cueOps';
 import type { Cue, SubtitleFormat } from '../domain/subtitle/model';
 
@@ -39,14 +40,6 @@ const originalOf = (cue: Cue): string => translationSource(settleRun([cue])[0]);
 
 /** A line the user added to a translation has a text of its own and nothing it was translated from. */
 export const isTranslated = (cue: Cue): boolean => hasTranslation(cue) && originalOf(cue).trim() !== '';
-
-/** From the translation itself, as proofreading some lines again starts from the text that was proofread before. */
-function unproofreadText(cue: Cue): string {
-  const translation = isPostTranslationProofread(cue)
-    ? cue.history.filter(({ mode }) => mode === 'translate').at(-1)
-    : undefined;
-  return translation ? (translation.edited ?? translation.generated ?? translation.input) : currentText(cue);
-}
 
 const WIDE = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 
@@ -94,10 +87,7 @@ export const isOriginalProofread = (cues: Cue[]): boolean =>
 /** Names a file by what is in it, without the extension: `talk_proofread`, `talk_EN` or `talk_EN-original`. */
 export function versionName(fileName: string, cues: Cue[], version: Version): string {
   const translated = cues.filter((cue) => !cue.deleted && isTranslated(cue));
-  const target = translated
-    .flatMap((cue) => [cue.revision, ...cue.history])
-    .find(({ mode, targetLanguage }) => mode === 'translate' && targetLanguage);
-  const language = (target?.targetLanguage ?? 'translation').toUpperCase();
+  const language = (translated.map(translatedInto).find(Boolean) ?? 'translation').toUpperCase();
   const suffix = {
     current: translated.length > 0 ? language : 'proofread',
     'translation-first': `${language}-original`,

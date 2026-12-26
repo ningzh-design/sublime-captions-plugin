@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckIcon, XMarkIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
-import { currentText, taskProgress } from '../domain/subtitle/cueOps';
+import { baseText, currentText } from '../domain/subtitle/cueOps';
 import type { Cue } from '../domain/subtitle/model';
 import { defaultTargetLanguage } from '../features/session/initialContext';
 import type { RunOptions, SaveRequest } from '../src/messages';
@@ -18,6 +18,7 @@ import {
   isLineDone,
   isResult,
   isUnprocessed,
+  isWithoutOriginal,
   labelOf,
   reapplyCue,
   redoKind,
@@ -180,7 +181,7 @@ export const ReviewEditor: React.FC = () => {
   /** What another browser showed, when the editor has just moved here. */
   const [restored] = useState(arrivingView);
   const [filter, setFilter] = useState<Filter>((restored?.filter as Filter) ?? 'all');
-  /** Only the text as the file has it. Nothing can be changed there. */
+  /** Only the original. Nothing can be changed there. */
   const isSource = filter === 'source';
   /** One text per line, without marks: what is saved, or what the file has. */
   const isPreview = filter === 'preview' || isSource;
@@ -253,14 +254,9 @@ export const ReviewEditor: React.FC = () => {
   const pendingCount = cues.filter((cue) => cue.revision.status === 'queued').length;
   /** Lines without a result: the AI still has them to do, or was stopped before them. */
   const leftCount = pendingCount || stopped.size;
-  const leftOut = useMemo(
-    () => taskProgress(cues, { mode: context.processingMode, targetLanguage: context.targetLanguage }).untranslated,
-    [cues, context.processingMode, context.targetLanguage],
-  );
   // Of this run: the lines it was given, or every line with or without a result.
   // A run on the whole file counts lines the user did by hand as done, so it agrees with the line under the file name.
-  // Lines that a proofread leaves out until they are translated are not part of it.
-  const runCount = context.lineCount ?? cues.filter((cue) => !cue.deleted).length - leftOut;
+  const runCount = context.lineCount ?? cues.filter((cue) => !cue.deleted).length;
   const processedCount = Math.max(0, runCount - leftCount);
   const hasStarted = pendingCount > 0 || cues.some(isResult);
 
@@ -269,7 +265,8 @@ export const ReviewEditor: React.FC = () => {
     // What is saved: no deleted lines, and nothing is found by a text that is not there.
     if (filter === 'source')
       return cues.filter(
-        (cue: ReviewCue) => !cue.added && `#${cue.id} ${cue.start}\n${cue.source}`.toLowerCase().includes(wanted),
+        (cue: ReviewCue) =>
+          !isWithoutOriginal(cue) && `#${labelOf(cue)} ${cue.start}\n${baseText(cue)}`.toLowerCase().includes(wanted),
       );
     if (filter === 'preview')
       return cues.filter(
@@ -287,7 +284,7 @@ export const ReviewEditor: React.FC = () => {
       } else if (filter !== 'all' && filter !== 'changed' && filter !== 'undone' && !kinds.includes(filter))
         return false;
       return (
-        !wanted || `#${labelOf(cue)} ${cue.start} ${cue.source}\n${currentText(cue)}`.toLowerCase().includes(wanted)
+        !wanted || `#${labelOf(cue)} ${cue.start} ${baseText(cue)}\n${currentText(cue)}`.toLowerCase().includes(wanted)
       );
     });
   }, [cues, filter, query, isTranslation]);
@@ -327,6 +324,14 @@ export const ReviewEditor: React.FC = () => {
     const { context: current, cues: lines } = useEditorStore.getState();
     setRunOptions(initialOptions(current, lines));
   }, [isRunning, context.lineCount]);
+  // The task was switched, here or in the chat: the text is a new original, and nothing decided before is about it.
+  const task = useRef(context.processingMode);
+  useEffect(() => {
+    if (task.current === context.processingMode) return;
+    task.current = context.processingMode;
+    setRunOptions((options) => ({ ...options, processingMode: context.processingMode }));
+    useReview.setState({ history: [] });
+  }, [context.processingMode]);
   const handleStarted = (result: StartOutcome, isSelection: boolean) => {
     if ('failed' in result) return setNotice({ kind: 'error', message: result.failed });
     if ('error' in result)
@@ -1026,4 +1031,4 @@ function initialOptions(context: RunContext, cues: Cue[]): RunOptions {
 }
 
 /** The saved line would differ from the original. */
-const isAltered = (cue: Cue) => cue.deleted || currentText(cue) !== cue.source;
+const isAltered = (cue: Cue) => cue.deleted || currentText(cue) !== baseText(cue);

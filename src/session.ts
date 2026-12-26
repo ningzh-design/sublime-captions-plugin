@@ -5,7 +5,13 @@ import { decodeSubtitleBytes } from '../domain/subtitle/encoding';
 import { parseSubtitleFile, serializeSubtitleFile } from '../domain/subtitle/formats';
 import { parseAss, replaceAssText, stripAssText } from '../domain/subtitle/formats/ass';
 import { postProcessPunctuation } from '../domain/subtitle/punctuation';
-import { createCue, type Cue, type SubtitleDocument, type SubtitleFormat } from '../domain/subtitle/model';
+import {
+  createCue,
+  type Cue,
+  type ProcessingMode,
+  type SubtitleDocument,
+  type SubtitleFormat,
+} from '../domain/subtitle/model';
 import type { SaveWarning } from './messages';
 import { UserError } from './errors';
 import { linesOf } from './glossary';
@@ -15,6 +21,8 @@ import { findProblems, type Problems } from './problems';
 import {
   canRedo,
   changeOf,
+  isFresh,
+  isUnprocessed,
   readableLength,
   seconds,
   withTimes,
@@ -25,6 +33,8 @@ import {
 } from './changes';
 import {
   applyResults,
+  beginAnew,
+  beginTask,
   currentText,
   editCue,
   isModified,
@@ -32,8 +42,6 @@ import {
   prepareRun,
   setDeleted,
   settleRun,
-  switchMode,
-  taskProgress,
 } from '../domain/subtitle/cueOps';
 
 const BATCH_LINES = 60;
@@ -103,6 +111,15 @@ interface LeftOver {
 export interface SavedSession extends SessionData {
   /** Missing in drafts of older versions. */
   stopped?: LeftOver[];
+  /** There while nothing was done since the task was switched. */
+  before?: TaskBefore;
+}
+
+/** The work on the task before a switch, to go back to as long as nothing was done with the other one. */
+interface TaskBefore {
+  mode: ProcessingMode;
+  cues: Cue[];
+  stopped: LeftOver[];
 }
 
 /** A line to add, or what an added line becomes. */
@@ -178,6 +195,7 @@ export class CaptionSession {
   private beforeRun = new Map<number, Cue>();
   /** After a stop: the lines left over. */
   private stopped = new Map<number, LeftOver>();
+  private before?: TaskBefore;
   /** Lines selected in the editor, so that the user can say "the selected lines" in the chat. */
   selectedIds: number[] = [];
 
@@ -190,7 +208,9 @@ export class CaptionSession {
     this.current = restored
       ? { document: restored.document, cues: settleRun(restored.cues), context: restored.context }
       : this.parse();
-    if (restored) this.keepStopped(restored.stopped ?? untouched(this.data));
+    if (!restored) return;
+    this.keepStopped(restored.stopped ?? untouched(this.data));
+    this.before = restored.before;
   }
 
   get data(): SessionData {
@@ -220,7 +240,41 @@ export class CaptionSession {
       ...this.data,
       cues: this.data.cues.map((cue) => byId.get(cue.id) ?? cue),
       stopped: this.pending.size > 0 ? leftOvers : [...this.stopped.values()],
+      ...(this.before && this.isAsBegun(this.before) && { before: this.before }),
     };
+  }
+
+  /**
+   * The user or the AI client goes over to the other task. The text as it is now becomes the original, and every line is
+   * to be done, as with a new file. If nothing was done since the last switch, the work from before it comes back.
+   */
+  switchTask(mode: ProcessingMode) {
+    const { cues, context } = this.data;
+    if (cues.every(isFresh)) return;
+    const { before } = this;
+    const isBack = before?.mode === mode && this.isAsBegun(before);
+    this.before = { mode: context.processingMode, cues, stopped: [...this.stopped.values()] };
+    this.keepStopped(isBack ? before.stopped : []);
+    const { lineCount: _count, lineWishes: _wishes, ...kept } = context;
+    this.data = {
+      ...this.data,
+      context: { ...kept, processingMode: mode },
+      cues: isBack ? before.cues : cues.map((cue) => begun(cue, mode)),
+    };
+  }
+
+  /** Whether every line is as it was right after the switch. */
+  private isAsBegun({ cues }: TaskBefore): boolean {
+    const now: ReviewCue[] = this.data.cues;
+    return (
+      isSameTimeline(cues, now) &&
+      now.every(
+        (cue, index) =>
+          isUnprocessed(cue.deleted ? { ...cue, deleted: false } : cue) &&
+          cue.deleted === cues[index].deleted &&
+          currentText(cue) === currentText(cues[index]),
+      )
+    );
   }
 
   private keepStopped(entries: LeftOver[]) {
@@ -325,6 +379,7 @@ export class CaptionSession {
       else this.stopRun();
     }
 
+    if (processingMode !== this.data.context.processingMode) this.switchTask(processingMode);
     const previous = this.data.context;
     const context: RunContext = {
       ...previous,
@@ -336,7 +391,6 @@ export class CaptionSession {
       lineCount: lineIds?.length ? chosen.length : undefined,
     };
     const task = { mode: processingMode, targetLanguage: context.targetLanguage };
-    const { untranslated } = taskProgress(this.data.cues, task);
     const prepared = prepareRun(this.data.cues, { ...task, selectedIds: new Set(chosen), redo });
 
     const queued = new Set(prepared.queuedIds);
@@ -354,8 +408,6 @@ export class CaptionSession {
     return {
       queued: this.pending.size,
       unchanged: trivial.size,
-      // The file is being translated, and a proofread is of the translation.
-      ...(!lineIds?.length && untranslated > 0 && { leftOutUntilTranslated: untranslated }),
       keptUserEdits: lineIds?.length
         ? 0
         : this.data.cues.filter((cue) => !cue.deleted && cue.revision.edited !== undefined).length,
@@ -388,7 +440,7 @@ export class CaptionSession {
     return {
       lines,
       before: cues.slice(Math.max(0, start - CONTEXT_LINES), start).map(currentText),
-      after: cues.slice(end, end + CONTEXT_LINES).map((cue) => switchMode(cue, processingMode).revision.input),
+      after: cues.slice(end, end + CONTEXT_LINES).map((cue) => beginTask(cue, processingMode).revision.input),
     };
   }
 
@@ -628,6 +680,9 @@ export class CaptionSession {
       .map((cue) => cue.id);
   }
 }
+
+/** What was asked about the line is about the text of the task before. */
+const begun = ({ check: _asked, ...cue }: ReviewCue, mode: ProcessingMode): Cue => beginAnew(cue, mode);
 
 /** Whether a file that was read back has exactly the times of the lines, and no line more. */
 const hasTimesOf = (written: Cue[], kept: Cue[]) =>

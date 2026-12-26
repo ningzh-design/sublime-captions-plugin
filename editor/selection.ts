@@ -53,6 +53,7 @@ export function restorable(cues: ReviewCue[], undone: Undone): Undone {
     const isAsLeft =
       after &&
       cue.deleted === after.deleted &&
+      cue.base === after.base &&
       cue.revision.status === after.revision.status &&
       cue.revision.mode === after.revision.mode &&
       cue.revision.generated === after.revision.generated &&

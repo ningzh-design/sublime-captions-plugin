@@ -164,35 +164,134 @@ describe('CaptionSession', () => {
     expect(session.data.cues.map(currentText)).toEqual(['new 1', 'mine', 'new 3']);
   });
 
-  it('goes back and forth between the tasks without doing lines twice', () => {
+  it('begins another task with the text as it is, for every line', () => {
     const session = open(4);
     session.startRun(translate);
     session.submit([1, 2].map((id) => ({ id, text: `fr ${id}` })));
     session.stopRun();
+    session.applyPatch({ cues: [editCue(session.data.cues[1], 'mine')] });
 
-    expect(session.startRun({ processingMode: 'optimize' })).toMatchObject({ queued: 2, leftOutUntilTranslated: 2 });
-    expect(session.nextBatch()).toMatchObject({
-      lines: [
-        { id: 1, text: 'fr 1' },
-        { id: 2, text: 'fr 2' },
-      ],
-    });
-    session.submit([1, 2].map((id) => ({ id, text: `fr ${id}!` })));
+    expect(session.startRun({ processingMode: 'optimize' }).queued).toBe(4);
+    expect(session.nextBatch()?.lines.map(({ text }) => text)).toEqual([
+      'fr 1',
+      'mine',
+      'line number 3',
+      'line number 4',
+    ]);
+    session.submit([1, 2, 3, 4].map((id) => ({ id, text: `pf ${id}` })));
 
-    expect(session.startRun(translate).queued).toBe(2);
-    expect(session.nextBatch()?.lines.map(({ text }) => text)).toEqual(['line number 3', 'line number 4']);
-    session.submit([3, 4].map((id) => ({ id, text: `fr ${id}` })));
-    expect(session.data.cues.map(currentText)).toEqual(['fr 1!', 'fr 2!', 'fr 3', 'fr 4']);
+    expect(session.startRun(translate).queued).toBe(4);
+    expect(session.nextBatch()?.lines[0].text).toBe('pf 1');
   });
 
   it('puts one task in the place of another that is still on', () => {
     const session = open();
     session.startRun(translate);
     session.submit([{ id: 1, text: 'fr 1' }]);
-    expect(session.startRun({ processingMode: 'optimize' })).toMatchObject({ queued: 1, leftOutUntilTranslated: 2 });
-    expect(session.data.cues.map(({ revision }) => revision.status)).toEqual(['queued', 'idle', 'idle']);
-    session.submit([{ id: 1, text: 'fr 1!' }]);
-    expect(session.startRun(translate).queued).toBe(2);
+    expect(session.startRun({ processingMode: 'optimize' }).queued).toBe(3);
+    expect(session.nextBatch()?.lines.map(({ text }) => text)).toEqual(['fr 1', 'line number 2', 'line number 3']);
+  });
+
+  it('brings the work back when the task is switched back before anything was done', () => {
+    const session = open(4);
+    session.startRun({ processingMode: 'optimize' });
+    session.submit([
+      { id: 1, text: 'new 1' },
+      { id: 2, text: 'line number 2', check: { reason: 'Why?', options: ['x'] } },
+    ]);
+    session.stopRun();
+    const { cues } = session.data;
+    const { stopped } = session.saved;
+    expect(stopped).toHaveLength(2);
+
+    session.switchTask('translate');
+    expect(session.data.context.processingMode).toBe('translate');
+    expect(session.data.cues.map(currentText)).toEqual(cues.map(currentText));
+    expect(session.data.cues.every(({ revision }) => revision.status === 'idle')).toBe(true);
+    expect([session.toCheck, session.saved.stopped]).toEqual([[], []]);
+    expect(session.changedCount).toBe(1);
+
+    // Also after the file was closed in between.
+    const reopened = new CaptionSession('talk.srt', encode(srt(4)), JSON.parse(JSON.stringify(session.saved)));
+    for (const one of [session, reopened]) {
+      one.switchTask('optimize');
+      expect(one.data.cues).toEqual(cues);
+      expect(one.saved.stopped).toEqual(stopped);
+      expect(one.toCheck.map(({ id }) => id)).toEqual([2]);
+    }
+  });
+
+  it.each([
+    ['an edit', (session: CaptionSession) => session.edit([{ id: 3, text: 'mine' }])],
+    ['a deleted line', (session: CaptionSession) => session.edit([{ id: 3, deleted: true }])],
+    [
+      'an added line',
+      (session: CaptionSession) => session.addLine({ start: '00:00:01,950', end: '00:00:01,990', text: 'x' }),
+    ],
+  ])('begins anew when the task is switched back after %s', (_name, change) => {
+    const session = open();
+    session.startRun({ processingMode: 'optimize' });
+    session.submit([1, 2, 3].map((id) => ({ id, text: `new ${id}` })));
+    session.switchTask('translate');
+    change(session);
+    const texts = session.data.cues.map(currentText);
+    session.switchTask('optimize');
+    expect(session.data.cues.map(currentText)).toEqual(texts);
+    expect(session.saved.before?.mode).toBe('translate');
+    const kept = session.data.cues.filter(({ deleted }) => !deleted);
+    expect(session.startRun({ processingMode: 'optimize' }).queued).toBe(kept.length);
+  });
+
+  describe('after a run of some lines only', () => {
+    /** Lines 2 and 3 of five are proofread, and line 4 is edited by hand. */
+    const partly = () => {
+      const session = open(5);
+      session.startRun({ processingMode: 'optimize', lineIds: [2, 3] });
+      session.submit([2, 3].map((id) => ({ id, text: `new ${id}` })));
+      session.applyPatch({ cues: [editCue(session.data.cues[3], 'mine')] });
+      return session;
+    };
+    const texts = ['line number 1', 'new 2', 'new 3', 'mine', 'line number 5'];
+
+    it('begins with every line, done before or not', () => {
+      const session = partly();
+      session.switchTask('translate');
+      expect(session.data.context.lineCount).toBeUndefined();
+      expect(session.startRun(translate).queued).toBe(5);
+      expect(session.nextBatch()?.lines.map(({ text }) => text)).toEqual(texts);
+    });
+
+    it('brings back which lines were done, and does only the others then', () => {
+      const session = partly();
+      const { cues } = session.data;
+      session.switchTask('translate');
+      session.switchTask('optimize');
+      expect(session.data.cues).toEqual(cues);
+      expect(session.startRun({ processingMode: 'optimize' }).queued).toBe(2);
+      expect(session.nextBatch()?.lines.map(({ id }) => id)).toEqual([1, 5]);
+    });
+
+    it('takes the mixed text when only some lines were done with the other task too', () => {
+      const session = partly();
+      session.startRun({ ...translate, lineIds: [1, 2] });
+      session.submit([1, 2].map((id) => ({ id, text: `fr ${id}` })));
+      expect(session.data.cues.map(currentText)).toEqual(['fr 1', 'fr 2', 'new 3', 'mine', 'line number 5']);
+      expect(session.startRun({ processingMode: 'optimize' }).queued).toBe(5);
+      expect(session.nextBatch()?.lines.map(({ text }) => text)).toEqual([
+        'fr 1',
+        'fr 2',
+        'new 3',
+        'mine',
+        'line number 5',
+      ]);
+    });
+  });
+
+  it('does not switch a file nothing was done with', () => {
+    const session = open();
+    const { data } = session;
+    session.switchTask('translate');
+    expect(session.data).toBe(data);
   });
 
   it('goes on with the lines of the same task when it is started again', () => {
@@ -210,12 +309,11 @@ describe('CaptionSession', () => {
     session.submit([1, 2, 3].map((id) => ({ id, text: `fr ${id}` })));
     session.startRun({ processingMode: 'optimize' });
     session.submit([1, 2, 3].map((id) => ({ id, text: `fr ${id}!` })));
-    const before = session.data.cues;
 
-    expect(session.startRun({ ...translate, redo: true }).queued).toBe(3);
-    expect(session.nextBatch()?.lines[0].text).toBe('line number 1');
+    expect(session.startRun(translate).queued).toBe(3);
+    expect(session.nextBatch()?.lines[0].text).toBe('fr 1!');
     session.stopRun();
-    expect(session.data.cues).toEqual(before);
+    expect(session.data.cues.map(currentText)).toEqual(['fr 1!', 'fr 2!', 'fr 3!']);
   });
 
   it('leaves out chosen lines that are deleted or have no text to translate', () => {

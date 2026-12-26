@@ -129,7 +129,7 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 
 - Translates into 15 languages, with Simplified or Traditional Chinese, in a faithful, natural or localized style.
 - Aims for a length that can be read in the time each line is shown.
-- You can proofread before translating, or proofread the translation. Both results are kept when you change tasks.
+- You can proofread before translating, or proofread the translation. When you change tasks, the text as it is then becomes the new original. If you change back before anything is processed, your progress returns.
 
 ### Saving and checking before the render
 

@@ -643,6 +643,18 @@ export class Studio {
     this.changed(before);
   }
 
+  /** The user goes over to the other task in the editor. */
+  switchTask(sessionId: string, mode: RunOptions['processingMode']) {
+    const { id, session } = this.open;
+    if (sessionId !== id) throw new UserError('otherFile', 'Another file has been opened.');
+    if (session.remaining > 0) throw new UserError('runInProgress', 'A run is in progress.');
+    this.closeForm();
+    const before = session.data.cues;
+    session.switchTask(mode);
+    this.tellActivity();
+    this.changed(before);
+  }
+
   /**
    * The user starts a run in the editor, on the whole file or on the lines selected there. The lines wait here until
    * the AI client takes them.

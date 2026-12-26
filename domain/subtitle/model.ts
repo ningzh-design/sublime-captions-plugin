@@ -41,6 +41,8 @@ export interface Cue {
   readonly end: string;
   /** Text as read from the file. Never changes. */
   source: string;
+  /** The text when the task was last switched. From then on it is the original, like the text of a new file. */
+  base?: string;
   deleted: boolean;
   revision: Revision;
   /** Completed earlier stages, oldest first. */

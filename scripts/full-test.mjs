@@ -1094,7 +1094,7 @@ describe('Editor: runs', () => {
     await ai.work(run.next, () => '一');
     await until('the translation', async () => /一/.test(await ui.row(1).innerText()));
     await ui.openRunMenu();
-    await page.getByText(/Starts again from the original text/).waitFor();
+    await page.getByText(/Starts again from the text before this task/).waitFor();
   });
   it('keeps the text of its button and the arrow together in the middle, however long the text is', async () => {
     const check = async (page, name) => {
@@ -2759,6 +2759,8 @@ describe('Editor: files', () => {
 
     // The same for a file that is dropped, here on one the AI is working on.
     await ai.state();
+    // The menu of a new file opens a moment after its lines are there.
+    await until('its menu', () => ui.isRunMenuOpen());
     await ui.edit(1, 'BEE');
     await until('the change', async () => (await ai.texts())[0] === 'BEE');
     await ai.call('start_run', { mode: 'proofread', line_ids: [1] });
@@ -2817,7 +2819,7 @@ describe('Editor: files', () => {
     await ui.edit(1, 'hello');
     await pick('Translate');
     await toTranslation.getByText('talk_proofread.srt').waitFor();
-    await toTranslation.getByText('The translation starts from the changed text').waitFor();
+    await toTranslation.getByText(/becomes the original, with all your changes/).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save and switch');
     await page.keyboard.press('Escape');
     await closed(toTranslation);
@@ -2855,12 +2857,29 @@ describe('Editor: files', () => {
     await ui.filter('All');
     await pick('Proofread');
     await toProofread.getByText('talk_FR_unproofread.srt').waitFor();
-    await toProofread.getByText('The proofread works on the translation').waitFor();
+    await toProofread.getByText(/becomes the original, with all your changes/).waitFor();
     await toProofread.getByText('Lines that still need your decision: 1.').waitFor();
     await ui.button('Save and switch', toProofread).click();
     await closed(toProofread);
     await until('the first task', async () => (await chosen()) === 'optimize');
+    // The translation is the original now, as in a file that was just opened: no line is done, and none waits.
+    const header = page.locator('header');
+    await header.getByText('3 lines', { exact: true }).waitFor();
+    assert.deepEqual((await ai.state()).waitingForDecision, []);
+    assert.doesNotMatch(await ui.row(1).innerText(), /hello\n[^]*FR hello/);
+    // Nothing was done since, so going back brings all of it back.
+    await pick('Translate');
+    await until('the other task', async () => (await chosen()) === 'translate');
+    await header.getByText(/3 \/ 3/).waitFor();
+    assert.match(await ui.row(1).innerText(), /hello\n[^]*FR hello/);
+    assert.deepEqual((await ai.state()).waitingForDecision, [3]);
+    await pick('Proofread');
+    await until('the first task', async () => (await chosen()) === 'optimize');
     const next = await ai.call('start_run', { mode: 'proofread' });
+    assert.deepEqual(
+      next.next.lines.map(({ text }) => text),
+      ['FR hello', 'FR two by hand', 'FR three'],
+    );
     await ai.work(next.next, ({ text }) => `${text}!`);
     const saved = await ai.call('save_subtitles');
     assert.equal(path.basename(saved.path), 'talk_FR.srt');
@@ -2876,6 +2895,83 @@ describe('Editor: files', () => {
     await pick('Translate');
     await until('the other task', async () => (await chosen()) === 'translate');
     assert.equal(await toTranslation.isVisible(), false);
+    // The proofread translation is what the next one is made from.
+    const last = await ai.call('start_run', { mode: 'translate', target_language: 'de' });
+    assert.deepEqual(
+      last.next.lines.map(({ text }) => text),
+      ['FR hello!', 'FR two by hand!', 'FR three!'],
+    );
+    assert.deepEqual(page.problems, []);
+  });
+  it('begins every line anew when the task is switched after only the selected lines were done', async () => {
+    const ai = await startAi();
+    const lines = ['one', 'two', 'three', 'four', 'five'];
+    await ai.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(lines)) });
+    const page = await openEditor(ai);
+    const { ui } = page;
+    await ui.row(1).waitFor();
+    await ui.closeRunMenu();
+    const header = page.locator('header');
+    const pick = async (task) => {
+      await ui.openRunMenu();
+      await ui.panel().getByText(task, { exact: true }).click();
+    };
+    const chosen = (task) => until(task, async () => (await ui.panel().locator('input:checked').inputValue()) === task);
+    /** The run the user starts in the editor, as the AI client gets it. */
+    const begin = async () => {
+      await until('the request', async () => (await ai.state()).continueAsked);
+      return (await ai.call('continue_run')).next;
+    };
+    const textsOf = (batch) => batch.lines.map(({ text }) => text);
+
+    // Two of five lines are done, and a third one is edited by hand.
+    await ui.button('Select line #2').click();
+    await ui.button('Select line #3').click();
+    await ui.button(/^Start proofreading · /).click();
+    const first = await begin();
+    assert.deepEqual(textsOf(first), ['two', 'three']);
+    await ai.work(first, ({ text }) => `${text}!`);
+    await header.getByText('2 / 5').waitFor();
+    await ui.button('Deselect line #2').click();
+    await ui.button('Deselect line #3').click();
+    await ui.edit(4, 'FOUR');
+    await header.getByText('3 / 5').waitFor();
+
+    await pick('Translate');
+    await ui.button('Switch without saving', page.getByRole('alertdialog', { name: 'Switch to translation?' })).click();
+    await chosen('translate');
+    await header.getByText('5 lines', { exact: true }).waitFor();
+
+    // Back before anything is done: the same lines are done, and only the others are left.
+    await pick('Proofread');
+    await chosen('optimize');
+    await header.getByText('3 / 5').waitFor();
+    await pick('Translate');
+    await chosen('translate');
+
+    // The whole file, from the text each line has now.
+    await ui.button('Start translating').click();
+    const second = await begin();
+    assert.deepEqual(textsOf(second), ['one', 'two!', 'three!', 'FOUR', 'five']);
+    await ai.work(second, ({ text }) => `FR ${text}`);
+    await header.getByText('5 / 5').waitFor();
+    assert.deepEqual(await ai.texts(), ['FR one', 'FR two!', 'FR three!', 'FR FOUR', 'FR five']);
+
+    // The other way round, with a selection that is still there while the task is switched.
+    await ui.closeRunMenu();
+    await ui.button('Select line #5').click();
+    await pick('Proofread');
+    await ui
+      .button('Switch without saving', page.getByRole('alertdialog', { name: 'Switch to proofreading?' }))
+      .click();
+    await chosen('optimize');
+    await ui.button(/^Start proofreading · /).click();
+    const third = await begin();
+    assert.deepEqual(textsOf(third), ['FR five']);
+    await ai.work(third, ({ text }) => `${text}?`);
+    await header.getByText('1 / 5').waitFor();
+    assert.deepEqual(await ai.texts(), ['FR one', 'FR two!', 'FR three!', 'FR FOUR', 'FR five?']);
+    assert.deepEqual(page.problems, []);
   });
   it('stays with the task when the file cannot be saved, and fits a narrow window in every language', async () => {
     const folder = newFolder();

@@ -86,8 +86,8 @@ export function carryOver(draft: SavedSession, fresh: SessionData): { data: Sess
     }
     lines++;
     if (!isResult) {
-      const { deleted, revision, history, check } = old;
-      return { ...cue, deleted, revision, history, ...(check && { check }) };
+      const { deleted, revision, history, base, check } = old;
+      return { ...cue, deleted, revision, history, ...(base !== undefined && { base }), ...(check && { check }) };
     }
     const revision = { ...cue.revision, mode: 'optimize' as const, generated: cue.source, status: 'done' as const };
     return { ...cue, revision, ...(old.check && { check: old.check }) };

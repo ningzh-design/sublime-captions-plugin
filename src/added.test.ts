@@ -265,14 +265,17 @@ describe('a run on a file with added lines', () => {
     expect(session.data.cues.map(currentText)).toEqual(['new 1', 'new 2', 'mine', 'new 3']);
   });
 
-  it('leaves an added line alone when the whole file is done in another way', () => {
+  it('takes an added line for one of the file once another task begins', () => {
     const session = open();
     const id = session.addLine(at(22));
-    expect(session.startRun(translate).queued).toBe(3);
-    expect(session.nextBatch()?.lines.map((line) => line.id)).toEqual([1, 2, 3]);
-    session.submit([1, 2, 3].map((line) => ({ id: line, text: `fr ${line}` })));
-    expect(currentText(lineOf(session, id))).toBe('mine');
-    expect(lineOf(session, id).revision.edited).toBe('mine');
+    expect(session.startRun(translate).queued).toBe(4);
+    expect(session.nextBatch()?.lines.map((line) => line.text)).toContain('mine');
+    session.submit([1, 2, 3, id].map((line) => ({ id: line, text: `fr ${line}` })));
+    expect(changeOf(lineOf(session, id))).toMatchObject({ base: 'mine', kind: null });
+    expect(labelOf(lineOf(session, id))).toMatch(/[a-z]$/);
+    // It is still no line of the file, and can be taken out.
+    session.removeLine(id);
+    expect(session.data.cues).toHaveLength(3);
   });
 
   it('leaves a line alone that was added during the run', () => {

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createCue, type Cue } from './model';
 import {
   applyResults,
+  baseText,
+  beginAnew,
+  beginTask,
   canRestore,
   currentText,
   discardCue,
@@ -14,7 +17,6 @@ import {
   resetCue,
   restoreCue,
   settleRun,
-  switchMode,
   taskProgress,
   type RunOptions,
 } from './cueOps';
@@ -78,7 +80,7 @@ describe('prepareRun', () => {
 
   it('re-translates lines when the target language changes', () => {
     const translated = applyResults(
-      prepareRun([switchMode(cue(1, 'hello'), 'translate')], { mode: 'translate', targetLanguage: 'fr' }).cues,
+      prepareRun([beginTask(cue(1, 'hello'), 'translate')], { mode: 'translate', targetLanguage: 'fr' }).cues,
       new Map([[1, 'bonjour']]),
     ).cues;
     expect(prepareRun(translated, { mode: 'translate', targetLanguage: 'fr' }).queuedIds).toEqual([]);
@@ -95,7 +97,7 @@ describe('prepareRun', () => {
   });
 
   it('refine re-translates selected lines from the translation source', () => {
-    const translating = switchMode(cue(1, 'hello'), 'translate');
+    const translating = beginTask(cue(1, 'hello'), 'translate');
     const translated = editCue(
       applyResults(prepareRun([translating], { mode: 'translate', targetLanguage: 'fr' }).cues, new Map([[1, 'salut']]))
         .cues[0],
@@ -106,47 +108,55 @@ describe('prepareRun', () => {
   });
 });
 
-describe('switching modes', () => {
-  it('starts a new stage from the current text and keeps history', () => {
-    const proofread = applyResults(prepareRun([cue(1, 'helo')], { mode: 'optimize' }).cues, new Map([[1, 'hello']]))
-      .cues[0];
-    const translating = switchMode(proofread, 'translate');
+describe('beginning another task', () => {
+  const [proofread] = applyResults(
+    prepareRun([cue(1, 'helo')], { mode: 'optimize' }).cues,
+    new Map([[1, 'hello']]),
+  ).cues;
+
+  it('makes the current text the original and keeps the stages before', () => {
+    const translating = beginTask(proofread, 'translate');
     expect(translating.revision).toEqual({ mode: 'translate', input: 'hello', status: 'idle' });
     expect(translating.history).toHaveLength(1);
     expect(isModified(translating)).toBe(false);
+    expect([translating.source, baseText(translating)]).toEqual(['helo', 'hello']);
+    expect(beginTask(translating, 'translate')).toBe(translating);
 
-    const translated = applyResults(
+    const [translated] = applyResults(
       prepareRun([translating], { mode: 'translate', targetLanguage: 'fr' }).cues,
       new Map([[1, 'bonjour']]),
-    ).cues[0];
-
-    const postProofread = switchMode(translated, 'optimize');
-    expect(isPostTranslationProofread(postProofread)).toBe(true);
-    expect(postProofread.revision.input).toBe('bonjour');
-    expect(switchMode(postProofread, 'optimize')).toBe(postProofread);
+    ).cues;
+    const again = beginTask(translated, 'optimize');
+    expect(isPostTranslationProofread(again)).toBe(true);
+    expect([again.revision.input, baseText(again)]).toEqual(['bonjour', 'bonjour']);
   });
 
-  it('is not post-translation proofreading after toggling Translate and back without running', () => {
-    const toggled = switchMode(switchMode(cue(1, 'hello'), 'translate'), 'optimize');
-    expect(toggled.history).toEqual([]);
-    expect(isPostTranslationProofread(toggled)).toBe(false);
+  it('leaves a line without any work as the file has it', () => {
+    const toggled = beginTask(beginTask(cue(1, 'hello'), 'translate'), 'optimize');
+    expect(toggled).toEqual(cue(1, 'hello'));
   });
 
-  it('is not post-translation proofreading when the translation run produced nothing', () => {
-    const translating = switchMode(cue(1, 'hello'), 'translate');
-    const settled = settleRun(prepareRun([translating], { mode: 'translate', targetLanguage: 'fr' }).cues)[0];
-    expect(isPostTranslationProofread(switchMode(settled, 'optimize'))).toBe(false);
+  it('can begin the same task anew', () => {
+    const anew = beginAnew(editCue(proofread, 'Hello'), 'optimize');
+    expect(anew.revision).toEqual({ mode: 'optimize', input: 'Hello', status: 'idle' });
+    expect(prepareRun([anew], { mode: 'optimize' }).queuedIds).toEqual([1]);
   });
 
-  it('is post-translation proofreading after a translation was generated or typed', () => {
-    const translating = switchMode(cue(1, 'hello'), 'translate');
-    const translated = applyResults(
-      prepareRun([translating], { mode: 'translate', targetLanguage: 'fr' }).cues,
-      new Map([[1, 'bonjour']]),
-    ).cues[0];
-    expect(isPostTranslationProofread(switchMode(translated, 'optimize'))).toBe(true);
-    expect(isPostTranslationProofread(switchMode(editCue(translating, 'salut'), 'optimize'))).toBe(true);
-    expect(isPostTranslationProofread(translated)).toBe(false);
+  it('takes no translation for one that was not made', () => {
+    const translating = beginTask(cue(1, 'hello'), 'translate');
+    const [settled] = settleRun(prepareRun([translating], { mode: 'translate', targetLanguage: 'fr' }).cues);
+    expect(isPostTranslationProofread(beginTask(settled, 'optimize'))).toBe(false);
+    // Typed before any language was asked for, it is a change of the original.
+    expect(isPostTranslationProofread(beginTask(editCue(translating, 'Hello'), 'optimize'))).toBe(false);
+    expect(isPostTranslationProofread(beginTask(editCue(settled, 'salut'), 'optimize'))).toBe(true);
+  });
+
+  it('knows the original in drafts from before there was a base', () => {
+    const old = {
+      ...proofread,
+      history: [{ ...proofread.revision, mode: 'translate' as const, targetLanguage: 'fr' }],
+    };
+    expect(baseText({ ...old, revision: { mode: 'optimize', input: 'bonjour', status: 'idle' } })).toBe('bonjour');
   });
 });
 
@@ -176,59 +186,35 @@ describe('going back and forth between proofreading and translating', () => {
   };
   const all = [1, 2, 3, 4];
 
-  it('loses nothing and changes no text when nothing is run', () => {
+  it('processes every line again, from the text each has', () => {
     const half = run(lines(), proofread, [1, 2], 'pf');
-    const toggled = half.map((item) => switchMode(switchMode(item, 'translate'), 'optimize'));
-    expect(toggled).toEqual(half);
-    expect(half.map((item) => currentText(switchMode(item, 'translate')))).toEqual(half.map(currentText));
-    expect(prepareRun(toggled, proofread).queuedIds).toEqual([3, 4]);
-  });
-
-  it('translates the proofread text, and the original where there is none', () => {
-    const half = run(lines(), proofread, [1, 2], 'pf');
-    expect(taskProgress(half, fr)).toMatchObject({ done: 0, left: 4, unproofread: 2 });
+    half[3] = editCue(half[3], 'mine');
+    expect(taskProgress(half, fr)).toEqual({ done: 0, left: 4, total: 4 });
     const { cues } = prepareRun(half, fr);
-    expect(cues.map(({ revision }) => revision.input)).toEqual(['pf line 1', 'pf line 2', 'line 3', 'line 4']);
+    expect(cues.map(({ revision }) => revision.input)).toEqual(['pf line 1', 'pf line 2', 'line 3', 'mine']);
+
+    const translated = run(half, fr, [1, 4], 'fr');
+    const next = prepareRun(translated, proofread);
+    expect(next.queuedIds).toEqual(all);
+    expect(next.cues.map(({ revision }) => revision.input)).toEqual(['fr pf line 1', 'pf line 2', 'line 3', 'fr mine']);
   });
 
-  it('proofreads only what is translated, and goes on with the rest afterwards', () => {
-    const half = run(lines(), fr, [1, 2], 'fr');
-    expect(lineStates(half, proofread)).toEqual(['left', 'left', 'untranslated', 'untranslated']);
-    const polished = run(half, proofread, all, 'pf');
-    expect(polished.map(currentText)).toEqual(['pf fr line 1', 'pf fr line 2', 'line 3', 'line 4']);
-    expect(taskProgress(polished, proofread)).toMatchObject({ done: 2, left: 0, total: 2, untranslated: 2 });
-
-    const next = prepareRun(polished, fr);
-    expect(next.queuedIds).toEqual([3, 4]);
-    expect(currentText(next.cues[0])).toBe('pf fr line 1');
-    expect(switchMode(polished[0], 'translate')).toMatchObject({
-      revision: { mode: 'translate', input: 'line 1', generated: 'fr line 1', edited: 'pf fr line 1' },
-    });
+  it('translates the translation when it is switched back', () => {
+    const polished = run(run(lines(), fr, all, 'fr'), proofread, all, 'pf');
+    for (const task of [fr, de]) {
+      const { cues, queuedIds } = prepareRun(polished, task);
+      expect(queuedIds).toEqual(all);
+      expect(cues[0].revision.input).toBe('pf fr line 1');
+    }
   });
 
-  it('counts every line without a translation as waiting for it, also proofread ones', () => {
-    const half = run(run(lines(), proofread, [1, 2, 3], 'pf'), fr, [1], 'fr');
-    expect(taskProgress(half, proofread)).toMatchObject({ done: 0, left: 1, untranslated: 3 });
-    expect(taskProgress(half, fr)).toMatchObject({ done: 1, left: 3, unproofread: 1 });
-  });
-
-  it('starts another language from the text before the first translation', () => {
+  it('translates into another language from the text the task began with, also what the user edited', () => {
     const translated = run(run(lines(), proofread, all, 'pf'), fr, all, 'fr');
-    const polished = run(translated, proofread, all, 'pf2');
-    const { cues, queuedIds } = prepareRun(polished, de);
-    expect(queuedIds).toEqual(all);
-    expect(cues[0].revision.input).toBe('pf line 1');
-    expect(cues[0].history.map(({ mode }) => mode)).toEqual(['optimize']);
-  });
-
-  it('keeps a translation the user edited, but translates an original they edited', () => {
-    const translated = run(lines(), fr, all, 'fr');
     translated[0] = editCue(translated[0], 'mine');
-    expect(lineStates(translated, proofread)).toEqual(['done', 'left', 'left', 'left']);
     expect(lineStates(translated, fr)).toEqual(['done', 'done', 'done', 'done']);
-
-    const { cues } = prepareRun([editCue(cue(1, 'hello'), 'my hello')], fr);
-    expect(cues[0].revision).toMatchObject({ input: 'my hello', status: 'queued' });
+    const { cues, queuedIds } = prepareRun(translated, de);
+    expect(queuedIds).toEqual(all);
+    expect(cues.map(({ revision }) => revision.input)).toEqual(all.map((id) => `pf line ${id}`));
   });
 
   it('does lines again from the text before the task, except those of the user', () => {
@@ -239,16 +225,19 @@ describe('going back and forth between proofreading and translating', () => {
     expect(cues[1].revision.input).toBe('line 2');
   });
 
-  it('leaves lines outside a selection in the stage they are in', () => {
+  it('leaves lines outside a selection as they are', () => {
     const translated = run(lines(), fr, all, 'fr');
-    const { cues } = prepareRun(translated, { ...proofread, selectedIds: new Set([2]) });
-    expect(cues[0]).toBe(translated[0]);
+    const { cues, queuedIds } = prepareRun(translated, { ...proofread, selectedIds: new Set([2]) });
+    expect(queuedIds).toEqual([2]);
+    expect(cues.map(currentText)).toEqual(all.map((id) => `fr line ${id}`));
     expect(cues[1].revision).toMatchObject({ mode: 'optimize', input: 'fr line 2' });
   });
 
-  it('does not take a file for a translated one because of a typed line', () => {
+  it('takes a line typed before the first translation for a change of the original', () => {
     const typed = lines();
-    typed[0] = editCue(switchMode(typed[0], 'translate'), 'salut');
-    expect(lineStates(typed, proofread)).toEqual(['done', 'left', 'left', 'left']);
+    typed[0] = editCue(beginTask(typed[0], 'translate'), 'Line one');
+    const { cues, queuedIds } = prepareRun(typed, fr);
+    expect(queuedIds).toEqual(all);
+    expect(cues[0].revision.input).toBe('Line one');
   });
 });
