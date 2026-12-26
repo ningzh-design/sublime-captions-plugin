@@ -11,7 +11,7 @@ import { startWebServer } from './web';
 // stdout carries the MCP protocol; everything else must go to stderr.
 console.log = console.error;
 
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 const here = path.dirname(path.resolve(process.argv[1]));
 const dataDirectory = process.env.CAPTIONS_DATA_DIR || path.join(homedir(), '.sublime-captions');
 
