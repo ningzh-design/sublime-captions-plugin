@@ -18,6 +18,14 @@ export const labelClasses = 'text-slate-600 dark:text-slate-300';
 export const smallButton =
   'flex-shrink-0 h-9 px-4 rounded-full font-medium bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 transition-colors';
 
+/**
+ * The buttons of a question beside its one filled button, without a fill of their own so that they do not compete with
+ * it: another way to go on in dark text, and the way back quieter still. See-through, as they stand on two grounds.
+ */
+const plainButton = 'flex-shrink-0 h-9 px-3 rounded-full hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors';
+export const otherButton = `${plainButton} font-medium text-slate-700 dark:text-slate-200`;
+export const cancelButton = `${plainButton} text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200`;
+
 interface SelectProps {
   label: string;
   value: string;

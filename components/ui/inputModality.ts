@@ -7,6 +7,9 @@ let modality: InputModality =
     ? 'keyboard'
     : 'pointer';
 
+/** Held for another key or for a click. Alone they are no keyboard use: Shift is also the first key of a screenshot. */
+const MODIFIERS = new Set(['Shift', 'CapsLock', 'Fn', 'AltGraph']);
+
 const setModality = (next: InputModality) => {
   if (modality === next) return;
   modality = next;
@@ -22,6 +25,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener(
     'keydown',
     (event) => {
+      if (MODIFIERS.has(event.key)) return;
       if (!event.metaKey && !event.ctrlKey && !event.altKey) setModality('keyboard');
     },
     true,

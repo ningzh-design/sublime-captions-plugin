@@ -11,7 +11,7 @@ import { saveRunOptions } from './preferences';
 import { Fold } from './Fold';
 import { SaveQuestion } from './SaveQuestion';
 import { useSmoothWidth } from './SmoothButton';
-import { labelClasses, noteOf, planRun, planSelection, smallButton, StartForm } from './StartForm';
+import { cancelButton, labelClasses, noteOf, planRun, planSelection, StartForm } from './StartForm';
 import { nextGroup } from './selection';
 import { useEditorStore } from './store';
 import { setSwitching, useSwitching } from './switching';
@@ -509,7 +509,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
                     setIsAsking(false);
                     redoRef.current?.focus();
                   }}
-                  className={smallButton}
+                  className={cancelButton}
                 >
                   {text.cancelBtn}
                 </button>

@@ -3103,6 +3103,21 @@ describe('Editor: files', () => {
     await ui.panel().getByText('Translate', { exact: true }).click();
     const question = page.getByRole('alertdialog', { name: 'Switch to translation?' });
     await question.waitFor();
+    // The main button has the focus, but a ring only for the keyboard: a key held for a screenshot draws none.
+    const main = ui.button('Save and switch', question);
+    const isRinged = () =>
+      main.evaluate((item) => {
+        const { outlineStyle, outlineColor } = getComputedStyle(item);
+        return outlineStyle !== 'none' && outlineColor === 'rgb(50, 205, 50)';
+      });
+    await until('the focus', () => main.evaluate((item) => item === document.activeElement));
+    for (const key of ['Shift', 'Meta+Shift', 'CapsLock']) {
+      await page.keyboard.press(key);
+      assert.equal(await isRinged(), false, key);
+    }
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await until('the ring', isRinged);
     chmodSync(folder, 0o555);
     try {
       await ui.button('Save and switch', question).click();
@@ -3146,8 +3161,16 @@ describe('Editor: files', () => {
             items.map((item) => ({
               top: item.getBoundingClientRect().top,
               isCut: item.scrollWidth > item.clientWidth,
+              isFilled: getComputedStyle(item).backgroundColor !== 'rgba(0, 0, 0, 0)',
             })),
           );
+          // One button stands out: the one that goes on, last in a row and on top in a column.
+          assert.deepEqual(
+            buttons.map(({ isFilled }) => isFilled),
+            [false, false, true],
+            `${name} ${width}`,
+          );
+          if (width === 360) assert.ok(buttons[2].top < buttons[1].top && buttons[1].top < buttons[0].top, name);
           assert.equal(
             buttons.some(({ isCut }) => isCut),
             false,

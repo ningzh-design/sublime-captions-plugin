@@ -2,7 +2,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { Dialog } from '../components/ui/Dialog';
 import { CheckIcon } from '../components/ui/Icons';
 import type { SaveRequest, SaveTarget } from '../src/messages';
-import { smallButton } from './StartForm';
+import { cancelButton, otherButton } from './StartForm';
 import { fetchSaveTarget, useConnection } from './sync';
 import { useText } from './text';
 
@@ -136,13 +136,13 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
           {text.remember}
         </label>
       )}
-      {/* Side by side, the longest language needs about this much. */}
-      <div className="flex flex-col min-[540px]:flex-row min-[540px]:justify-end gap-2">
+      {/* Side by side, the longest language needs about this much. In a column, the main button is on top. */}
+      <div className="flex flex-col-reverse min-[540px]:flex-row min-[540px]:justify-end gap-2">
         <button
           type="button"
           data-autofocus={request ? undefined : true}
           onClick={unlessSaving(onCancel)}
-          className={smallButton}
+          className={cancelButton}
         >
           {text.cancelBtn}
         </button>
@@ -151,7 +151,7 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
           onClick={unlessSaving(() => goOn('skip'))}
           className={
             request
-              ? smallButton
+              ? otherButton
               : 'h-9 px-4 rounded-full font-medium bg-slate-700 hover:bg-slate-800 dark:bg-slate-200 dark:hover:bg-white text-white dark:text-slate-900 transition-colors'
           }
         >

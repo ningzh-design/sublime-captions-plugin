@@ -3,7 +3,7 @@ import { Dialog } from '../components/ui/Dialog';
 import { ChevronDownIcon, DownloadIcon } from '../components/ui/Icons';
 import type { SaveRequest, SaveTarget } from '../src/messages';
 import { formatsFor, isHandoff, isOriginalProofread, versionName, versionsOf, type Handoff } from '../src/versions';
-import { labelClasses, smallButton } from './StartForm';
+import { cancelButton, labelClasses, smallButton } from './StartForm';
 import { useEditorStore } from './store';
 import { fetchSaveTarget, pickSaveFolder, useConnection } from './sync';
 import { useText } from './text';
@@ -270,7 +270,7 @@ const SaveForm: React.FC<SaveFormProps> = ({ titleId, isOpen, isSaving, onSave, 
       </p>
 
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onClose} className={smallButton}>
+        <button type="button" onClick={onClose} className={cancelButton}>
           {text.cancelBtn}
         </button>
         <button
