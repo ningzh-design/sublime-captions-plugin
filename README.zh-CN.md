@@ -121,7 +121,7 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 ### 重新导出后接着做
 
 - 重新导出字幕后，打开同一个文件就能接着做。文字相同的行会保留之前的校对、翻译、手动修改和待确认标记，时间以新文件为准。
-- 编辑器的“打开”菜单会标出重新导出过的文件，点一下就换到新版。
+- 编辑器开着时重新导出了字幕，点文件名左边的文件夹图标，再选一次这个文件。如果没换就保存，会提醒你原文件有变动。
 - 你改过的行如果在新文件里找不到，会单独列出来。
 - 导出时换了文件名的话，告诉 AI 它对应之前的哪份字幕。
 
@@ -136,6 +136,7 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 - 保存为新文件，格式、文件名和位置都可以选。SRT 和 VTT 可以互转，ASS 可以转成这两种。
 - 要在剪辑软件里用，可以存成 Final Cut Pro 的 `.fcpxml`（每句是一个可编辑的标题），或 After Effects 的 `.jsx` 脚本（每句是一个文字图层）。DaVinci Resolve 和 Premiere Pro 直接导入 SRT 就行。
 - 有译文时，可以只存译文，或存双语（哪种语言在上都行）、原文、校对前的译文。
+- 切换任务或打开其他字幕时，如果当前内容还没存成文件，会先问你，可以一键保存再继续。切换任务的询问可以记住选择，之后在“⋯”里修改。
 - 列出字数过多、时间重叠、显示不到半秒和没有文字的行。
 - 在编辑器里保存后，AI 客户端会收到通知，接着做你交代过的下一步。
 
@@ -171,7 +172,7 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 | `⌘Enter` / `Ctrl+Enter` | 确认编辑 |
 | `Esc` | 取消编辑 |
 | `Option+Enter` / `Alt+Enter` | 编辑时重听这一行 |
-| `Option+[` `]` / `Alt+[` `]` | 新增行时，把视频当前位置设为开始或结束时间 |
+| `Option+[` `]` / `Alt+[` `]` | 编辑或新增行时，把视频当前位置设为开始或结束时间 |
 
 ## 数据和隐私
 
@@ -181,7 +182,7 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 
 ## 已知限制
 
-- 视频和字幕必须是同一个剪辑版本，不能设置时间偏移，也不能改已有行的时间。
+- 视频和字幕必须是同一个剪辑版本，不能设置时间偏移，时间只能在编辑器里逐行修改。
 - 能否播放取决于浏览器支持的编码。放不了时，换成 H.264 编码的 MP4。
 - 改动分类主要用中文测试过。
 - ASS 和 SSA 不能新增行。整句换掉时（例如翻译），句子中间的样式标签会丢失，保存时会列出这些行。
