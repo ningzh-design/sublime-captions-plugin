@@ -458,6 +458,13 @@ export const isUnprocessed = (cue: ReviewCue): boolean =>
   hasNoResult(cue) ||
   (cue.revision.mode === 'translate' && cue.revision.generated === undefined && cue.revision.edited === undefined);
 
+/** A run has worked on the line. One the user added is done from the start, which says nothing about a run. */
+export const isResult = (cue: ReviewCue): boolean => !cue.added && cue.revision.status === 'done';
+
+/** The line has what it needs: a result, or text the user wrote. `stopped` are the lines a stopped run left. */
+export const isLineDone = (cue: ReviewCue, stopped: ReadonlySet<number>): boolean =>
+  !(cue.revision.status === 'queued' || stopped.has(cue.id) || isUnprocessed(cue));
+
 export const keepCue = (cue: ReviewCue): ReviewCue =>
   cue.check ? { ...cue, check: { ...cue.check, done: true } } : cue;
 

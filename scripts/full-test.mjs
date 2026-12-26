@@ -2675,6 +2675,40 @@ describe('Editor: files', () => {
     await shows('bee');
     assert.deepEqual(page.problems, []);
   });
+  it('asks before another file is opened after a run of a few lines, also when their text stayed the same', async () => {
+    const same = ({ text }) => text;
+    const open = async () => {
+      const ai = await startAi();
+      await ai.call('open_subtitles', { path: write(newFolder(), 'a.srt', srt(['one', 'two', 'three', 'four'])) });
+      const page = await openEditor(ai);
+      await page.ui.row(1).waitFor();
+      await page.ui.closeRunMenu();
+      return { ai, page, question: page.getByRole('alertdialog', { name: 'Open other subtitles?' }) };
+    };
+    const press = (page) => page.ui.button('Open subtitles').click();
+    for (const [answer, words] of [
+      [same, /Lines done in this file: 2 of 4\./],
+      [({ text }) => ({ text, check: { reason: 'Why?', options: ['x'] } }), /Lines done in this file: 2 of 4\./],
+      [({ text }) => `${text}!`, /Your changes have not been saved/],
+    ]) {
+      const { ai, page, question } = await open();
+      await ai.work((await ai.call('start_run', { mode: 'proofread', line_ids: [2, 3] })).next, answer);
+      await page.locator('header').getByText('2 / 4').waitFor();
+      await press(page);
+      await question.getByText(words).waitFor();
+      await page.ui.button('Cancel', question).click();
+      await question.waitFor({ state: 'hidden' });
+      if (answer !== same) continue;
+      // Saved, there is nothing to ask.
+      await page.ui.save();
+      await page
+        .locator('header')
+        .getByText(/· *Saved$/)
+        .waitFor();
+      await Promise.all([page.waitForEvent('filechooser'), press(page)]);
+      assert.equal(await question.isVisible(), false);
+    }
+  });
   it('says what is wrong with a file', async () => {
     const ai = await startAi();
     const page = await openEditor(ai);

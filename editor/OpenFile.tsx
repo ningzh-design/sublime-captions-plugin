@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Dialog } from '../components/ui/Dialog';
+import { isLineDone, isResult } from '../src/changes';
 import { FolderIcon } from './icons';
 import { useEditorStore } from './store';
 import { smallButton } from './StartForm';
@@ -12,10 +13,18 @@ const isRecording = (file: File) => /^(video|audio)\//.test(file.type) || /\.mkv
 /** What another file would interrupt or put aside, in words. None when the open file has nothing to lose sight of. */
 function useAtStake(): string | null {
   const text = useText();
-  const left = useEditorStore((state) => state.cues.filter((cue) => cue.revision.status === 'queued').length);
-  const isUnsaved = useConnection((state) => state.saved === 'unsaved');
+  const cues = useEditorStore((state) => state.cues);
+  const saved = useConnection((state) => state.saved);
+  const stopped = useConnection((state) => state.stopped);
+  const left = cues.filter((cue) => cue.revision.status === 'queued').length;
   if (left > 0) return text.openWhileRunning.replace('{count}', String(left));
-  return isUnsaved ? text.openUnsaved : null;
+  if (saved === 'unsaved') return text.openUnsaved;
+  // Lines the AI has gone through are work as well when their text stayed the same: they may have a question.
+  if (saved === 'saved' || !cues.some(isResult)) return null;
+  const kept = cues.filter((cue) => !cue.deleted);
+  return text.openProcessed
+    .replace('{done}', String(kept.filter((cue) => isLineDone(cue, stopped)).length))
+    .replace('{total}', String(kept.length));
 }
 
 interface OpenQuestionProps {

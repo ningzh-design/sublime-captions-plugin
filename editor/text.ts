@@ -315,6 +315,8 @@ const en = {
     'The AI is still working on this file. Lines left: {count}. Opening another file stops that; finished lines are kept.',
   openUnsaved:
     'Your changes have not been saved as a file yet. They are kept, and come back when you open this file again.',
+  openProcessed:
+    'Lines done in this file: {done} of {total}. They have not been saved as a file yet. They are kept, and come back when you open this file again.',
   carried: 'The file was exported again. Lines that keep the earlier work: {count}.',
   carriedLeft: 'New or different, still to be processed: {count}.',
   carriedLost: 'Written by you, but not in the new file: {count} ({lines}).',
@@ -656,6 +658,7 @@ export const editorText: Record<Lang, EditorText> = {
     openYes: '仍要打开',
     openWhileRunning: 'AI 还在处理当前字幕，还有 {count} 行没处理完。换文件会中断处理，已处理的行会保留。',
     openUnsaved: '当前字幕的改动还没有保存成文件。换文件后改动会保留，再打开这个文件时恢复。',
+    openProcessed: '当前字幕已处理 {done} / {total} 行，还没有保存成文件。换文件后进度会保留，再打开这个文件时恢复。',
     carried: '文件重新导出过，{count} 行沿用了之前的结果。',
     carriedLeft: '{count} 行是新的或文字有变化，还没处理。',
     carriedLost: '你改过的 {count} 行在新文件里找不到：{lines}。',
@@ -992,6 +995,7 @@ export const editorText: Record<Lang, EditorText> = {
     openYes: '仍要開啟',
     openWhileRunning: 'AI 還在處理目前的字幕，還有 {count} 行沒處理完。換檔案會中斷處理，已處理的行會保留。',
     openUnsaved: '目前字幕的修改還沒有儲存成檔案。換檔案後修改會保留，再開啟這個檔案時恢復。',
+    openProcessed: '目前字幕已處理 {done} / {total} 行，還沒有儲存成檔案。換檔案後進度會保留，再開啟這個檔案時恢復。',
     carried: '檔案重新匯出過，{count} 行沿用了之前的結果。',
     carriedLeft: '{count} 行是新的或文字有變化，還沒處理。',
     carriedLost: '你改過的 {count} 行在新檔案裡找不到：{lines}。',
@@ -1341,6 +1345,8 @@ export const editorText: Record<Lang, EditorText> = {
       'L’IA travaille encore sur ce fichier. Lignes restantes : {count}. En ouvrir un autre l’interrompt ; les lignes terminées sont conservées.',
     openUnsaved:
       'Vos modifications ne sont pas encore enregistrées dans un fichier. Elles sont conservées et reviennent quand vous rouvrez ce fichier.',
+    openProcessed:
+      'Lignes traitées dans ce fichier : {done} sur {total}. Elles ne sont pas encore enregistrées dans un fichier. Elles sont conservées et reviennent quand vous rouvrez ce fichier.',
     carried: 'Le fichier a été exporté à nouveau. {count} ligne(s) gardent le travail précédent.',
     carriedLeft: '{count} ligne(s) nouvelles ou différentes restent à traiter.',
     carriedLost: '{count} ligne(s) que vous aviez écrites ne sont plus dans le fichier : {lines}.',

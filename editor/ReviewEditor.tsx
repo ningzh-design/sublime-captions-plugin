@@ -15,6 +15,8 @@ import {
   countChanges,
   hasNoResult,
   isEditKind,
+  isLineDone,
+  isResult,
   isUnprocessed,
   labelOf,
   reapplyCue,
@@ -550,10 +552,10 @@ export const ReviewEditor: React.FC = () => {
       const waiting = written.filter((cue) => cue.revision.status === 'queued').length || stopped.size;
       const open = countChanges(written).check ?? 0;
       // The original and the earlier translation have nothing that is still to be done.
-      const isResult = request.version !== 'original' && request.version !== 'unproofread';
+      const isOfResult = request.version !== 'original' && request.version !== 'unproofread';
       const notes = [
-        ...(isResult && waiting > 0 ? [text.savedPending.replace('{count}', String(waiting))] : []),
-        ...(isResult && open > 0 ? [text.savedOpen.replace('{count}', String(open))] : []),
+        ...(isOfResult && waiting > 0 ? [text.savedPending.replace('{count}', String(waiting))] : []),
+        ...(isOfResult && open > 0 ? [text.savedOpen.replace('{count}', String(open))] : []),
         ...warnings.map(({ code, lineIds }) => {
           const labels = written.filter((cue) => lineIds.includes(cue.id)).map((cue) => `#${labelOf(cue)}`);
           const listed = labels.slice(0, MAX_NAMED_LINES).join(', ') + (labels.length > MAX_NAMED_LINES ? '…' : '');
@@ -599,9 +601,7 @@ export const ReviewEditor: React.FC = () => {
   const unprocessedCount = isUntouched ? 0 : cues.filter((cue) => !cue.deleted && isUnprocessed(cue)).length;
   /** How much of the whole file is done. The progress button counts the lines of a run, which can be a few. */
   const kept = cues.filter((cue) => !cue.deleted);
-  const doneCount = kept.filter(
-    (cue) => !(cue.revision.status === 'queued' || stopped.has(cue.id) || isUnprocessed(cue)),
-  ).length;
+  const doneCount = kept.filter((cue) => isLineDone(cue, stopped)).length;
   /** The line a stopped run goes on with. */
   const stoppedAt = isRunning ? undefined : kept.find((cue) => stopped.has(cue.id));
   const isAllDone = !isRunning && !stoppedAt && doneCount === kept.length;
@@ -1023,9 +1023,6 @@ function initialOptions(context: RunContext, cues: Cue[]): RunOptions {
     translationStyleLevel,
   };
 }
-
-/** A run has worked on the line. One the user added is done from the start, which says nothing about a run. */
-const isResult = (cue: ReviewCue) => !cue.added && cue.revision.status === 'done';
 
 /** The saved line would differ from the original. */
 const isAltered = (cue: Cue) => cue.deleted || currentText(cue) !== cue.source;
