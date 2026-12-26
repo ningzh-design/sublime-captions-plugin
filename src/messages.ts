@@ -42,6 +42,8 @@ export interface SaveRequest {
   /** Without the extension. */
   name?: string;
   folder?: string;
+  /** Saved on the way to something else in the editor. It is not the sign that the subtitles are finished. */
+  isBackup?: boolean;
 }
 
 /** Where a file would be written. */

@@ -36697,6 +36697,7 @@ var Studio = class {
       draft,
       // The next save takes the place of the one before the new export.
       written: brought && previous ? previous.written : /* @__PURE__ */ new Map(),
+      backups: /* @__PURE__ */ new Set(),
       glossary: glossary ? glossary.name : void 0,
       carried,
       media
@@ -37197,11 +37198,17 @@ var Studio = class {
   }
   /**
    * The user saves in the editor. The AI client may have been asked for a step that needs the file, such as burning the
-   * subtitles in, and would otherwise only hear of it when the user writes.
+   * subtitles in, and would otherwise only hear of it when the user writes. It hears nothing of a backup, but does when
+   * the user then saves the same as the result.
    */
-  async saveFromEditor(request) {
+  async saveFromEditor({ isBackup, ...request }) {
     const { open: open4 } = this;
-    const { isNew, ...result } = await this.save(request);
+    const { isNew: isWritten, ...result } = await this.save(request);
+    if (isBackup) {
+      if (isWritten) open4.backups.add(result.path);
+      return result;
+    }
+    const isNew = open4.backups.delete(result.path) || isWritten;
     if (isNew && this.current === open4 && open4.session.remaining === 0 && this.handover !== "new")
       this.inbox.put(
         `The user saved ${JSON.stringify(result.path)} in the editor (version: ${request.version ?? "current"}). Call get_editor_state first; only after it can the watch command run again: run it. If the user asked in this chat for a step that comes after the subtitles, such as burning them in, rendering or importing them, go on with it and use this file. If get_editor_state shows waitingForDecision or problems, name them before you render. Files made earlier from these subtitles, such as a render plan, still have the old text: get_lines with filter "changed" has the lines to put right there. If they asked for no such step, start nothing and say at most one short sentence.`,
@@ -46118,7 +46125,8 @@ var saveRequest = external_exports.object({
   version: external_exports.enum(VERSIONS).optional(),
   format: external_exports.enum(SAVE_FORMATS).optional(),
   name: external_exports.string().max(250).optional(),
-  folder: external_exports.string().max(4e3).optional()
+  folder: external_exports.string().max(4e3).optional(),
+  isBackup: external_exports.boolean().optional()
 });
 var lookRequest = external_exports.object({
   change: lookSchema.optional(),

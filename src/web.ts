@@ -76,6 +76,7 @@ const saveRequest = z.object({
   format: z.enum(SAVE_FORMATS).optional(),
   name: z.string().max(250).optional(),
   folder: z.string().max(4000).optional(),
+  isBackup: z.boolean().optional(),
 });
 
 /** `change`: a choice of the user. `known`: what a tab has from before, and the language it shows. */

@@ -2,14 +2,18 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightIcon, ChevronDownIcon, RestartIcon } from '../components/ui/Icons';
 import { IconButton } from '../components/ui/IconButton';
 import { getInputModality } from '../components/ui/inputModality';
-import type { RunOptions } from '../src/messages';
+import { hasTranslation } from '../domain/subtitle/cueOps';
+import { countChanges, isResult } from '../src/changes';
+import type { RunOptions, SaveRequest } from '../src/messages';
+import { versionName, versionsOf } from '../src/versions';
 import { saveRunOptions } from './preferences';
 import { Fold } from './Fold';
+import { SaveQuestion } from './SaveQuestion';
 import { useSmoothWidth } from './SmoothButton';
 import { labelClasses, noteOf, planRun, planSelection, smallButton, StartForm } from './StartForm';
 import { nextGroup } from './selection';
 import { useEditorStore } from './store';
-import { askThenStart, controlRun, startRun, useConnection } from './sync';
+import { askThenStart, controlRun, startRun, unsentLines, useConnection } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText } from './text';
 import { usePresence } from './usePresence';
 import { useSelectionName } from './useSelectionName';
@@ -38,6 +42,8 @@ interface RunProgressProps {
    * kept without a start, or what went wrong. `failed` is a whole sentence.
    */
   onStarted: (result: StartOutcome, isSelection: boolean) => void;
+  /** Writes a file, and says what went wrong, if anything did. */
+  onSave: (request: SaveRequest) => Promise<string | undefined>;
   /** The lines in the list, to go to those that are selected. */
   shownIds: number[];
   onJump: (id: number) => void;
@@ -58,6 +64,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   options,
   onOptions,
   onStarted,
+  onSave,
   shownIds,
   onJump,
 }) => {
@@ -67,6 +74,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
   const isWorking = isUnfinished && online && !isStopped && !isPaused && !resuming;
   const isRunning = isUnfinished && !isStopped;
   const cues = useEditorStore((state) => state.cues);
+  const fileName = useEditorStore((state) => state.document!.fileName);
   const [isOpen, setIsOpen] = useState(isNew);
   const isShown = usePresence(isOpen);
   /** Other choices were made after a stop, so the arrow starts with those instead of going on. */
@@ -151,6 +159,54 @@ export const RunProgress: React.FC<RunProgressProps> = ({
     }
     onJump(next);
   };
+
+  /** The other task, which the user has picked and is asked about. It stays while the question fades out. */
+  const [switchTo, setSwitchTo] = useState<RunOptions>(options);
+  const [isSwitching, setIsSwitching] = useState(false);
+  /** The lines as they were when the user chose to go on without a file. Going back and forth does not ask again. */
+  const settledCues = useRef<typeof cues>(null);
+  const change = (next: RunOptions) => {
+    setIsChanged(true);
+    onOptions(next);
+  };
+  const changeOrAsk = (next: RunOptions) => {
+    const { saved } = useConnection.getState();
+    const isAtStake = saved === 'unsaved' || unsentLines().length > 0 || (saved !== 'saved' && cues.some(isResult));
+    if (next.processingMode === options.processingMode || !isAtStake || settledCues.current === cues)
+      return change(next);
+    setSwitchTo(next);
+    setIsSwitching(true);
+  };
+  const endSwitching = (isConfirmed: boolean) => {
+    setIsSwitching(false);
+    if (isConfirmed) {
+      settledCues.current = useEditorStore.getState().cues;
+      change(switchTo);
+    }
+    // The dialog gives the focus back to the task that was pressed, which is not the chosen one after a cancel.
+    requestAnimationFrame(() =>
+      panelRef.current?.querySelector<HTMLElement>('input:checked')?.focus({ preventScroll: true }),
+    );
+  };
+  const question = useMemo(() => {
+    const isToTranslation = switchTo.processingMode === 'translate';
+    const isTranslated = cues.some((cue) => !cue.deleted && hasTranslation(cue));
+    const open = countChanges(cues).check ?? 0;
+    const kept = isToTranslation
+      ? isTranslated
+        ? text.switchKeepsTranslated
+        : text.switchKeepsToTranslate
+      : isTranslated
+        ? text.switchKeepsTranslation
+        : text.switchKeepsToProofread;
+    // The proofread translation is saved under the plain name later, so this file gets another one and stays.
+    const isBeforeProofread = !isToTranslation && isTranslated && !versionsOf(cues).includes('unproofread');
+    return {
+      title: isToTranslation ? text.switchToTranslate : text.switchToProofread,
+      notes: [kept, ...(open > 0 ? [text.switchOpen.replace('{count}', String(open))] : [])],
+      request: { name: versionName(fileName, cues, isBeforeProofread ? 'unproofread' : 'current') },
+    };
+  }, [switchTo, cues, fileName, text]);
 
   const start = async (redo = plan.redo) => {
     const { selected } = plan;
@@ -446,10 +502,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           <div className="mt-3">
             <StartForm
               options={options}
-              onChange={(next) => {
-                setIsChanged(true);
-                onOptions(next);
-              }}
+              onChange={changeOrAsk}
               plan={plan}
               hiddenCount={hiddenCount}
               isRunning={isRunning}
@@ -458,6 +511,16 @@ export const RunProgress: React.FC<RunProgressProps> = ({
           </div>
         </div>
       )}
+      {/* Outside the menu, which cuts what is larger, but within the root: a press in the question leaves the menu open. */}
+      <SaveQuestion
+        isOpen={isSwitching}
+        {...question}
+        skipLabel={text.switchOnly}
+        saveLabel={text.switchSave}
+        onSave={onSave}
+        onCancel={() => endSwitching(false)}
+        onContinue={() => endSwitching(true)}
+      />
     </div>
   );
 };

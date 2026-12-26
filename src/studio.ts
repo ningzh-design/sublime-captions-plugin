@@ -75,6 +75,8 @@ interface OpenFile {
   draft: Draft;
   /** The files this session wrote, with the version and format in each. */
   written: Map<string, string>;
+  /** Those the AI client was not told about, as the user went on working. */
+  backups: Set<string>;
   /** The video or audio the user can check lines against. */
   media?: MediaInfo & { path: string };
   /** The glossary in use. Its terms are among those of the file, which can have others of its own. */
@@ -259,6 +261,7 @@ export class Studio {
       draft,
       // The next save takes the place of the one before the new export.
       written: brought && previous ? previous.written : new Map(),
+      backups: new Set(),
       glossary: glossary ? glossary.name : undefined,
       carried,
       media,
@@ -859,11 +862,17 @@ export class Studio {
 
   /**
    * The user saves in the editor. The AI client may have been asked for a step that needs the file, such as burning the
-   * subtitles in, and would otherwise only hear of it when the user writes.
+   * subtitles in, and would otherwise only hear of it when the user writes. It hears nothing of a backup, but does when
+   * the user then saves the same as the result.
    */
-  async saveFromEditor(request: SaveRequest) {
+  async saveFromEditor({ isBackup, ...request }: SaveRequest) {
     const { open } = this;
-    const { isNew, ...result } = await this.save(request);
+    const { isNew: isWritten, ...result } = await this.save(request);
+    if (isBackup) {
+      if (isWritten) open.backups.add(result.path);
+      return result;
+    }
+    const isNew = open.backups.delete(result.path) || isWritten;
     // A run ends with a word from the AI client anyway, and a file it was never told about is the user's own work.
     if (isNew && this.current === open && open.session.remaining === 0 && this.handover !== 'new')
       this.inbox.put(

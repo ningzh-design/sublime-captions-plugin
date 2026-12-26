@@ -792,6 +792,7 @@ export const ReviewEditor: React.FC = () => {
               options={isRunning ? initialOptions(context, cues) : runOptions}
               onOptions={setRunOptions}
               onStarted={handleStarted}
+              onSave={save}
               shownIds={shownIds}
               onJump={jumpTo}
             />

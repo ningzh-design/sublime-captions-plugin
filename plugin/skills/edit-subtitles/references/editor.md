@@ -39,7 +39,7 @@ The first button above the list chooses what it shows:
 
 ## Runs
 
-The progress button above the list shows the task, “Proofread” (校对) or “Translate” (翻译), with a ring once a run has begun. Its menu has the settings. It has no text field: names, terms and wishes are said in the chat, and the row “Custom instructions” (自定义指令) shows them. The line under the file name says how many lines are done.
+The progress button above the list shows the task, “Proofread” (校对) or “Translate” (翻译), with a ring once a run has begun. Its menu has the settings. It has no text field: names, terms and wishes are said in the chat, and the row “Custom instructions” (自定义指令) shows them. The line under the file name says how many lines are done. When the user picks the other task there and the work is not saved as a file yet, the editor first offers to save a copy. You are not told about that copy; it is no sign that the subtitles are finished. The changes are kept either way.
 
 ## Selected lines
 

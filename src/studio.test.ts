@@ -676,6 +676,16 @@ describe('saving in the editor', () => {
     expect(messageOf(inbox)).not.toBe('');
   });
 
+  it('says nothing about a backup, until the user saves the same as the result', async () => {
+    const { inbox, studio } = await setUp();
+    studio.edit([{ id: 1, text: '改过' }]);
+    await studio.saveFromEditor({ isBackup: true });
+    expect(messageOf(inbox)).toBe('');
+    expect(studio.saveState).toBe('saved');
+    await studio.saveFromEditor({});
+    expect(messageOf(inbox)).toContain('a_proofread.srt');
+  });
+
   it('says nothing during a run, about a file the AI client does not know, or when the AI client saves', async () => {
     const { inbox, studio } = await setUp();
     await studio.save();

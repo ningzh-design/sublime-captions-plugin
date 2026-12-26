@@ -2715,6 +2715,161 @@ describe('Editor: files', () => {
       assert.equal(await question.isVisible(), false);
     }
   });
+  it('asks to save before the task is switched, and keeps the work either way', async () => {
+    const folder = newFolder();
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(folder, 'talk.srt', srt(['helo', 'two', 'three'])) });
+    const page = await openEditor(ai);
+    const { ui } = page;
+    await ui.row(1).waitFor();
+    const chosen = () => ui.panel().locator('input:checked').inputValue();
+    const pick = async (task) => {
+      await ui.openRunMenu();
+      await ui.panel().getByText(task, { exact: true }).click();
+    };
+    const toTranslation = page.getByRole('alertdialog', { name: 'Switch to translation?' });
+    const toProofread = page.getByRole('alertdialog', { name: 'Switch to proofreading?' });
+    const closed = (question) => question.waitFor({ state: 'hidden' });
+
+    // Nothing was done yet.
+    await pick('Translate');
+    await until('the other task', async () => (await chosen()) === 'translate');
+    await pick('Proofread');
+    await until('the first task', async () => (await chosen()) === 'optimize');
+
+    // Right after an edit, which the server may not know about yet.
+    await ui.edit(1, 'hello');
+    await pick('Translate');
+    await toTranslation.getByText('talk_proofread.srt').waitFor();
+    await toTranslation.getByText('The translation starts from the changed text').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save and switch');
+    await page.keyboard.press('Escape');
+    await closed(toTranslation);
+    assert.equal(await chosen(), 'optimize');
+    assert.equal(await ui.isRunMenuOpen(), true, 'only the question closes');
+    await until('the focus', () => page.evaluate(() => document.activeElement.value === 'optimize'));
+
+    // Without a file. Going back and forth does not ask again, but does after another change.
+    await page.keyboard.press('ArrowRight');
+    await ui.button('Switch without saving', toTranslation).click();
+    await closed(toTranslation);
+    assert.equal(await chosen(), 'translate');
+    await pick('Proofread');
+    await until('the first task', async () => (await chosen()) === 'optimize');
+    assert.equal(await toProofread.isVisible(), false);
+    assert.deepEqual(readdirSync(folder), ['talk.srt']);
+    await ui.edit(2, 'two by hand');
+    await pick('Translate');
+    await ui.button('Save and switch', toTranslation).click();
+    await closed(toTranslation);
+    await until('the other task', async () => (await chosen()) === 'translate');
+    assert.match(read(path.join(folder, 'talk_proofread.srt')), /hello[^]*two by hand/);
+    await ui.notice(/Saved to .*talk_proofread\.srt/);
+
+    // The translation starts from the edits, and its file is not replaced by the proofread one.
+    await ai.state();
+    const run = await ai.call('start_run', { mode: 'translate', target_language: 'fr' });
+    assert.deepEqual(
+      run.next.lines.map(({ text }) => text),
+      ['hello', 'two by hand', 'three'],
+    );
+    await ai.work(run.next, ({ id, text }) =>
+      id === 3 ? { text: 'FR three', check: { reason: 'Why?', options: ['x'] } } : `FR ${text}`,
+    );
+    await ui.filter('All');
+    await pick('Proofread');
+    await toProofread.getByText('talk_FR_unproofread.srt').waitFor();
+    await toProofread.getByText('The proofread works on the translation').waitFor();
+    await toProofread.getByText('Lines that still need your decision: 1.').waitFor();
+    await ui.button('Save and switch', toProofread).click();
+    await closed(toProofread);
+    await until('the first task', async () => (await chosen()) === 'optimize');
+    const next = await ai.call('start_run', { mode: 'proofread' });
+    await ai.work(next.next, ({ text }) => `${text}!`);
+    const saved = await ai.call('save_subtitles');
+    assert.equal(path.basename(saved.path), 'talk_FR.srt');
+    assert.match(read(path.join(folder, 'talk_FR_unproofread.srt')), /FR hello\n/);
+    assert.match(read(saved.path), /FR hello!\n/);
+    // Saved, there is nothing to ask.
+    await until('the saved state', () =>
+      page
+        .locator('header')
+        .getByText(/· *Saved$/)
+        .isVisible(),
+    );
+    await pick('Translate');
+    await until('the other task', async () => (await chosen()) === 'translate');
+    assert.equal(await toTranslation.isVisible(), false);
+  });
+  it('stays with the task when the file cannot be saved, and fits a narrow window in every language', async () => {
+    const folder = newFolder();
+    const ai = await startAi();
+    await ai.call('open_subtitles', { path: write(folder, 'talk.srt', srt(['one', 'two'])) });
+    const page = await openEditor(ai);
+    const { ui } = page;
+    await ui.edit(1, 'ONE');
+    await ui.openRunMenu();
+    await ui.panel().getByText('Translate', { exact: true }).click();
+    const question = page.getByRole('alertdialog', { name: 'Switch to translation?' });
+    await question.waitFor();
+    chmodSync(folder, 0o555);
+    try {
+      await ui.button('Save and switch', question).click();
+      await question
+        .getByRole('alert')
+        .getByText(/Could not save/)
+        .waitFor();
+      assert.equal(await ui.panel().locator('input:checked').inputValue(), 'optimize');
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+    await ui.button('Save and switch', question).click();
+    await question.waitFor({ state: 'hidden' });
+    assert.match(read(path.join(folder, 'talk_proofread.srt')), /ONE/);
+    await ui.panel().getByText('Proofread', { exact: true }).click();
+    await ui.edit(2, 'TWO');
+
+    for (const [locale, name] of [
+      ['en-US', 'en'],
+      ['zh-CN', 'zh'],
+      ['zh-TW', 'tw'],
+      ['fr-FR', 'fr'],
+    ]) {
+      for (const width of [1280, 360]) {
+        const other = await startAi();
+        await other.call('open_subtitles', { path: write(newFolder(), 'talk.srt', srt(['one', 'two'])) });
+        const view = await openEditor(other, { locale, viewport: { width, height: 740 } });
+        await view.locator('header button[aria-haspopup="dialog"][aria-expanded="true"]').waitFor();
+        await other.work((await other.call('start_run', { mode: 'proofread' })).next, () => ({
+          text: 'x',
+          check: { reason: 'Why?', options: ['y'] },
+        }));
+        const trigger = view.locator('header button[aria-haspopup="dialog"][aria-expanded]').last();
+        if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+        await view.locator('label:has(input[value="translate"])').click();
+        const dialog = view.locator('dialog[open]');
+        await dialog.waitFor();
+        await settled(dialog.locator('h2'));
+        const buttons = await dialog.locator('button').evaluateAll((items) =>
+          items.map((item) => ({
+            top: item.getBoundingClientRect().top,
+            isCut: item.scrollWidth > item.clientWidth,
+          })),
+        );
+        assert.equal(
+          buttons.some(({ isCut }) => isCut),
+          false,
+          `${name} ${width}`,
+        );
+        assert.equal(
+          new Set(buttons.map(({ top }) => Math.round(top))).size,
+          width === 360 ? 3 : 1,
+          `${name} ${width}`,
+        );
+        await other.close();
+      }
+    }
+  });
   it('says what is wrong with a file', async () => {
     const ai = await startAi();
     const page = await openEditor(ai);
