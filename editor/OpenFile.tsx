@@ -1,76 +1,79 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
-import { Dialog } from '../components/ui/Dialog';
-import { isLineDone, isResult } from '../src/changes';
+import React, { useEffect, useRef, useState } from 'react';
+import { isLineDone, isResult, type ReviewCue } from '../src/changes';
+import { versionName } from '../src/versions';
 import { FolderIcon } from './icons';
+import { SaveQuestion } from './SaveQuestion';
 import { useEditorStore } from './store';
-import { smallButton } from './StartForm';
-import { linkFile, openSubtitles, useConnection } from './sync';
+import { hasUnsavedWork, linkFile, openSubtitles, saveFile, useConnection } from './sync';
 import { useText } from './text';
 
 const isSubtitle = (file: File) => /\.(srt|vtt|ass|ssa)$/i.test(file.name);
 const isRecording = (file: File) => /^(video|audio)\//.test(file.type) || /\.mkv$/i.test(file.name);
 
-/** What another file would interrupt or put aside, in words. None when the open file has nothing to lose sight of. */
-function useAtStake(): string | null {
-  const text = useText();
-  const cues = useEditorStore((state) => state.cues);
-  const saved = useConnection((state) => state.saved);
-  const stopped = useConnection((state) => state.stopped);
-  const left = cues.filter((cue) => cue.revision.status === 'queued').length;
-  if (left > 0) return text.openWhileRunning.replace('{count}', String(left));
-  if (saved === 'unsaved') return text.openUnsaved;
-  // Lines the AI has gone through are work as well when their text stayed the same: they may have a question.
-  if (saved === 'saved' || !cues.some(isResult)) return null;
-  const kept = cues.filter((cue) => !cue.deleted);
-  return text.openProcessed
-    .replace('{done}', String(kept.filter((cue) => isLineDone(cue, stopped)).length))
-    .replace('{total}', String(kept.length));
+const isQueued = (cue: ReviewCue) => cue.revision.status === 'queued';
+
+/** Why the user is asked before another file is opened. */
+interface Stake {
+  /** The name of the file to save, if the work is not in one yet. Otherwise only a run would be interrupted. */
+  name?: string;
+}
+
+/** Looked up when it is needed, as the server hears of the last edits a moment later. None if there is nothing to ask. */
+function findStake(): Stake | null {
+  const { cues, document } = useEditorStore.getState();
+  if (document && hasUnsavedWork()) return { name: versionName(document.fileName, cues, 'current') };
+  return cues.some(isQueued) ? {} : null;
 }
 
 interface OpenQuestionProps {
-  isOpen: boolean;
+  stake: Stake | null;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
 /** Asked before another file takes the place of one with work in it. */
-const OpenQuestion: React.FC<OpenQuestionProps> = ({ isOpen, onCancel, onConfirm }) => {
+const OpenQuestion: React.FC<OpenQuestionProps> = ({ stake, onCancel, onConfirm }) => {
   const text = useText();
-  const id = useId();
-  const atStake = useAtStake();
-  // The run may end while the question is there.
-  const last = useRef(atStake);
-  if (atStake) last.current = atStake;
+  const cues = useEditorStore((state) => state.cues);
+  const stopped = useConnection((state) => state.stopped);
+
+  const describe = ({ name }: Stake) => {
+    const left = cues.filter(isQueued).length;
+    const kept = cues.filter((cue) => !cue.deleted);
+    const note =
+      left > 0
+        ? text.openWhileRunning.replace('{count}', String(left))
+        : cues.some(isResult)
+          ? text.openProcessed
+              .replace('{done}', String(kept.filter((cue) => isLineDone(cue, stopped)).length))
+              .replace('{total}', String(kept.length))
+          : text.openKept;
+    return {
+      notes: [note],
+      request: name === undefined ? undefined : { name },
+    };
+  };
+  // While it fades out, it says what it said: the next file may be open by then.
+  const last = useRef<ReturnType<typeof describe>>({ notes: [], request: undefined });
+  if (stake) last.current = describe(stake);
+
   return (
-    <Dialog
-      isOpen={isOpen}
-      onClose={onCancel}
-      role="alertdialog"
-      labelledBy={`${id}-title`}
-      describedBy={`${id}-text`}
-      dismissOnBackdrop
-      backdropClassName="backdrop:bg-black/60"
-      className="w-[min(100vw-2rem,24rem)] p-5 flex flex-col gap-4 bg-white dark:bg-slate-800 rounded-2xl shadow-2xl text-left text-l5"
-    >
-      <h2 id={`${id}-title`} className="text-l3 font-semibold text-slate-900 dark:text-slate-100">
-        {text.openAsk}
-      </h2>
-      <p id={`${id}-text`} className="text-slate-600 dark:text-slate-300">
-        {last.current}
-      </p>
-      <div className="flex justify-end gap-2">
-        <button type="button" data-autofocus onClick={onCancel} className={smallButton}>
-          {text.cancelBtn}
-        </button>
-        <button
-          type="button"
-          onClick={onConfirm}
-          className="h-9 px-4 rounded-full font-medium bg-slate-700 hover:bg-slate-800 dark:bg-slate-200 dark:hover:bg-white text-white dark:text-slate-900 transition-colors"
-        >
-          {text.openYes}
-        </button>
-      </div>
-    </Dialog>
+    <SaveQuestion
+      isOpen={stake !== null}
+      title={text.openAsk}
+      {...last.current}
+      skipLabel={last.current.request ? text.openOnly : text.openYes}
+      saveLabel={text.openSave}
+      onSave={async (request) => {
+        try {
+          await saveFile(request);
+        } catch (error) {
+          return text.saveFailed.replace('{error}', error instanceof Error ? error.message : String(error));
+        }
+      }}
+      onCancel={onCancel}
+      onContinue={onConfirm}
+    />
   );
 };
 
@@ -78,8 +81,12 @@ const OpenQuestion: React.FC<OpenQuestionProps> = ({ isOpen, onCancel, onConfirm
 export const OpenButton: React.FC = () => {
   const text = useText();
   const isFileOpen = useEditorStore((state) => state.document !== null);
-  const atStake = useAtStake();
-  const [isAsking, setIsAsking] = useState(false);
+  // Only to say that a question comes first. The press looks again.
+  const saved = useConnection((state) => state.saved);
+  const isAsked = useEditorStore(
+    ({ cues }) => saved === 'unsaved' || cues.some(isQueued) || (saved !== 'saved' && cues.some(isResult)),
+  );
+  const [stake, setStake] = useState<Stake | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const pick = () => inputRef.current?.click();
 
@@ -89,8 +96,12 @@ export const OpenButton: React.FC = () => {
         type="button"
         aria-label={text.openFile}
         title={`${text.openFile} · ${text.dropFileHint}`}
-        aria-haspopup={atStake ? 'dialog' : undefined}
-        onClick={atStake ? () => setIsAsking(true) : pick}
+        aria-haspopup={isAsked ? 'dialog' : undefined}
+        onClick={() => {
+          const found = findStake();
+          if (found) setStake(found);
+          else pick();
+        }}
         // Without a file it is what to do next, so it stands out. Later it is rarely needed, and has a ground only when
         // it is pointed at.
         className={`flex-shrink-0 h-9 inline-flex items-center justify-center gap-1.5 rounded-full text-sm font-medium transition-colors ${
@@ -104,10 +115,11 @@ export const OpenButton: React.FC = () => {
         {!isFileOpen && text.openFile}
       </button>
       <OpenQuestion
-        isOpen={isAsking}
-        onCancel={() => setIsAsking(false)}
+        stake={stake}
+        onCancel={() => setStake(null)}
         onConfirm={() => {
-          setIsAsking(false);
+          setStake(null);
+          // Browsers open the window only shortly after a press. Saving is much faster than that.
           pick();
         }}
       />
@@ -142,9 +154,7 @@ export const FileDrop: React.FC = () => {
   const text = useText();
   const [isDragging, setIsDragging] = useState(false);
   /** Dropped while the open file has work in it, until the user has decided. */
-  const [waiting, setWaiting] = useState<Dropped | null>(null);
-  const atStake = useAtStake();
-  const isAtStake = atStake !== null;
+  const [waiting, setWaiting] = useState<(Dropped & { stake: Stake }) | null>(null);
 
   useEffect(() => {
     const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
@@ -162,7 +172,8 @@ export const FileDrop: React.FC = () => {
       setIsDragging(false);
       const files = [...event.dataTransfer!.files];
       const dropped = { subtitles: files.find(isSubtitle), recording: files.find(isRecording) };
-      if (dropped.subtitles && isAtStake) setWaiting(dropped);
+      const stake = dropped.subtitles ? findStake() : null;
+      if (stake) setWaiting({ ...dropped, stake });
       else void take(dropped);
     };
     window.addEventListener('dragover', onDragOver);
@@ -173,12 +184,12 @@ export const FileDrop: React.FC = () => {
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, [isAtStake]);
+  }, []);
 
   return (
     <>
       <OpenQuestion
-        isOpen={waiting !== null}
+        stake={waiting && waiting.stake}
         onCancel={() => setWaiting(null)}
         onConfirm={() => {
           setWaiting(null);

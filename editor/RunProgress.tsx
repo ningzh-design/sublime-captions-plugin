@@ -3,7 +3,7 @@ import { ArrowRightIcon, ChevronDownIcon, RestartIcon } from '../components/ui/I
 import { IconButton } from '../components/ui/IconButton';
 import { getInputModality } from '../components/ui/inputModality';
 import { hasTranslation } from '../domain/subtitle/cueOps';
-import { countChanges, isResult } from '../src/changes';
+import { countChanges } from '../src/changes';
 import type { RunOptions, SaveRequest } from '../src/messages';
 import { versionName, versionsOf } from '../src/versions';
 import { saveRunOptions } from './preferences';
@@ -13,7 +13,7 @@ import { useSmoothWidth } from './SmoothButton';
 import { labelClasses, noteOf, planRun, planSelection, smallButton, StartForm } from './StartForm';
 import { nextGroup } from './selection';
 import { useEditorStore } from './store';
-import { askThenStart, controlRun, startRun, unsentLines, useConnection } from './sync';
+import { askThenStart, controlRun, hasUnsavedWork, startRun, useConnection } from './sync';
 import { LANGUAGE_NAMES, useLanguage, useText } from './text';
 import { usePresence } from './usePresence';
 import { useSelectionName } from './useSelectionName';
@@ -170,9 +170,7 @@ export const RunProgress: React.FC<RunProgressProps> = ({
     onOptions(next);
   };
   const changeOrAsk = (next: RunOptions) => {
-    const { saved } = useConnection.getState();
-    const isAtStake = saved === 'unsaved' || unsentLines().length > 0 || (saved !== 'saved' && cues.some(isResult));
-    if (next.processingMode === options.processingMode || !isAtStake || settledCues.current === cues)
+    if (next.processingMode === options.processingMode || !hasUnsavedWork() || settledCues.current === cues)
       return change(next);
     setSwitchTo(next);
     setIsSwitching(true);

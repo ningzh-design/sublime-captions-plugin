@@ -10,8 +10,8 @@ interface SaveQuestionProps {
   title: string;
   /** What becomes of the work, a paragraph each. */
   notes: string[];
-  /** What is saved with one press, and under which name. */
-  request: SaveRequest & { name: string };
+  /** What is saved with one press, and under which name. Without it there is nothing to save, only the step to confirm. */
+  request?: SaveRequest & { name: string };
   /** The buttons that go on: without a file, and with one. */
   skipLabel: string;
   saveLabel: string;
@@ -21,7 +21,9 @@ interface SaveQuestionProps {
   onContinue: () => void;
 }
 
-/** Asked before a step that is easier to take back with a file of the work so far. One press saves it and goes on. */
+/**
+ * Asked before a step that puts the work so far aside or builds on it. One press saves the work as a file and goes on.
+ */
 export const SaveQuestion: React.FC<SaveQuestionProps> = ({
   isOpen,
   title,
@@ -36,7 +38,7 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
   const text = useText();
   const online = useConnection((state) => state.online);
   const id = useId();
-  const { name } = request;
+  const name = request?.name;
   const [target, setTarget] = useState<SaveTarget>();
   /** The place of the file is known, or cannot be: the dialog does not change its height once it is there. */
   const [isReady, setIsReady] = useState(false);
@@ -48,7 +50,8 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
     let isCurrent = true;
     setError(undefined);
     setTarget(undefined);
-    fetchSaveTarget({ name })
+    const place = name === undefined ? Promise.resolve(undefined) : fetchSaveTarget({ name });
+    place
       .then((found) => isCurrent && setTarget(found))
       .catch((reason: Error) => isCurrent && setError(reason.message))
       .finally(() => isCurrent && setIsReady(true));
@@ -58,10 +61,10 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
     };
   }, [isOpen, name]);
 
-  const save = async () => {
+  const save = async (wanted: SaveRequest) => {
     if (isSaving) return;
     setIsSaving(true);
-    const problem = await onSave({ ...request, isBackup: true });
+    const problem = await onSave({ ...wanted, isBackup: true });
     setIsSaving(false);
     setError(problem);
     if (!problem) onContinue();
@@ -86,8 +89,8 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
         {title}
       </h2>
       <div id={`${id}-text`} className="flex flex-col gap-3 text-slate-600 dark:text-slate-300">
-        <p>{text.saveFirst}</p>
-        {target && (
+        {request && <p>{text.saveFirst}</p>}
+        {request && target && (
           <p className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 break-words">
             <span className="block font-medium text-slate-900 dark:text-slate-100">{target.fileName}</span>
             {target.folder}
@@ -102,23 +105,38 @@ export const SaveQuestion: React.FC<SaveQuestionProps> = ({
       </p>
       {/* Side by side, the longest language needs about this much. */}
       <div className="flex flex-col min-[540px]:flex-row min-[540px]:justify-end gap-2">
-        <button type="button" onClick={unlessSaving(onCancel)} className={smallButton}>
+        <button
+          type="button"
+          data-autofocus={request ? undefined : true}
+          onClick={unlessSaving(onCancel)}
+          className={smallButton}
+        >
           {text.cancelBtn}
-        </button>
-        <button type="button" onClick={unlessSaving(onContinue)} className={smallButton}>
-          {skipLabel}
         </button>
         <button
           type="button"
-          data-autofocus
-          disabled={!online}
-          // Not off while it saves, so that the keyboard focus stays on it.
-          aria-disabled={isSaving}
-          onClick={() => void save()}
-          className="flex-shrink-0 h-9 px-4 rounded-full font-medium bg-primary-500 hover:bg-primary-600 text-white transition-colors disabled:opacity-50 disabled:pointer-events-none aria-disabled:opacity-50"
+          onClick={unlessSaving(onContinue)}
+          className={
+            request
+              ? smallButton
+              : 'h-9 px-4 rounded-full font-medium bg-slate-700 hover:bg-slate-800 dark:bg-slate-200 dark:hover:bg-white text-white dark:text-slate-900 transition-colors'
+          }
         >
-          {isSaving ? text.saving : saveLabel}
+          {skipLabel}
         </button>
+        {request && (
+          <button
+            type="button"
+            data-autofocus
+            disabled={!online}
+            // Not off while it saves, so that the keyboard focus stays on it.
+            aria-disabled={isSaving}
+            onClick={() => void save(request)}
+            className="flex-shrink-0 h-9 px-4 rounded-full font-medium bg-primary-500 hover:bg-primary-600 text-white transition-colors disabled:opacity-50 disabled:pointer-events-none aria-disabled:opacity-50"
+          >
+            {isSaving ? text.saving : saveLabel}
+          </button>
+        )}
       </div>
     </Dialog>
   );

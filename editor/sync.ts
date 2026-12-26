@@ -24,7 +24,7 @@ import type {
   StartResult,
 } from '../src/messages';
 import { sampleRanges } from '../src/sample';
-import { withTimesOf } from '../src/changes';
+import { isResult, withTimesOf } from '../src/changes';
 import type { SessionPatch } from '../src/session';
 import { closePlayer, pickMedia, setMedia, usePlayer } from './player';
 import { glide } from './glide';
@@ -540,6 +540,16 @@ export function unsentLines(): { id: number; text: string }[] {
     const isUnsent = unsent.has(cue) || isTypedInto;
     return isUnsent ? [{ id: cue.id, text: cue.deleted ? '' : text }] : [];
   });
+}
+
+/**
+ * The open file has work in it that is not in a file yet. Lines the AI has gone through count as well when their text
+ * stayed the same: they may have a question. So do edits the server has not heard of.
+ */
+export function hasUnsavedWork(): boolean {
+  const { saved } = useConnection.getState();
+  if (saved === 'unsaved' || unsentLines().length > 0) return true;
+  return saved !== 'saved' && useEditorStore.getState().cues.some(isResult);
 }
 
 /** Changes lines in this tab; the subscription above sends them to the server. Without it, nothing changes. */

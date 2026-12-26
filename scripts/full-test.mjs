@@ -2640,7 +2640,7 @@ describe('Editor: files', () => {
       await press();
       const [chooser] = await Promise.all([
         page.waitForEvent('filechooser'),
-        ui.button('Open anyway', question).click(),
+        ui.button('Open without saving', question).click(),
       ]);
       await chooser.setFiles(file);
     };
@@ -2677,7 +2677,7 @@ describe('Editor: files', () => {
     await question.waitFor({ state: 'hidden' });
     assert.equal((await ai.state()).file, a);
     await drop();
-    await ui.button('Open anyway', question).click();
+    await ui.button('Open without saving', question).click();
     await shows('bee');
     assert.deepEqual(page.problems, []);
   });
@@ -2693,9 +2693,9 @@ describe('Editor: files', () => {
     };
     const press = (page) => page.ui.button('Open subtitles').click();
     for (const [answer, words] of [
-      [same, /Lines done in this file: 2 of 4\./],
-      [({ text }) => ({ text, check: { reason: 'Why?', options: ['x'] } }), /Lines done in this file: 2 of 4\./],
-      [({ text }) => `${text}!`, /Your changes have not been saved/],
+      [same, /Lines done: 2 of 4\./],
+      [({ text }) => ({ text, check: { reason: 'Why?', options: ['x'] } }), /Lines done: 2 of 4\./],
+      [({ text }) => `${text}!`, /have not been saved as a file yet/],
     ]) {
       const { ai, page, question } = await open();
       await ai.work((await ai.call('start_run', { mode: 'proofread', line_ids: [2, 3] })).next, answer);
@@ -2714,6 +2714,82 @@ describe('Editor: files', () => {
       await Promise.all([page.waitForEvent('filechooser'), press(page)]);
       assert.equal(await question.isVisible(), false);
     }
+  });
+  it('saves the open file with one press before another one is opened or dropped', async () => {
+    const folder = newFolder();
+    const ai = await startAi();
+    const [a, b] = [write(folder, 'a.srt', srt(['one', 'two'])), write(folder, 'b.srt', srt(['bee']))];
+    await ai.call('open_subtitles', { path: a });
+    const page = await openEditor(ai);
+    const { ui } = page;
+    const question = page.getByRole('alertdialog', { name: 'Open other subtitles?' });
+    const press = () => ui.button('Open subtitles').click();
+    const closed = () => question.waitFor({ state: 'hidden' });
+    const shows = (text) => until(text, async () => new RegExp(text).test(await ui.row(1).innerText()));
+
+    // Right after the edit, which the server may not know about yet.
+    await ui.edit(1, 'ONE');
+    await press();
+    await question.getByText('a_proofread.srt').waitFor();
+    await question.getByText(/comes back when you open this file again/).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save and open');
+
+    // It cannot be saved, so no window opens and the file stays.
+    let opened = 0;
+    page.on('filechooser', () => (opened += 1));
+    chmodSync(folder, 0o555);
+    try {
+      await ui.button('Save and open', question).click();
+      await question
+        .getByRole('alert')
+        .getByText(/Could not save/)
+        .waitFor();
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+    assert.equal(opened, 0);
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      ui.button('Save and open', question).click(),
+    ]);
+    await closed();
+    assert.match(read(path.join(folder, 'a_proofread.srt')), /ONE/);
+    await chooser.setFiles(b);
+    await shows('bee');
+
+    // The same for a file that is dropped, here on one the AI is working on.
+    await ai.state();
+    await ui.edit(1, 'BEE');
+    await until('the change', async () => (await ai.texts())[0] === 'BEE');
+    await ai.call('start_run', { mode: 'proofread', line_ids: [1] });
+    const drop = async () => {
+      const dropped = await page.evaluateHandle(
+        (content) => {
+          const transfer = new DataTransfer();
+          transfer.items.add(new File([content], 'c.srt'));
+          return transfer;
+        },
+        srt(['sea', 'two']),
+      );
+      await page.locator('main').dispatchEvent('drop', { dataTransfer: dropped });
+    };
+    await drop();
+    await question.getByText(/still working on this file\. Lines left: 1\./).waitFor();
+    await ui.button('Save and open', question).click();
+    await closed();
+    await shows('sea');
+    assert.match(read(path.join(folder, 'b_proofread.srt')), /BEE/);
+
+    // Only a run to interrupt, and nothing to save.
+    await ai.state();
+    await ai.call('start_run', { mode: 'proofread' });
+    await page.getByRole('progressbar').waitFor({ state: 'attached' });
+    await press();
+    await question.getByText(/still working on this file/).waitFor();
+    assert.deepEqual(await question.getByRole('button').allInnerTexts(), ['Cancel', 'Open anyway']);
+    await Promise.all([page.waitForEvent('filechooser'), ui.button('Open anyway', question).click()]);
+    await closed();
+    assert.deepEqual(page.problems, []);
   });
   it('asks to save before the task is switched, and keeps the work either way', async () => {
     const folder = newFolder();
@@ -2848,24 +2924,32 @@ describe('Editor: files', () => {
         if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
         await view.locator('label:has(input[value="translate"])').click();
         const dialog = view.locator('dialog[open]');
-        await dialog.waitFor();
-        await settled(dialog.locator('h2'));
-        const buttons = await dialog.locator('button').evaluateAll((items) =>
-          items.map((item) => ({
-            top: item.getBoundingClientRect().top,
-            isCut: item.scrollWidth > item.clientWidth,
-          })),
-        );
-        assert.equal(
-          buttons.some(({ isCut }) => isCut),
-          false,
-          `${name} ${width}`,
-        );
-        assert.equal(
-          new Set(buttons.map(({ top }) => Math.round(top))).size,
-          width === 360 ? 3 : 1,
-          `${name} ${width}`,
-        );
+        const measure = async () => {
+          await dialog.waitFor();
+          await settled(dialog.locator('h2'));
+          const buttons = await dialog.locator('button').evaluateAll((items) =>
+            items.map((item) => ({
+              top: item.getBoundingClientRect().top,
+              isCut: item.scrollWidth > item.clientWidth,
+            })),
+          );
+          assert.equal(
+            buttons.some(({ isCut }) => isCut),
+            false,
+            `${name} ${width}`,
+          );
+          assert.equal(
+            new Set(buttons.map(({ top }) => Math.round(top))).size,
+            width === 360 ? 3 : 1,
+            `${name} ${width}`,
+          );
+        };
+        await measure();
+        await view.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        await view.keyboard.press('Escape');
+        await view.locator('header button').first().click();
+        await measure();
         await other.close();
       }
     }
@@ -2891,7 +2975,10 @@ describe('Editor: files', () => {
     // The server says a moment after a change that it is not saved.
     await page.locator('header button[aria-label="Open subtitles"][aria-haspopup="dialog"]').waitFor();
     await page.ui.button('Open subtitles').click();
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.ui.button('Open anyway').click()]);
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.ui.button('Open without saving').click(),
+    ]);
     await chooser.setFiles(file);
     await page.getByText(/keep the earlier work: 1.*still to be processed: 2|keep the earlier work: 1/).waitFor();
     await page.getByText(/not in the new file: 1 \(#3 MINE\)/).waitFor();
