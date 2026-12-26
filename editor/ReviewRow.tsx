@@ -2,7 +2,6 @@ import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   CheckIcon,
-  ExclamationCircleIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -16,7 +15,7 @@ import { TypewriterText } from '../features/workspace/components/TypewriterText'
 import { currentText } from '../domain/subtitle/cueOps';
 import { editorActions, useEditorStore } from './store';
 import { ContextLine } from './ContextLine';
-import { ChoicesIcon } from './icons';
+import { ChoicesIcon, QuestionIcon } from './icons';
 import { LineEditor } from './LineEditor';
 import {
   changeOf,
@@ -380,7 +379,7 @@ export const ReviewRow = React.memo<ReviewRowProps>((props) => {
     : 'choices';
   const reason = needsCheck && (
     <p className="mt-1.5 flex gap-1.5 text-sm font-normal text-slate-600 dark:text-slate-300">
-      <ExclamationCircleIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
+      <QuestionIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
       <span>
         <span className="sr-only">{text.kinds.check.label}: </span>
         {cue.check!.reason}

@@ -278,7 +278,8 @@ export const ReviewEditor: React.FC = () => {
   const isRunning = pendingCount > 0;
   const isPaused = useConnection((state) => state.isPaused);
   const moveMessage = useMoveMessage();
-  const hasMoveFailed = useConnection((state) => state.moving === 'failed');
+  const moving = useConnection((state) => state.moving);
+  const hasMoveFailed = moving === 'failed';
   const resuming = useConnection((state) => state.resuming);
   const pauseMessage = resuming === 'unheard' ? text.resumeUnheard : isPaused ? text.paused : text.resumeTold;
   const isWorking = isRunning && online && !isPaused && !resuming;
@@ -320,7 +321,7 @@ export const ReviewEditor: React.FC = () => {
     if ('failed' in result) return setNotice({ tone: 'problem', message: result.failed });
     if ('error' in result)
       return setNotice({ tone: 'problem', message: text.startFailed.replace('{error}', result.error) });
-    if ('asked' in result) return setNotice({ tone: 'about', isBrief: true, message: text.askedInChat });
+    if ('asked' in result) return setNotice({ tone: 'chat', isBrief: true, message: text.askedInChat });
     if ('saved' in result) return setNotice({ tone: 'about', isBrief: true, message: text.notesSaved });
     setNotice(result.queued > 0 ? null : { tone: 'about', isBrief: true, message: text.startNothing });
     if (result.queued === 0) return;
@@ -817,10 +818,10 @@ export const ReviewEditor: React.FC = () => {
             </div>
             <div role="status">
               <Strip id={moveMessage || ''}>
-                {moveMessage && (
+                {online && moveMessage && (
                   // Nothing ends a failure but another try, so it can be closed.
                   <StripRow
-                    tone={hasMoveFailed ? 'problem' : 'waiting'}
+                    tone={hasMoveFailed ? 'problem' : moving === 'unheard' ? 'chat' : 'busy'}
                     onClose={hasMoveFailed ? () => useConnection.setState({ moving: null }) : undefined}
                   >
                     {moveMessage}
@@ -830,7 +831,9 @@ export const ReviewEditor: React.FC = () => {
             </div>
             <div role="status">
               <Strip id={pauseMessage}>
-                {isRunning && online && (isPaused || resuming) && <StripRow tone="waiting">{pauseMessage}</StripRow>}
+                {isRunning && online && (isPaused || resuming) && (
+                  <StripRow tone={resuming === 'told' && !isPaused ? 'busy' : 'chat'}>{pauseMessage}</StripRow>
+                )}
               </Strip>
             </div>
           </div>

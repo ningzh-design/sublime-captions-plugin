@@ -30,6 +30,24 @@ export const ToChatIcon: React.FC<{ className?: string }> = ({ className }) => (
     <path d="M728-252H612.41q-15.48 0-25.94-10.29Q576-272.58 576-287.79t10.47-25.71q10.46-10.5 25.94-10.5H728l-31-32q-11-11-11-25t10.93-25q10.93-11 25.5-11t25.16 10.78l91.82 93.44Q850-302 850-288q0 14-10.59 24.78l-91.82 93.44Q737-159 722.43-159t-25.5-11Q686-181 686-195t11-25l31-32Zm-464-12-89 89q-8 8-19.5 3.83Q144-175.33 144-187v-508.59Q144-726 165.16-747q21.16-21 50.88-21h432.24Q678-768 699-746.85T720-696v130q0 15.3-10.29 25.65Q699.42-530 684.21-530t-25.71-10.35Q648-550.7 648-566v-130H216v360h228q15.3 0 25.65 10.29Q480-315.42 480-300.21t-10.35 25.71Q459.3-264 444-264H264Zm-48-72v-360 360Z" />
   </svg>
 );
+/** Something to decide. The exclamation mark is only for what failed. */
+export const QuestionIcon = icon(
+  'M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 5.25h.01',
+);
+/** Something goes on. It looks like the ring in the progress button, and stands still with less motion. */
+export const BusyIcon: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <svg
+    aria-hidden="true"
+    focusable="false"
+    fill="none"
+    viewBox="0 0 18 18"
+    strokeWidth="2.5"
+    className={`${className} animate-spin [animation-duration:1.4s]`}
+  >
+    <circle cx="9" cy="9" r="7" className="stroke-slate-300 dark:stroke-slate-600" />
+    <path d="M9 2a7 7 0 0 1 7 7" stroke="currentColor" strokeLinecap="round" />
+  </svg>
+);
 export const ClockIcon = icon('M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z');
 /** Where a line starts and ends, like the in and out marks of video editors. The brackets are also the keys for it. */
 export const StartMarkIcon = icon('M9 4H4v16h5M12 8v8l7-4Z');

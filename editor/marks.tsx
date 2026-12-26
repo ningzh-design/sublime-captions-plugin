@@ -1,6 +1,6 @@
 import React from 'react';
-import { ExclamationCircleIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/ui/Icons';
-import { CharacterIcon, ClockIcon, DotsIcon, EraseIcon, ScissorsIcon, SwapIcon } from './icons';
+import { PencilIcon, PlusIcon, TrashIcon } from '../components/ui/Icons';
+import { CharacterIcon, ClockIcon, DotsIcon, EraseIcon, QuestionIcon, ScissorsIcon, SwapIcon } from './icons';
 import type { ChangeKind } from '../src/changes';
 
 interface Mark {
@@ -11,17 +11,20 @@ interface Mark {
   tint: string;
 }
 
-/** One colour and one icon per kind. Green stays reserved for the brand and the selection. */
+/**
+ * One colour and one icon per kind. Green stays reserved for the brand and the selection, red and the exclamation mark for
+ * what failed.
+ */
 export const MARKS: Record<ChangeKind, Mark> = {
   check: {
-    Icon: ExclamationCircleIcon,
+    Icon: QuestionIcon,
     accent: 'text-amber-600 dark:text-amber-400',
     tint: 'bg-amber-200/70 text-amber-900 dark:bg-amber-400/30 dark:text-amber-200',
   },
   deleted: {
     Icon: TrashIcon,
-    accent: 'text-red-600 dark:text-red-400',
-    tint: 'bg-red-100 text-red-800 dark:bg-red-400/30 dark:text-red-200',
+    accent: 'text-slate-500 dark:text-slate-400',
+    tint: 'bg-slate-200/80 text-slate-600 dark:bg-slate-600/70 dark:text-slate-200',
   },
   fast: {
     Icon: ClockIcon,

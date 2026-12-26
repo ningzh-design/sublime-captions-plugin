@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { IconButton } from '../components/ui/IconButton';
 import { CheckIcon, ExclamationCircleIcon, InfoIcon, XMarkIcon } from '../components/ui/Icons';
 import { Fold } from './Fold';
-import { ClockIcon } from './icons';
+import { BusyIcon, ToChatIcon } from './icons';
 import { useSmoothHeight } from './SmoothButton';
 import { useText } from './text';
 
@@ -32,8 +32,11 @@ const TONES = {
   about: { icon: InfoIcon, color: 'text-slate-500 dark:text-slate-400' },
   /** What the user asked for is done. */
   done: { icon: CheckIcon, color: 'text-primary-700 dark:text-primary-400' },
-  /** Something that takes a while, or waits for the user. */
-  waiting: { icon: ClockIcon, color: 'text-amber-700 dark:text-amber-400' },
+  /** Something goes on by itself. */
+  busy: { icon: BusyIcon, color: 'text-primary-600 dark:text-primary-400' },
+  /** The user goes on in the chat. */
+  chat: { icon: ToChatIcon, color: 'text-slate-600 dark:text-slate-300' },
+  /** Something failed. Only this has the exclamation mark and red. */
   problem: { icon: ExclamationCircleIcon, color: 'text-red-600 dark:text-red-400' },
 };
 
