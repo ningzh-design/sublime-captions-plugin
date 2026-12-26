@@ -1,6 +1,6 @@
 {
   "name": "sublime-captions-plugin",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "description": "A plugin for AI clients to proofread, translate and edit subtitles side by side in a local browser editor.",
   "license": "MIT",
