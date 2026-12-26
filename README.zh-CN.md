@@ -49,8 +49,10 @@ claude plugin install sublime-captions@sublime-captions
 重新打开 Claude Code，直接说要校对哪个文件。也可以用指令打开编辑器，后面可以带字幕文件的路径：
 
 ```
-/sublime-captions:captions
+/lime
 ```
+
+如果你已有别的指令叫 `/lime`，请用 `/sublime-captions:lime`。
 
 ### Codex
 
@@ -70,7 +72,7 @@ codex plugin add sublime-captions@sublime-captions
 gemini extensions install https://github.com/ningzh-design/sublime-captions-plugin
 ```
 
-重新打开 Gemini CLI，用同样的方式说，或用 `/captions` 打开编辑器。
+重新打开 Gemini CLI，用同样的方式说，或用 `/lime` 打开编辑器。
 
 ### 支持情况
 

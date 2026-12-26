@@ -49,8 +49,10 @@ claude plugin install sublime-captions@sublime-captions
 Restart Claude Code and say which file to proofread. You can also open the editor with a command, followed by the path of a subtitle file if you like:
 
 ```
-/sublime-captions:captions
+/lime
 ```
+
+If another command of yours is already called `/lime`, use `/sublime-captions:lime`.
 
 ### Codex
 
@@ -70,7 +72,7 @@ Start a new Codex session and ask in the same way. Codex may ask you to approve 
 gemini extensions install https://github.com/ningzh-design/sublime-captions-plugin
 ```
 
-Restart Gemini CLI and ask in the same way, or open the editor with `/captions`.
+Restart Gemini CLI and ask in the same way, or open the editor with `/lime`.
 
 ### Supported clients
 

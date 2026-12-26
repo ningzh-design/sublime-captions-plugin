@@ -7,5 +7,6 @@
   },
   "homepage": "https://github.com/ningzh-design/sublime-captions-plugin",
   "repository": "https://github.com/ningzh-design/sublime-captions-plugin",
-  "license": "MIT"
+  "license": "MIT",
+  "skills": ["./claude-skills/"]
 }
