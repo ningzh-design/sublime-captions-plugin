@@ -91,7 +91,13 @@ export const OpenButton: React.FC = () => {
         title={`${text.openFile} · ${text.dropFileHint}`}
         aria-haspopup={atStake ? 'dialog' : undefined}
         onClick={atStake ? () => setIsAsking(true) : pick}
-        className={`flex-shrink-0 h-9 ${isFileOpen ? 'w-9' : 'px-4'} inline-flex items-center justify-center gap-1.5 rounded-full text-sm font-medium bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-sm transition-colors`}
+        // Without a file it is what to do next, so it stands out. Later it is rarely needed, and has a ground only when
+        // it is pointed at.
+        className={`flex-shrink-0 h-9 inline-flex items-center justify-center gap-1.5 rounded-full text-sm font-medium transition-colors ${
+          isFileOpen
+            ? 'w-9 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white'
+            : 'px-4 bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-sm'
+        }`}
       >
         <FolderIcon />
         {/* Beside the name of the open file, the icon is enough: the button is about that file. */}

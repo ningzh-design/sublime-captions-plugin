@@ -2534,6 +2534,12 @@ describe('Editor: files', () => {
     await ui.row(1).waitFor();
     await ui.closeRunMenu();
     const open = ui.button('Open subtitles');
+    // It has a ground only when it is pointed at.
+    const ground = () => open.evaluate((item) => getComputedStyle(item).backgroundColor);
+    await page.mouse.move(5, 700);
+    await until('no ground', async () => (await ground()) === 'rgba(0, 0, 0, 0)');
+    await open.hover();
+    await until('the ground', async () => (await ground()) === 'rgb(255, 255, 255)');
     for (const width of [375, 520, 800, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       const at = await page.evaluate(() => {

@@ -26,7 +26,7 @@ const EmptyEditor: React.FC = () => {
     <div inert aria-hidden="true" className="editor-frame absolute inset-0 flex flex-col select-none">
       <div className="flex-shrink-0 px-[--side] pt-2.5 pb-2 flex flex-col gap-2">
         <div className="h-11 flex items-center gap-2 max-[479px]:gap-1">
-          <span className="flex-shrink-0 mr-[calc(max(var(--gap),1.375rem)-1.125rem)] max-[479px]:mr-[calc(max(var(--gap),1.375rem)-0.875rem)] h-9 w-9 inline-flex items-center justify-center rounded-full bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 shadow-sm">
+          <span className="flex-shrink-0 mr-[calc(max(var(--gap),1.375rem)-1.125rem)] max-[479px]:mr-[calc(max(var(--gap),1.375rem)-0.875rem)] h-9 w-9 inline-flex items-center justify-center text-slate-600 dark:text-slate-300">
             <FolderIcon />
           </span>
           <div className="min-w-0 flex-1 flex flex-col gap-2.5 py-1.5">
