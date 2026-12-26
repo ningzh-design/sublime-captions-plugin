@@ -121,7 +121,7 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 ### Picking up after a new export
 
 - Export the subtitles again, open the same file and carry on. Lines with the same text keep their proofreading, translation, edits and review marks, and the times come from the new file.
-- If you export again while the editor is open, press the folder icon before the file name and choose the file again. If you save without doing so, you are told that the original file has changed.
+- If you export again while the editor is open, click the folder icon before the file name and choose the file again. If you save before doing that, the editor tells you that the original file has changed.
 - If a line you edited is missing from the new file, you get a list of what was lost.
 - If you changed the file name, tell the AI which earlier subtitles the new file belongs to.
 
@@ -136,7 +136,7 @@ Names and terms you give or confirm can be kept for later files. New subtitles i
 - Saves a new file with the format, name and folder you choose. Converts between SRT and VTT, and from ASS to either.
 - For your editing software, saves a Final Cut Pro file (`.fcpxml`, with an editable title for each line) or an After Effects script (`.jsx`, which adds a text layer for each line). DaVinci Resolve and Premiere Pro can import the SRT file.
 - Once there is a translation, saves it alone or as bilingual subtitles with either language on top. The original and the translation before proofreading can be saved too.
-- Asks before you change tasks or open other subtitles while something is not saved to a file, and can save it with one click. For changing tasks, it can remember your choice; you can change that later under "⋯".
+- If something is not saved to a file when you change tasks or open other subtitles, the editor asks first, and one click saves it and carries on. It can remember your choice for changing tasks, which you can change later under "⋯".
 - Lists lines that are too fast to read, overlap, show for less than half a second or have no text.
 - Tells the AI client when you save in the editor, so that it can go on with a step you asked for.
 
@@ -172,7 +172,7 @@ If your client cannot be woken by a background command, write "continue" in the 
 | `⌘Enter` / `Ctrl+Enter` | Confirm an edit |
 | `Esc` | Cancel an edit |
 | `Option+Enter` / `Alt+Enter` | Play the line again while editing |
-| `Option+[` `]` / `Alt+[` `]` | While editing or adding a line, set its start or end to where the video is |
+| `Option+[` `]` / `Alt+[` `]` | Set the start or end to where the video is, while editing or adding a line |
 
 ## Your data
 
@@ -182,7 +182,7 @@ If your client cannot be woken by a background command, write "continue" in the 
 
 ## Known limits
 
-- The video and the subtitles must come from the same cut. There is no offset setting; times can only be changed line by line in the editor.
+- The video and the subtitles must come from the same cut. You cannot shift all the times at once, only change them line by line in the editor.
 - Playback depends on the codecs your browser supports. If a video does not play, use an MP4 with H.264.
 - Sorting changes by kind has been tested mainly with Chinese.
 - ASS and SSA files cannot get new lines. When a whole line is reworded, as in a translation, style tags inside it are lost; saving lists the lines affected.
