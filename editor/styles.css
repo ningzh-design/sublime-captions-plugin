@@ -296,41 +296,50 @@ body {
   scrollbar-color: rgba(100, 116, 139, 0.5) transparent;
 }
 
-/* While the AI works on lines. */
-@keyframes shadow-breathe {
-  0%,
-  100% {
-    box-shadow:
-      0 10px 15px -3px rgba(50, 205, 50, 0.1),
-      0 4px 6px -4px rgba(50, 205, 50, 0.1);
-  }
-  50% {
-    box-shadow:
-      0 8px 45px 5px rgba(50, 205, 50, 0.5),
-      0 2px 18px 1px rgba(50, 205, 50, 0.3);
+/* While the AI works, a light goes along the upper edge of the list, round its corners. Of this only the 2px above the
+   list can be seen. The website lets its whole card glow, but here the list has room around it only at the top, where
+   the glow lay over the buttons. Only `transform` and `opacity` change, as a run can take many minutes. */
+.working-edge {
+  position: absolute;
+  inset: -2px 0 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: var(--corner) var(--corner) 0 0;
+  background: rgba(50, 205, 50, 0.22);
+  transition: opacity 200ms ease-out;
+}
+
+.working-edge[inert] {
+  opacity: 0;
+}
+
+.working-edge > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, #32cd32, transparent);
+  transform: translateX(-100%);
+  animation: working-edge 3.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* 100% of the list, in widths of the light. */
+@keyframes working-edge {
+  to {
+    transform: translateX(222.3%);
   }
 }
 
-@keyframes shadow-breathe-dark {
-  0%,
-  100% {
-    box-shadow:
-      0 10px 15px -3px rgba(50, 205, 50, 0.08),
-      0 4px 6px -4px rgba(50, 205, 50, 0.08);
-  }
-  50% {
-    box-shadow:
-      0 8px 45px 5px rgba(50, 205, 50, 0.4),
-      0 2px 18px 1px rgba(50, 205, 50, 0.22);
+@starting-style {
+  .working-edge {
+    opacity: 0;
   }
 }
 
-.workspace-shadow-breathe {
-  animation: shadow-breathe 3s ease-in-out infinite;
-}
-
-.dark .workspace-shadow-breathe {
-  animation: shadow-breathe-dark 3s ease-in-out infinite;
+/* The edge stands still, so it is a little stronger. */
+@media (prefers-reduced-motion: reduce) {
+  .working-edge {
+    background: rgba(50, 205, 50, 0.7);
+  }
 }
 
 @keyframes glow-pulse {

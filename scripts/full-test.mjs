@@ -1028,11 +1028,17 @@ describe('Editor: runs', () => {
   });
   it('stops and goes on', async () => {
     const { ai, page, ui } = await start(Array.from({ length: 200 }, (_, i) => `l${i}`));
+    // While the AI works, the edge of the list says so, behind the buttons of the header.
+    const edge = page.locator('.working-edge');
+    assert.equal(await edge.count(), 0);
     const first = await ai.call('start_run', { mode: 'proofread' });
+    await edge.waitFor();
+    assert.equal(await edge.evaluate((item) => getComputedStyle(item).zIndex), '-1');
     const asIs = ({ id, text }) => ({ id, text });
     const { next } = await ai.call('submit_lines', { lines: first.next.lines.map(asIs) });
     await ui.button('Stop').click();
     await until('the stop', async () => (await ai.state()).stoppedByUser);
+    await edge.waitFor({ state: 'detached' });
     const late = await ai.call('submit_lines', { lines: next.lines.map(asIs) });
     assert.ok(late.stoppedByUser);
     assert.equal(late.next, null);

@@ -129,6 +129,14 @@ const FollowButton: React.FC<FollowButtonProps> = ({ isOpen, onClick }) => {
   );
 };
 
+/** Says that the AI works, wherever the list is scrolled to. The progress button has it in words. */
+const WorkingEdge: React.FC<{ isOn: boolean }> = ({ isOn }) =>
+  usePresence(isOn) && (
+    <div aria-hidden="true" inert={!isOn} className="working-edge">
+      <span />
+    </div>
+  );
+
 export const ReviewEditor: React.FC = () => {
   const text = useText();
   const cues = useEditorStore((state) => state.cues);
@@ -621,7 +629,7 @@ export const ReviewEditor: React.FC = () => {
   return (
     <div
       style={{ '--reserved': `${reserved}px` } as React.CSSProperties}
-      className="editor-frame flex-1 min-h-0 flex flex-col"
+      className="editor-frame isolate flex-1 min-h-0 flex flex-col"
     >
       {/* In a wide window the save button and the progress below it are one column, so their edges line up. */}
       <header className="flex-shrink-0 px-[--side] pt-2.5 pb-2 flex flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto]">
@@ -764,235 +772,237 @@ export const ReviewEditor: React.FC = () => {
 
       <VideoWindow onFind={() => void findLine()} />
 
-      <main
-        className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[--corner] bg-white dark:bg-slate-950 ${isWorking ? 'workspace-shadow-breathe' : ''}`}
-      >
-        {/* Before the list, so that the Tab key does not have to go through all lines first. */}
-        <FollowButton isOpen={canFollow && !isFollowing} onClick={() => setIsFollowing(true)} />
-        {/* All that the editor has to say is above the list, in rows of one kind: what happened, how the AI and the move
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {/* Behind the header, so that it does not tint the buttons there. */}
+        <WorkingEdge isOn={isWorking} />
+        <main className="relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[--corner] bg-white dark:bg-slate-950">
+          {/* Before the list, so that the Tab key does not have to go through all lines first. */}
+          <FollowButton isOpen={canFollow && !isFollowing} onClick={() => setIsFollowing(true)} />
+          {/* All that the editor has to say is above the list, in rows of one kind: what happened, how the AI and the move
             to another browser go on, and below that what the list shows. */}
-        <div ref={messagesRef} className="flex-shrink-0">
-          <div role="status">
-            <Strip id={online ? (notice?.message ?? '') : offlineMessage}>
-              {!online ? (
+          <div ref={messagesRef} className="flex-shrink-0">
+            <div role="status">
+              <Strip id={online ? (notice?.message ?? '') : offlineMessage}>
+                {!online ? (
+                  <StripRow
+                    tone="problem"
+                    actions={
+                      unsent.length > 0 && (
+                        <SmoothButton onClick={() => void copyUnsent()} className={barButton}>
+                          {isCopied ? text.unsentCopied : text.copyUnsent}
+                        </SmoothButton>
+                      )
+                    }
+                  >
+                    {offlineMessage}
+                  </StripRow>
+                ) : (
+                  notice && (
+                    <StripRow
+                      tone={notice.tone}
+                      onClose={() => setNotice(null)}
+                      actions={
+                        notice.isRestart && (
+                          <button type="button" onClick={() => void takeBack()} className={barButton}>
+                            {text.undoRestart}
+                          </button>
+                        )
+                      }
+                    >
+                      {notice.message}
+                    </StripRow>
+                  )
+                )}
+              </Strip>
+            </div>
+            <div role="status">
+              <Strip id={moveMessage || ''}>
+                {moveMessage && (
+                  // Nothing ends a failure but another try, so it can be closed.
+                  <StripRow
+                    tone={hasMoveFailed ? 'problem' : 'waiting'}
+                    onClose={hasMoveFailed ? () => useConnection.setState({ moving: null }) : undefined}
+                  >
+                    {moveMessage}
+                  </StripRow>
+                )}
+              </Strip>
+            </div>
+            <div role="status">
+              <Strip id={pauseMessage}>
+                {isRunning && online && (isPaused || resuming) && <StripRow tone="waiting">{pauseMessage}</StripRow>}
+              </Strip>
+            </div>
+          </div>
+          {/* Without the local server a change would go nowhere, so everything that makes one is off. */}
+          <fieldset disabled={!online} className="contents">
+            {/* One for all, as only one of them is there at a time. */}
+            <Strip id={filter}>
+              {isPreview ? (
+                <StripRow>
+                  {(isSource
+                    ? [text.sourceLines.replace('{count}', String(shown.length))]
+                    : [
+                        text.previewLines.replace('{count}', String(cues.filter((cue) => !cue.deleted).length)),
+                        unprocessedCount > 0 && text.previewLeft.replace('{count}', String(unprocessedCount)),
+                        counts.check && text.savedOpen.replace('{count}', String(counts.check)),
+                      ]
+                  )
+                    .filter(Boolean)
+                    .join(' ')}
+                </StripRow>
+              ) : group && group !== 'check' ? (
                 <StripRow
-                  tone="problem"
+                  mark={{ icon: MARKS[group].Icon, color: MARKS[group].accent }}
                   actions={
-                    unsent.length > 0 && (
-                      <SmoothButton onClick={() => void copyUnsent()} className={barButton}>
-                        {isCopied ? text.unsentCopied : text.copyUnsent}
+                    members.length > 0 && (
+                      <SmoothButton
+                        onClick={() =>
+                          updateCues(
+                            groupIds.map((cue) => cue.id),
+                            (cue) => groupAction(cue, editKind!),
+                          )
+                        }
+                        className={barButton}
+                      >
+                        {groupLabel.replace('{count}', String(groupIds.length))}
                       </SmoothButton>
                     )
                   }
                 >
-                  {offlineMessage}
+                  {text.kinds[group].hint}
                 </StripRow>
-              ) : (
-                notice && (
-                  <StripRow
-                    tone={notice.tone}
-                    onClose={() => setNotice(null)}
-                    actions={
-                      notice.isRestart && (
-                        <button type="button" onClick={() => void takeBack()} className={barButton}>
-                          {text.undoRestart}
-                        </button>
-                      )
-                    }
-                  >
-                    {notice.message}
-                  </StripRow>
-                )
-              )}
-            </Strip>
-          </div>
-          <div role="status">
-            <Strip id={moveMessage || ''}>
-              {moveMessage && (
-                // Nothing ends a failure but another try, so it can be closed.
+              ) : filter === 'undone' ? (
                 <StripRow
-                  tone={hasMoveFailed ? 'problem' : 'waiting'}
-                  onClose={hasMoveFailed ? () => useConnection.setState({ moving: null }) : undefined}
+                  actions={
+                    shown.length > 0 && (
+                      <SmoothButton onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
+                        {(query.trim() ? text.redoShown : text.redoGroup).replace('{count}', String(shown.length))}
+                      </SmoothButton>
+                    )
+                  }
                 >
-                  {moveMessage}
+                  {text.undoneHint}
                 </StripRow>
-              )}
-            </Strip>
-          </div>
-          <div role="status">
-            <Strip id={pauseMessage}>
-              {isRunning && online && (isPaused || resuming) && <StripRow tone="waiting">{pauseMessage}</StripRow>}
-            </Strip>
-          </div>
-        </div>
-        {/* Without the local server a change would go nowhere, so everything that makes one is off. */}
-        <fieldset disabled={!online} className="contents">
-          {/* One for all, as only one of them is there at a time. */}
-          <Strip id={filter}>
-            {isPreview ? (
-              <StripRow>
-                {(isSource
-                  ? [text.sourceLines.replace('{count}', String(shown.length))]
-                  : [
-                      text.previewLines.replace('{count}', String(cues.filter((cue) => !cue.deleted).length)),
-                      unprocessedCount > 0 && text.previewLeft.replace('{count}', String(unprocessedCount)),
-                      counts.check && text.savedOpen.replace('{count}', String(counts.check)),
-                    ]
-                )
-                  .filter(Boolean)
-                  .join(' ')}
-              </StripRow>
-            ) : group && group !== 'check' ? (
-              <StripRow
-                mark={{ icon: MARKS[group].Icon, color: MARKS[group].accent }}
-                actions={
-                  members.length > 0 && (
-                    <SmoothButton
-                      onClick={() =>
-                        updateCues(
-                          groupIds.map((cue) => cue.id),
-                          (cue) => groupAction(cue, editKind!),
-                        )
-                      }
-                      className={barButton}
-                    >
-                      {groupLabel.replace('{count}', String(groupIds.length))}
-                    </SmoothButton>
-                  )
-                }
-              >
-                {text.kinds[group].hint}
-              </StripRow>
-            ) : filter === 'undone' ? (
-              <StripRow
-                actions={
-                  shown.length > 0 && (
-                    <SmoothButton onClick={() => updateCues(shownIds, reapplyCue)} className={barButton}>
-                      {(query.trim() ? text.redoShown : text.redoGroup).replace('{count}', String(shown.length))}
-                    </SmoothButton>
-                  )
-                }
-              >
-                {text.undoneHint}
-              </StripRow>
-            ) : filter === 'unprocessed' && shown.length > 0 ? (
-              <StripRow>{isRunning ? text.unprocessedRunning : text.unprocessedHint}</StripRow>
-            ) : isDeciding && checkTotal > 0 ? (
-              <StripRow
-                mark={{ icon: MARKS.check.Icon, color: MARKS.check.accent }}
-                actions={
-                  (canUndo || checkDone < checkTotal) && (
-                    <>
-                      {canUndo && (
-                        <button
-                          type="button"
-                          onClick={undoDecision}
-                          title={`${text.undoDecision} (${UNDO_KEYS})`}
-                          className={barButton}
-                        >
-                          {text.undoDecision}
-                        </button>
-                      )}
-                      {checkDone < checkTotal && !hasMedia && (
-                        <button type="button" onClick={() => chooseVideo(true)} className={barButton}>
-                          {text.linkVideo}
-                        </button>
-                      )}
-                      {checkDone < checkTotal && hasMedia && (
-                        <SmoothButton
-                          onClick={isReviewing ? stopReview : () => startReview(currentId)}
-                          className={barButton}
-                        >
-                          {isReviewing ? text.stopReview : text.startReview}
-                        </SmoothButton>
-                      )}
-                    </>
-                  )
-                }
-              >
-                <span role="status" className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
-                  {text.decided.replace('{done}', String(checkDone)).replace('{total}', String(checkTotal))}
-                </span>
-                {checkDone < checkTotal && (
-                  <span className="hidden sm:inline ml-3">
-                    {!hasMedia ? text.reviewNeedsVideo : isReviewing ? text.reviewing : text.reviewHint}
+              ) : filter === 'unprocessed' && shown.length > 0 ? (
+                <StripRow>{isRunning ? text.unprocessedRunning : text.unprocessedHint}</StripRow>
+              ) : isDeciding && checkTotal > 0 ? (
+                <StripRow
+                  mark={{ icon: MARKS.check.Icon, color: MARKS.check.accent }}
+                  actions={
+                    (canUndo || checkDone < checkTotal) && (
+                      <>
+                        {canUndo && (
+                          <button
+                            type="button"
+                            onClick={undoDecision}
+                            title={`${text.undoDecision} (${UNDO_KEYS})`}
+                            className={barButton}
+                          >
+                            {text.undoDecision}
+                          </button>
+                        )}
+                        {checkDone < checkTotal && !hasMedia && (
+                          <button type="button" onClick={() => chooseVideo(true)} className={barButton}>
+                            {text.linkVideo}
+                          </button>
+                        )}
+                        {checkDone < checkTotal && hasMedia && (
+                          <SmoothButton
+                            onClick={isReviewing ? stopReview : () => startReview(currentId)}
+                            className={barButton}
+                          >
+                            {isReviewing ? text.stopReview : text.startReview}
+                          </SmoothButton>
+                        )}
+                      </>
+                    )
+                  }
+                >
+                  <span role="status" className="font-medium text-slate-900 dark:text-slate-100 tabular-nums">
+                    {text.decided.replace('{done}', String(checkDone)).replace('{total}', String(checkTotal))}
                   </span>
-                )}
-              </StripRow>
-            ) : null}
-          </Strip>
-          {/* With the video window open, the last lines can be scrolled out from under it. */}
-          <div
-            ref={scrollRef}
-            className={`flex-1 overflow-y-auto pr-[max(0px,min(var(--reserved),100vw-26rem))] scroll-py-16 transition-opacity ${online ? '' : 'opacity-60'} ${isVideoOpen ? 'pb-[60dvh]' : 'pb-20'}`}
-          >
-            {shown.length === 0 && showsForm ? (
-              <div className="line-list">
-                <InsertRow />
-              </div>
-            ) : shown.length === 0 ? (
-              <p className="p-12 text-center text-slate-600 dark:text-slate-300">
-                {query
-                  ? text.noMatches
-                  : filter === 'check'
-                    ? text.allChecked
-                    : filter === 'undone'
-                      ? text.noneUndone
-                      : filter === 'unprocessed'
-                        ? text.noneUnprocessed
-                        : text.noChanges}
-              </p>
-            ) : isPreview ? (
-              <div className="line-list divide-y divide-slate-200 dark:divide-slate-800">
-                {showsForm && formAfter === 0 && <InsertRow key="insert" />}
-                {shown.map((cue) =>
-                  // The form takes the place of the added line it changes.
-                  !isSource && cue.id === changingId ? (
-                    <InsertRow key="insert" />
-                  ) : (
-                    <React.Fragment key={cue.id}>
-                      <PreviewRow
-                        cue={cue}
-                        selection={selection}
-                        side={isSource ? 'source' : 'result'}
-                        isUntouched={isUntouched}
-                        onDecide={decide}
-                        onInsert={canInsert ? insertBelow : undefined}
-                      />
-                      {showsForm && formAfter === cue.id && <InsertRow />}
-                    </React.Fragment>
-                  ),
-                )}
-              </div>
-            ) : (
-              <div className="line-list divide-y divide-slate-200 dark:divide-slate-800">
-                {showsForm && formAfter === 0 && <InsertRow key="insert" />}
-                {shown.map((cue) =>
-                  cue.id === changingId ? (
-                    <InsertRow key="insert" />
-                  ) : (
-                    <React.Fragment key={cue.id}>
-                      <ReviewRow
-                        cue={cue}
-                        selection={selection}
-                        isCurrent={cue.id === currentId}
-                        isListed={isDeciding}
-                        before={neighbours?.get(cue.id)?.[0]}
-                        after={neighbours?.get(cue.id)?.[1]}
-                        isContextSource={isTranslation}
-                        isUntouched={isUntouched}
-                        only={editKind}
-                        onInsert={canInsert ? insertBelow : undefined}
-                      />
-                      {showsForm && formAfter === cue.id && <InsertRow />}
-                    </React.Fragment>
-                  ),
-                )}
-              </div>
-            )}
-          </div>
-        </fieldset>
-      </main>
+                  {checkDone < checkTotal && (
+                    <span className="hidden sm:inline ml-3">
+                      {!hasMedia ? text.reviewNeedsVideo : isReviewing ? text.reviewing : text.reviewHint}
+                    </span>
+                  )}
+                </StripRow>
+              ) : null}
+            </Strip>
+            {/* With the video window open, the last lines can be scrolled out from under it. */}
+            <div
+              ref={scrollRef}
+              className={`flex-1 overflow-y-auto pr-[max(0px,min(var(--reserved),100vw-26rem))] scroll-py-16 transition-opacity ${online ? '' : 'opacity-60'} ${isVideoOpen ? 'pb-[60dvh]' : 'pb-20'}`}
+            >
+              {shown.length === 0 && showsForm ? (
+                <div className="line-list">
+                  <InsertRow />
+                </div>
+              ) : shown.length === 0 ? (
+                <p className="p-12 text-center text-slate-600 dark:text-slate-300">
+                  {query
+                    ? text.noMatches
+                    : filter === 'check'
+                      ? text.allChecked
+                      : filter === 'undone'
+                        ? text.noneUndone
+                        : filter === 'unprocessed'
+                          ? text.noneUnprocessed
+                          : text.noChanges}
+                </p>
+              ) : isPreview ? (
+                <div className="line-list divide-y divide-slate-200 dark:divide-slate-800">
+                  {showsForm && formAfter === 0 && <InsertRow key="insert" />}
+                  {shown.map((cue) =>
+                    // The form takes the place of the added line it changes.
+                    !isSource && cue.id === changingId ? (
+                      <InsertRow key="insert" />
+                    ) : (
+                      <React.Fragment key={cue.id}>
+                        <PreviewRow
+                          cue={cue}
+                          selection={selection}
+                          side={isSource ? 'source' : 'result'}
+                          isUntouched={isUntouched}
+                          onDecide={decide}
+                          onInsert={canInsert ? insertBelow : undefined}
+                        />
+                        {showsForm && formAfter === cue.id && <InsertRow />}
+                      </React.Fragment>
+                    ),
+                  )}
+                </div>
+              ) : (
+                <div className="line-list divide-y divide-slate-200 dark:divide-slate-800">
+                  {showsForm && formAfter === 0 && <InsertRow key="insert" />}
+                  {shown.map((cue) =>
+                    cue.id === changingId ? (
+                      <InsertRow key="insert" />
+                    ) : (
+                      <React.Fragment key={cue.id}>
+                        <ReviewRow
+                          cue={cue}
+                          selection={selection}
+                          isCurrent={cue.id === currentId}
+                          isListed={isDeciding}
+                          before={neighbours?.get(cue.id)?.[0]}
+                          after={neighbours?.get(cue.id)?.[1]}
+                          isContextSource={isTranslation}
+                          isUntouched={isUntouched}
+                          only={editKind}
+                          onInsert={canInsert ? insertBelow : undefined}
+                        />
+                        {showsForm && formAfter === cue.id && <InsertRow />}
+                      </React.Fragment>
+                    ),
+                  )}
+                </div>
+              )}
+            </div>
+          </fieldset>
+        </main>
+      </div>
     </div>
   );
 };
