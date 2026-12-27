@@ -76,7 +76,7 @@ gemini extensions install https://github.com/ningzh-design/sublime-captions-plug
 
 ### 支持情况
 
-早期版本（0.4）。
+早期版本（0.5）。
 
 | AI 客户端 | 情况 |
 | --- | --- |

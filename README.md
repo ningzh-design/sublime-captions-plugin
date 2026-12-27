@@ -76,7 +76,7 @@ Restart Gemini CLI and ask in the same way, or open the editor with `/lime`.
 
 ### Supported clients
 
-Early version (0.4).
+Early version (0.5).
 
 | AI client | State |
 | --- | --- |
