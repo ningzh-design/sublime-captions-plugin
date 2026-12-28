@@ -59,6 +59,7 @@ import { VideoMenu } from './VideoMenu';
 import { VideoWindow } from './VideoWindow';
 import { arrivingView, scrollToLine, setArriving, setDescribe, topLine } from './view';
 import { usePresence } from './usePresence';
+import { useReturnToProgress } from './useReturnToProgress';
 import { useSelectionName } from './useSelectionName';
 
 const barButton =
@@ -105,8 +106,8 @@ interface FollowButtonProps {
 }
 
 /**
- * Takes the list back to the line the AI is at. There only after the user has looked at something else, so it is where
- * they look: over the end of the list and in its middle, which is not that of the window while the list makes room for
+ * Takes the list back to the line the AI is at. There only after the user has looked at something else, until they are
+ * back at that line, by this button or by scrolling. So it is where they look: over the end of the list and in its middle, which is not that of the window while the list makes room for
  * the video.
  */
 const FollowButton: React.FC<FollowButtonProps> = ({ isOpen, onClick }) => {
@@ -288,9 +289,17 @@ export const ReviewEditor: React.FC = () => {
   useEffect(() => {
     if (!isRunning) setIsFollowing(true);
   }, [isRunning]);
+  // Back at the line by hand, the list goes on from there with the next result. It must not jump right after a scroll.
+  const isBackByHand = useRef(false);
+  useReturnToProgress(scrollRef, canFollow && !isFollowing, () => {
+    isBackByHand.current = true;
+    setIsFollowing(true);
+  });
   useEffect(() => {
+    const staysHere = isBackByHand.current;
+    isBackByHand.current = false;
     // The list moves on once the lines in view are typed.
-    if (!canFollow || !isFollowing || isTyping || processedCount === 0) return;
+    if (staysHere || !canFollow || !isFollowing || isTyping || processedCount === 0) return;
     const { cues: current, editing } = useEditorStore.getState();
     if (editing || usePlayer.getState().isPlaying) return;
     const next = current.find((cue) => cue.revision.status === 'queued');

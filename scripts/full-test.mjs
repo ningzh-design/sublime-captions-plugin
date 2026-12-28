@@ -1096,6 +1096,44 @@ describe('Editor: runs', () => {
       ui.row(line).evaluate((item) => Math.abs(item.getBoundingClientRect().top - innerHeight / 2) < 200),
     );
   });
+  it('follows the AI again when the user scrolls back to its line', async () => {
+    const { ai, page, ui } = await start(Array.from({ length: 200 }, (_, i) => `l${i}`));
+    const submit = async ({ lines }) =>
+      (await ai.call('submit_lines', { lines: lines.map(({ id, text }) => ({ id, text })) })).next;
+    const next = await submit((await ai.call('start_run', { mode: 'proofread' })).next);
+    const follow = ui.button('Follow');
+    const list = page.locator('main .overflow-y-auto');
+    const topOf = () => list.evaluate((item) => item.scrollTop);
+    const scroll = async (distance) => {
+      await page.mouse.wheel(0, distance);
+      await wait(500);
+    };
+    await until('the line', async () => (await topOf()) > 0);
+    await wait(500);
+    const place = await topOf();
+    await page.mouse.move(600, 500);
+    // A little further is not away, so the list does not start to move under the user again.
+    await scroll(60);
+    await follow.waitFor();
+    // Past the line without a stop, up and down.
+    await scroll(3000);
+    await page.mouse.wheel(0, -3000);
+    await page.mouse.wheel(0, -9000);
+    await wait(500);
+    assert.equal(await topOf(), 0);
+    assert.equal(await follow.count(), 1);
+    // A jump of the editor to the line is not a scroll of the user.
+    await list.evaluate((item, top) => item.scrollTo(0, top), place);
+    await wait(500);
+    assert.equal(await follow.count(), 1);
+    await scroll(3000);
+    await scroll(place - (await topOf()) + 40);
+    await until('the button to go', async () => (await follow.count()) === 0);
+    assert.ok(Math.abs((await topOf()) - place - 40) < 3, 'the list jumped');
+    await submit(next);
+    await until('the list to go on', async () => (await topOf()) > place + 100);
+    assert.equal(await follow.count(), 0);
+  });
   it('starts a translation from its menu', async () => {
     const { ai, page, ui } = await start(['one']);
     await ui.panel().getByText('Translate').click();
